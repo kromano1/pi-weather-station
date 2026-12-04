@@ -1,17 +1,14 @@
-"""Build every 3D-printed part of the Pi Weather Station in Autodesk Fusion.
+"""Pi Weather Station 3D-printed parts, v2 (hardware-light), for Autodesk Fusion.
 
-How to run (Fusion, any recent version):
-  1. File > New Design. Units do not matter; the script works in millimetres.
-  2. Utilities > Add-Ins > Scripts and Add-Ins > Create (Python), paste this file
-     over the generated one and Run. Or open Text Commands (Ctrl+Alt+C), choose
-     "Py" and paste:  exec(open(r'<path to this file>').read())
-  3. Each part becomes its own component, modelled in its PRINT orientation:
-     the bed is the XZ plane and +Y is up (Fusion's default "Y up" setting).
+Builds every part from numbers into the open design (it first deletes the
+components already in it, so use a new design). Each part becomes a component,
+modelled in its print orientation: bed = XZ plane, +Y up (Fusion's "Y up").
 
-Geometry is built with the TemporaryBRepManager (boxes, cylinders, cones and
-booleans) inside a base feature per part, so it is exact and fast to rebuild.
-Change the numbers below and run it again in a new design to make variants.
-The mast diameter only matters for the anemometer adapter (MAST_D).
+Run: Utilities > Add-Ins > Scripts and Add-Ins > Create (Python), paste this
+file over the generated one and Run. Or Text Commands (Ctrl+Alt+C), "Py":
+    exec(open(r'<path to this file>').read())
+
+Edit the sizes near the top (MAST_D, BOX_W/H/D ...) for another pole or box.
 """
 import adsk.core, adsk.fusion, math, traceback
 app = adsk.core.Application.get()
@@ -19,173 +16,317 @@ des = adsk.fusion.Design.cast(app.activeProduct)
 root = des.rootComponent
 T = adsk.fusion.TemporaryBRepManager.get()
 BT = adsk.fusion.BooleanTypes
-B4 = [(45, 0), (-45, 0), (0, 45), (0, -45)]   # M4 rod positions in the shield
-MAST_D = 38.4                                  # 1-1/4" EMT outside diameter, mm
 
 
-def P(x, y, z):
-    return adsk.core.Point3D.create(x / 10.0, y / 10.0, z / 10.0)
+def _P(p):
+    return adsk.core.Point3D.create(p[0] / 10.0, p[1] / 10.0, p[2] / 10.0)
 
 
-def V(x, y, z):
-    v = adsk.core.Vector3D.create(x, y, z)
-    v.normalize()
-    return v
+def _V(v):
+    vec = adsk.core.Vector3D.create(*[float(c) for c in v])
+    vec.normalize()
+    return vec
 
 
 def box(c, s, ld=(1, 0, 0), wd=(0, 1, 0)):
-    ob = adsk.core.OrientedBoundingBox3D.create(P(*c), V(*ld), V(*wd), s[0] / 10.0, s[1] / 10.0, s[2] / 10.0)
-    return T.createBox(ob)
+    return T.createBox(adsk.core.OrientedBoundingBox3D.create(_P(c), _V(ld), _V(wd), s[0] / 10.0, s[1] / 10.0, s[2] / 10.0))
 
+
+def cyl(a, b, r, r2=None):
+    return T.createCylinderOrCone(_P(a), r / 10.0, _P(b), (r if r2 is None else r2) / 10.0)
+
+
+def U(a, b):
+    T.booleanOperation(a, b, BT.UnionBooleanType)
+    return a
+
+
+def D(a, b):
+    T.booleanOperation(a, b, BT.DifferenceBooleanType)
+    return a
+
+
+def I(a, b):
+    T.booleanOperation(a, b, BT.IntersectionBooleanType)
+    return a
+
+
+def xform(m, cols, t):
+    M = adsk.core.Matrix3D.create()
+    M.setWithCoordinateSystem(_P(t), _V(cols[0]), _V(cols[1]), _V(cols[2]))
+    T.transform(m, M)
+    return m
+
+# Pi Weather Station printed parts, v2: hardware-light.
+# Part code only. Needs a backend that defines box, cyl, U, D, I, xform
+# (see backend_trimesh.py for checking and the Fusion script header).
+# All sizes in mm. Every part is returned in PRINT orientation: bed = XZ plane at y = 0, +Y up.
+import math
+
+SQ2 = math.sqrt(2)
+
+# ---- shared sizes -------------------------------------------------------------
+MAST_D = 38.4                 # 1-1/4" EMT outside diameter
+MAST_R = MAST_D / 2
+RB = MAST_R + 0.5             # collar bore radius (1 mm diametral clearance)
+APEX = RB * SQ2               # teardrop apex distance from the bore centre
+B4 = [(45, 0), (-45, 0), (0, 45), (0, -45)]   # shield peg positions
+PEG_R, SOCK_R, SOCK_D, PEG_H = 3.0, 3.25, 5.0, 4.0
+
+
+WEDGE_L, WEDGE_B0, WEDGE_SLOPE = 50.0, 20.2, 0.0625   # wedge: bottom from 20.2 to 17.075 mm off the bore centre
+SHIELD_ARM = 92.0                              # shield centre to mast centre
+SHIELD_Z = -155.0                              # shield collar bottom, below the box (box centre = 0)
+
+
+# ---- helpers -----------------------------------------------------------------
 
 def bx(x0, x1, y0, y1, z0, z1):
     return box(((x0 + x1) / 2.0, (y0 + y1) / 2.0, (z0 + z1) / 2.0), (x1 - x0, y1 - y0, z1 - z0))
 
 
-def cyl(a, b, r, r2=None):
-    return T.createCylinderOrCone(P(*a), r / 10.0, P(*b), (r if r2 is None else r2) / 10.0)
+def yc(x, z, y0, y1, r, r2=None):
+    return cyl((x, y0, z), (x, y1, z), r, r2)
 
 
-def yc(x, z, y0, y1, r):
-    return cyl((x, y0, z), (x, y1, z), r)
+def _add(p, v, k=1.0):
+    return (p[0] + v[0] * k, p[1] + v[1] * k, p[2] + v[2] * k)
 
 
-def U(a, *bs):
-    for b in bs:
-        T.booleanOperation(a, b, BT.UnionBooleanType)
-    return a
+def _cross(a, b):
+    return (a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0])
 
 
-def D(a, *bs):
-    for b in bs:
-        T.booleanOperation(a, b, BT.DifferenceBooleanType)
-    return a
+def _n(v):
+    l = math.sqrt(sum(c * c for c in v))
+    return tuple(c / l for c in v)
 
 
 def slot(cx, cz, ang, length, w, y0, y1):
     ca, sa = math.cos(math.radians(ang)), math.sin(math.radians(ang))
     s = box((cx, (y0 + y1) / 2.0, cz), (length, y1 - y0, w), (ca, 0, sa), (0, 1, 0))
     h = length / 2.0
-    U(s, yc(cx + h * ca, cz + h * sa, y0, y1, w / 2.0), yc(cx - h * ca, cz - h * sa, y0, y1, w / 2.0))
+    s = U(s, yc(cx + h * ca, cz + h * sa, y0, y1, w / 2.0))
+    s = U(s, yc(cx - h * ca, cz - h * sa, y0, y1, w / 2.0))
     return s
 
 
-# ---------- parts (all modelled in PRINT orientation: bed = XZ plane, +Y up) ----------
+def diamond_z(x, y, z0, z1, hd):
+    """Square prism along Z, rotated 45 deg, centred (x, y), half-diagonal hd."""
+    s = hd * SQ2
+    return box((x, y, (z0 + z1) / 2.0), (s, s, z1 - z0), (1, 1, 0), (-1, 1, 0))
+
+
+def diamond_x(y, z, x0, x1, hd):
+    s = hd * SQ2
+    return box(((x0 + x1) / 2.0, y, z), (s, s, x1 - x0), (0, 1, 1), (0, 1, -1))
+
+
+def teardrop(c, a, u, L):
+    """Collar bore: a circle of radius RB plus a 45-degree roof pointing along u (the wedge slot).
+    c = start of the bore on its axis, a = axis (unit), L = length."""
+    w = _cross(a, u)
+    mid = _add(c, a, L / 2.0)
+    body = cyl(c, _add(c, a, L), RB)
+    sq = box(mid, (2 * RB, 2 * RB, L), _n(_add(u, w)), _n(_add(u, w, -1)))
+    u0 = RB / SQ2                       # roof starts where its 45-degree sides touch the circle
+    half = box(_add(mid, u, (u0 + APEX + 1) / 2.0), (APEX + 1 - u0, 2 * APEX + 2, L), u, w)
+    return U(body, I(sq, half))
+
+
+def collar_shell(c, a, u, L, r_out):
+    """Outside of a vertical collar: a cylinder plus a 3 mm wall around the wedge roof."""
+    w = _cross(a, u)
+    mid = _add(c, a, L / 2.0)
+    s = cyl(c, _add(c, a, L), r_out)
+    hd = APEX + 3 * SQ2
+    sq = box(mid, (hd * SQ2, hd * SQ2, L), _n(_add(u, w)), _n(_add(u, w, -1)))
+    half = box(_add(mid, u, (hd + 10) / 2.0), (hd - 10, 2 * hd, L), u, w)
+    return U(s, I(sq, half))
+
+
+def socket(b, x, z, y_mouth, opens_up):
+    """Peg socket with three crush ribs (0.15 mm interference on a 6 mm peg)."""
+    if opens_up:
+        y0, y1, ry0, ry1 = y_mouth - SOCK_D, y_mouth + 1, y_mouth - SOCK_D, y_mouth - 0.6
+    else:
+        y0, y1, ry0, ry1 = y_mouth - 1, y_mouth + SOCK_D, y_mouth + 0.6, y_mouth + SOCK_D
+    b = D(b, yc(x, z, y0, y1, SOCK_R))
+    for ang in (90, 210, 330):
+        ca, sa = math.cos(math.radians(ang)), math.sin(math.radians(ang))
+        rib = box((x + 3.25 * ca, (ry0 + ry1) / 2.0, z + 3.25 * sa), (0.8, ry1 - ry0, 0.8), (ca, 0, sa), (0, 1, 0))
+        b = U(b, rib)
+    return b
+
+
+# ---- radiation shield -----------------------------------------------------------
 
 def louver():
-    # one shield louver; print 6. 45 deg skirt, 3 mm thick, bosses stack at a 21 mm pitch.
+    """Print 6. Skirt foot on the bed, pegs up, sockets underneath."""
     b = cyl((0, -20, 0), (0, 3, 0), 54, 31)
-    D(b, cyl((0, -21, 0), (0, 0, 0), 52, 31))
-    D(b, yc(0, 0, -30, 10, 31))
+    b = D(b, cyl((0, -21, 0), (0, 0, 0), 52, 31))
+    b = D(b, yc(0, 0, -30, 10, 31))
     for x, z in B4:
-        U(b, yc(x, z, -20, 1, 5))
+        b = U(b, yc(x, z, -20, 1, 5))
+        b = U(b, yc(x, z, 1, 1 + PEG_H, PEG_R))
     for x, z in B4:
-        D(b, yc(x, z, -25, 10, 2.25))
-    return b
+        b = socket(b, x, z, -20, False)
+    return xform(b, ((1, 0, 0), (0, 1, 0), (0, 0, 1)), (0, 20, 0))
 
 
 def cap():
-    # flipped roof: 3 mm top, 45 deg skirt, rod bosses. Print as-is (upside down vs. in use).
+    """Shield roof, printed upside down (bowl up). Sockets take the top louver's pegs."""
     b = cyl((0, 0, 0), (0, 23, 0), 31, 54)
-    D(b, cyl((0, 3, 0), (0, 24, 0), 31, 52))
+    b = D(b, cyl((0, 3, 0), (0, 24, 0), 31, 52))
     for x, z in B4:
-        U(b, yc(x, z, 0, 23, 5))
+        # the post's underside follows the 45-degree bowl so nothing hangs in the air
+        b = U(b, I(yc(x, z, 0, 23, 5), cyl((0, 1, 0), (0, 24, 0), 31, 54)))
     for x, z in B4:
-        D(b, yc(x, z, -1, 30, 2.25))
+        b = socket(b, x, z, 23, True)
     return b
 
 
-def base():
-    b = yc(0, 0, 0, 3, 54)                       # floor disk
+def shield_base():
+    """Floor, air-gap posts with pegs, BME688 slide-in rails, cable groove, arm and mast collar."""
+    L = SHIELD_ARM
+    b = yc(0, 0, 0, 3, 54)
     for x, z in B4:
-        U(b, yc(x, z, 0, 15, 5))                 # 12 mm air gap spacers
-    U(b, bx(40, 150, 0, 12, -12, 12))            # arm
-    U(b, bx(140, 175, 0, 50, -25, 25))           # mast block
-    U(b, box((140, 12, 0), (40, 40, 8), (1, 1, 0), (-1, 1, 0)))   # 45 deg gusset
-    for sx in (-10.16, 10.16):
-        U(b, yc(sx, 10, 0, 30, 3.5))             # BME688 standoffs
-    D(b, bx(-100, 300, -60, 0, -100, 100))       # trim below bed
-    for x, z in B4:
-        D(b, yc(x, z, -1, 60, 2.25))             # M4 rod holes
-    for sx in (-10.16, 10.16):
-        D(b, yc(sx, 10, 4, 31, 1.1))             # M2.5 self-tap
-    D(b, yc(0, -15, -1, 10, 5))                  # cable hole
-    for a in (45, 135, 225, 315):
-        D(b, yc(30 * math.cos(math.radians(a)), 30 * math.sin(math.radians(a)), -1, 10, 6))
-    D(b, box((175, 25, 0), (28.284, 28.284, 60), (1, 0, 1), (1, 0, -1)))   # 90 deg V for mast
-    for y0 in (6, 30):
-        D(b, bx(144, 147, y0, y0 + 14, -30, 30))  # hose clamp tunnels
-    return b
-
-
-def plate():
-    W, H = 170, 225
-    cx = W / 2.0
-    b = bx(0, W, 0, 6, 0, H)
-    for zc in (35, 190):
-        U(b, bx(cx - 15, cx + 15, 6, 30, zc - 15, zc + 15))
-    for zc in (35, 190):
-        D(b, box((cx, 30, zc), (22.63, 22.63, 40), (1, 1, 0), (-1, 1, 0)))
-        D(b, bx(cx - 40, cx + 40, 8, 11, zc - 7, zc + 7))
-    r = 82.5 / math.sqrt(2)
+        b = U(b, yc(x, z, 0, 15, 5))
+        b = U(b, yc(x, z, 15, 15 + PEG_H, PEG_R))
+    # BME688 rails: the 25.5 x 17.6 mm board slides down edge-first into 2 mm grooves
     for sx in (-1, 1):
-        for sz in (-1, 1):
-            ang = math.degrees(math.atan2(sz, sx))
-            D(b, slot(cx + sx * r, H / 2.0 + sz * r, ang, 40, 4.5, -1, 7))
-    for hx in (40, 130):
-        D(b, yc(hx, 215, -1, 7, 2.25))
+        b = U(b, bx(min(sx * 7.6, sx * 12.6), max(sx * 7.6, sx * 12.6), 0, 47, -4, 4))
+    # arm, collar and gusset
+    b = U(b, bx(40, L - 22, 0, 12, -12, 12))
+    col = collar_shell((L, 0, 0), (0, 1, 0), (0, 0, 1), 40, 26)
+    b = U(b, col)
+    b = U(b, diamond_z(L - 26, 12, -4, 4, 10))
+    b = D(b, bx(-200, 300, -60, 0, -100, 100))
+    # cuts
+    for sx in (-1, 1):
+        lo, hi = (7.0, 9.1) if sx > 0 else (-9.1, -7.0)
+        b = D(b, bx(lo, hi, 21, 48, -1.0, 1.0))
+    b = D(b, yc(0, 0, -1, 4, 4.5))                       # cable hole under the board
+    b = D(b, bx(38, L - 27, -1, 5, -1.6, 1.6))           # cable groove under the arm
+    for a in (45, 135, 225, 315):
+        ca, sa = math.cos(math.radians(a)), math.sin(math.radians(a))
+        b = D(b, yc(30 * ca, 30 * sa, -1, 10, 6))       # vents
+    b = D(b, teardrop((L, -1, 0), (0, 1, 0), (0, 0, 1), 42))
     return b
 
 
-def hood():
-    b = bx(0, 210, 0, 3, 0, 120)
-    U(b, bx(0, 210, 0, 32, 0, 4))
-    U(b, bx(0, 210, 0, 8, 116, 120))
-    for gx in (0, 206):
-        U(b, box((gx + 2, 0, 0), (4, 45, 45), (1, 0, 0), (0, 1, 1)))
-    D(b, bx(-10, 220, -60, 0, -60, 130))
-    D(b, bx(-10, 220, -10, 60, -60, 0))
-    for hx in (60, 150):
-        D(b, cyl((hx, 26, -1), (hx, 26, 6), 2.25))
+# ---- wedge ------------------------------------------------------------------------
+
+def wedge_in_place():
+    """Wedge along +Z (thin end at z = 0), roof (apex) along +Y, centred on the bore axis."""
+    L = WEDGE_L
+    b = box((0, 0, L / 2.0), (2 * RB, 2 * RB, L), (1, 1, 0), (-1, 1, 0))
+    m = WEDGE_SLOPE
+    n = _n((0, 1, m))
+    p0 = (0, WEDGE_B0 - m * L / 2.0, L / 2.0)
+    b = D(b, box(_add(p0, n, -50), (100, 100, 300), (1, 0, 0), n))
+    b = D(b, bx(-50, 50, APEX - 0.6, APEX + 10, -1, L + 1))           # blunt the ridge
     return b
 
 
-def anemo():
+def wedge():
+    """Print 3, lying on the flat (mast) face."""
+    th = -math.atan(WEDGE_SLOPE)
+    c, s = math.cos(th), math.sin(th)
+    b = xform(wedge_in_place(), ((1, 0, 0), (0, c, s), (0, -s, c)), (0, 0, 0))
+    return xform(b, ((1, 0, 0), (0, 1, 0), (0, 0, 1)), (0, -WEDGE_B0 * c, 0))
+
+
+# ---- anemometer and indoor display ------------------------------------------------
+
+def anemometer_adapter():
+    """Platform down. The sleeve slips over the mast top; six crush ribs make it a snug push fit."""
     b = yc(0, 0, 0, 6, 50)
-    U(b, yc(0, 0, 6, 46, 25))
-    D(b, yc(0, 0, 6, 47, MAST_D / 2 + 0.3))      # sleeve bore, 0.6 mm clearance
-    D(b, yc(0, 0, -1, 7, 12.5))
+    b = U(b, yc(0, 0, 6, 46, 23.5))
+    b = D(b, yc(0, 0, 6, 47, RB))
+    for i in range(6):
+        a = math.radians(60 * i)
+        ca, sa = math.cos(a), math.sin(a)
+        rib = box((19.475 * ca, 26.0, 19.475 * sa), (0.85, 39.0, 1.2), (ca, 0, sa), (0, 1, 0))
+        b = U(b, rib)
+    b = D(b, yc(0, 0, -1, 7, 12.5))
     for a in (0, 90, 180, 270):
         ca, sa = math.cos(math.radians(a)), math.sin(math.radians(a))
-        D(b, slot(36.5 * ca, 36.5 * sa, a, 19, 4.5, -1, 7))
-    for a in (45, 165, 285):
-        ca, sa = math.cos(math.radians(a)), math.sin(math.radians(a))
-        D(b, cyl((15 * ca, 30, 15 * sa), (30 * ca, 30, 30 * sa), 2.1))
+        b = D(b, slot(36.5 * ca, 36.5 * sa, a, 19, 5.5, -1, 7))
     return b
 
 
-def disp():
-    wt, fl, IW, IL, top = 2, 2, 67, 58, 19.4
-    b = bx(0, IW + 2 * wt, 0, top, 0, IL + 2 * wt)
-    D(b, bx(wt, wt + IW, fl, top + 1, wt, wt + IL))
+def display_tray():
+    """Pi Zero 2 W sits on pins; the Rainbow HAT plugs on top and snaps under the wall lips."""
+    wt, fl, IW, IL = 2.0, 2.0, 67.0, 58.0
+    hat_bottom = fl + 5 + 1.4 + 11.0            # 19.4
+    hat_top = hat_bottom + 1.6                  # 21.0
+    top = hat_top + 2.4
+    OW, OL = IW + 2 * wt, IL + 2 * wt
+    b = bx(0, OW, 0, top, 0, OL)
+    b = D(b, bx(wt, wt + IW, fl, top + 1, wt, wt + IL))
     ox, oz = wt + 1, wt + 1
-    zero = ((3.5, 29.5), (61.5, 29.5), (3.5, 52.5), (61.5, 52.5))
-    hat = ((3.5, 3.5), (61.5, 3.5))
-    for hx, hz in zero:
-        U(b, yc(ox + hx, oz + hz, fl, fl + 5, 3))
-    for hx, hz in hat:
-        U(b, yc(ox + hx, oz + hz, fl, top, 3))
-    for hx, hz in zero + hat:
-        D(b, yc(ox + hx, oz + hz, 1, top + 1, 1.1))
-    D(b, bx(ox + 35.4, ox + 60, fl + 4, top + 1, -1, wt + 1))   # one notch for both micro-USB ports, front wall
-    D(b, bx(-1, wt + 1, fl + 3, top + 1, oz + 41 - 7, oz + 41 + 7))        # SD notch, left wall
+    for hx, hz in ((3.5, 29.5), (61.5, 29.5), (3.5, 52.5), (61.5, 52.5)):
+        b = U(b, yc(ox + hx, oz + hz, fl, fl + 5, 3))
+        b = U(b, yc(ox + hx, oz + hz, fl + 5, fl + 8, 1.2))
+    for hx, hz in ((3.5, 3.5), (61.5, 3.5)):
+        b = U(b, yc(ox + hx, oz + hz, fl, hat_bottom, 3))
+        b = U(b, yc(ox + hx, oz + hz, hat_bottom, hat_bottom + 1.5, 1.2))
+    y0 = hat_top + 0.2
+    lips = [
+        (bx(wt, wt + 2, y0, top, wt, wt + IL), diamond_z(wt + 2, y0, wt - 1, wt + IL + 1, 2)),
+        (bx(wt + IW - 2, wt + IW, y0, top, wt, wt + IL), diamond_z(wt + IW - 2, y0, wt - 1, wt + IL + 1, 2)),
+        (bx(wt, wt + IW, y0, top, wt, wt + 2), diamond_x(y0, wt + 2, wt - 1, wt + IW + 1, 2)),
+        (bx(wt, wt + IW, y0, top, wt + IL - 2, wt + IL), diamond_x(y0, wt + IL - 2, wt - 1, wt + IW + 1, 2)),
+    ]
+    for lip, cut in lips:
+        b = U(b, D(lip, cut))
+    b = D(b, bx(ox + 35.4, ox + 60, fl + 4, top + 1, -1, wt + 3))        # micro-USB notch, front wall
+    b = D(b, bx(-1, wt + 3, fl + 3, top + 1, oz + 41 - 7, oz + 41 + 7))  # SD card notch, left wall
     return b
 
 
-def add(name, body, off):
-    m = adsk.core.Matrix3D.create()
-    m.translation = adsk.core.Vector3D.create(off[0] / 10.0, off[1] / 10.0, off[2] / 10.0)
-    T.transform(body, m)
+# ---- box bracket (replaces the frame and hood) ------------------------------------
+BR_T = 6.0                                     # bracket thickness
+BR_C = BR_T + 0.5 + RB                         # mast centre height above the box back (26.2)
+BR_COLLAR_Z = (-75, 45)                        # collar bottoms, in-use height from the box centre
+
+
+def box_bracket():
+    """Screws to the back of the 160 x 160 mm box through its four inside-corner holes
+    (drill through them into the solid corner pads, then M4 self-tapping screws) and
+    slides over the mast on two wedge-locked collars. Box side on the bed; +Y points away from the box (toward
+    the mast); +Z is up in use."""
+    b = bx(-12, 12, 0, BR_T, -78, 78)                                   # spine
+    for ang in (45, 135):
+        ca, sa = math.cos(math.radians(ang)), math.sin(math.radians(ang))
+        b = U(b, box((0, BR_T / 2, 0), (2 * 64 * SQ2, BR_T, 16), (ca, 0, sa), (0, 1, 0)))
+    top_c = BR_C + APEX + 3
+    for z0 in BR_COLLAR_Z:
+        b = U(b, bx(-24.7, 24.7, 0, top_c, z0, z0 + 30))
+    for z0 in BR_COLLAR_Z:
+        b = D(b, teardrop((0, BR_C, z0 - 1), (0, 0, 1), (0, 1, 0), 32))
+    for sx in (-1, 1):
+        for sz in (-1, 1):
+            # solid 8 mm corner pad covering 34-79 mm from the centre each way: drill through
+            # the box's own corner hole into it, then drive an M4 self-tapping screw
+            b = U(b, bx(min(sx * 34, sx * 79), max(sx * 34, sx * 79), 0, 8, min(sz * 34, sz * 79), max(sz * 34, sz * 79)))
+    return b
+
+
+PARTS = [
+    # name, function, how many to print
+    ('shield-louver', louver, 6),
+    ('shield-cap', cap, 1),
+    ('shield-base', shield_base, 1),
+    ('box-bracket', box_bracket, 1),
+    ('mast-wedge', wedge, 3),
+    ('anemometer-adapter', anemometer_adapter, 1),
+    ('display-tray', display_tray, 1),
+]
+
+
+def _add_comp(name, body):
     occ = root.occurrences.addNewComponent(adsk.core.Matrix3D.create())
     c = occ.component
     c.name = name
@@ -196,24 +337,25 @@ def add(name, body, off):
     bf.finishEdit()
 
 
-def run():
+def build(clear=True):
     des.activateRootComponent()
-    parts = [
-        ('Shield louver (print 6)', louver, (0, 20, 0)),
-        ('Shield cap', cap, (150, 0, 0)),
-        ('Shield base + mast arm', base, (0, 0, -250)),
-        ('Enclosure backplate', plate, (250, 0, -350)),
-        ('Enclosure sun hood', hood, (450, 0, -350)),
-        ('Anemometer mast adapter', anemo, (300, 0, 100)),
-        ('Indoor display tray', disp, (450, 0, 50)),
-    ]
-    for name, fn, off in parts:
+    if clear:
+        for i in range(root.occurrences.count - 1, -1, -1):
+            root.occurrences.item(i).deleteMe()
+    x = 0.0
+    for name, fn, n in PARTS:
         try:
-            add(name, fn(), off)
+            body = fn()
+            bb = body.boundingBox
+            m = adsk.core.Matrix3D.create()
+            m.translation = adsk.core.Vector3D.create(x - bb.minPoint.x, 0, -(bb.minPoint.z + bb.maxPoint.z) / 2)
+            T.transform(body, m)
+            _add_comp(name + (' x%d' % n if n > 1 else ''), body)
+            x += (bb.maxPoint.x - bb.minPoint.x) + 2.0
             print('OK ' + name)
         except Exception:
             print('FAIL ' + name + ' ' + traceback.format_exc())
     app.activeViewport.fit()
 
 
-run()
+build()

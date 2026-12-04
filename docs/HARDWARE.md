@@ -24,15 +24,15 @@
 
 | Part | Notes |
 |---|---|
-| White IP65 ABS box, 160 × 160 × 90 mm (inside 151 × 151 × 83 mm) | Stainless lid screws, brass inserts, floor bosses |
+| Raculety WW2038 white IP65 ABS box, 160 × 160 × 90 mm (inside 151 × 151 × 83 mm) | Stainless lid screws, brass inserts, floor bosses |
 | Heyco V3210 (PG9, 4.6–7.9 mm) | Cat6 entry |
 | Essentra CGS-PG7-1-BK (PG7) | Anemometer cable |
 | Heyco V3207 (PG7, 2.9–6.4 mm) | Qwiic cable |
 | Amphenol VENT-PS1YBK-N8001 (M12, ePTFE) | Pressure equalisation, low on a side wall |
 | 1.5–2 mm aluminium plate, ~135 × 135 mm | Mounting plate and heat spreader, screwed to the floor bosses |
 | M2.5 nylon standoffs, #4/M3 self-tappers, VHB tape, tie mounts, Velcro, desiccant | |
-| Radiation shield, sun hood, backplate and anemometer adapter | 3D-printed: [hardware/3d-print](../hardware/3d-print/README.md) |
-| 1-1/4" EMT mast, M4 rod, 4 × #32 hose clamps, stainless bolts | Full list in [ASSEMBLY.md](ASSEMBLY.md#hardware) |
+| Radiation shield, box bracket, wedges and anemometer adapter | 3D-printed: [hardware/3d-print](../hardware/3d-print/README.md) |
+| 1-1/4" EMT pole, 4 × M4 self-tapping screws (box), 4 × M5 bolts (anemometer) | Full list in [ASSEMBLY.md](ASSEMBLY.md#hardware) |
 | Outdoor Cat6, RJ45 plugs, PoE surge protector | |
 
 ## Wiring
@@ -68,6 +68,6 @@ Step-by-step assembly with the printed parts: [ASSEMBLY.md](ASSEMBLY.md).
 ![Mast layout](images/mast.png)
 
 - Anemometer at the top of the mast, clear of the roofline.
-- Radiation shield within ~35 cm of the box so the 400 mm cable reaches.
-- Box below the shield on the shady side; add a sun shield 2–3 cm off its top and sunny side.
+- Radiation shield on the pole just below and behind the box; the printed parts put the sensor about 34 cm of cable from the box, so the 400 mm cable reaches.
+- Box on the shady side of the pole if you can. It's white, so it doesn't need a sun shield.
 - The installer can cap the CPU at 1.0 GHz and turn off Bluetooth (and Wi-Fi when on Ethernet). The dashboard shows CPU temperature and throttling.
