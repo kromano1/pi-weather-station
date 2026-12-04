@@ -22,6 +22,19 @@ SENSORS = (
     ("gas_ohms", "Gas resistance", "Ω", None, "measurement", "mdi:air-filter"),
     ("cpu_temp_c", "CPU temperature", "°C", "temperature", "measurement", "mdi:chip"),
 )
+# Sensors read from <topic>/forecast: (key, name, template, unit, icon)
+FORECAST_SENSORS = (
+    ("forecast_local", "Barometer forecast",
+     "{{ value_json.local.text if value_json.local else 'unknown' }}", None, "mdi:weather-partly-cloudy"),
+    ("precip_chance_12h", "Precipitation chance (12 h)",
+     "{{ value_json.next12.pop if value_json.next12 and value_json.next12.pop is not none else 'unknown' }}",
+     "%", "mdi:umbrella"),
+    ("precip_type", "Expected precipitation",
+     "{{ (value_json.next12.type if value_json.next12 and value_json.next12.type else "
+     "(value_json.local.type if value_json.local and value_json.local.precip > 0 else 'none')) }}",
+     None, "mdi:weather-snowy-rainy"),
+    ("nws_alerts", "Weather alerts", "{{ value_json.alerts | length }}", None, "mdi:alert"),
+)
 PREFIX_RE = re.compile(r"^[A-Za-z0-9_\-/]{1,64}$")
 
 
@@ -62,4 +75,24 @@ def discovery_messages(state_topic: str, prefix: str, hostname: str,
         if icon:
             cfg["icon"] = icon
         out.append((f"{prefix}/sensor/{node}/{field}/config", json.dumps(cfg, ensure_ascii=False)))
+    for key, name, template, unit, icon in FORECAST_SENSORS:
+        cfg = {
+            "name": name,
+            "unique_id": f"pi_weather_{node}_{key}",
+            "object_id": f"{node}_{key}",
+            "state_topic": f"{state_topic}/forecast",
+            "value_template": template,
+            "availability_topic": f"{state_topic}/status",
+            "payload_available": "online",
+            "payload_not_available": "offline",
+            "icon": icon,
+            "device": device,
+        }
+        if unit:
+            cfg["unit_of_measurement"] = unit
+            cfg["state_class"] = "measurement"
+        if key == "nws_alerts":
+            cfg["json_attributes_topic"] = f"{state_topic}/forecast"
+            cfg["json_attributes_template"] = "{{ {'alerts': value_json.alerts} | tojson }}"
+        out.append((f"{prefix}/sensor/{node}/{key}/config", json.dumps(cfg, ensure_ascii=False)))
     return out

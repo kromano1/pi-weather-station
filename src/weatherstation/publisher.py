@@ -13,8 +13,9 @@ import os
 import signal
 import socket
 import time
+from pathlib import Path
 
-from . import db
+from . import db, forecast
 from .config import ConfigError, StationConfig
 from .sensors import Sensors, cpu_temp_c, sea_level_hpa, throttled_flags, volts_to_ms
 
@@ -40,6 +41,18 @@ def build_record(env: dict, speeds: list[float], altitude_m: float) -> dict:
         "throttled": throttled_flags(),
     }
     return {k: (round(v, 2) if isinstance(v, float) else v) for k, v in rec.items()}
+
+
+def forecast_summary(conn, ts: int, rec: dict, state_dir: Path) -> dict:
+    """Local barometer forecast plus the latest NWS data, for the indoor display."""
+    cur = {"ts": ts, **rec}
+    local = forecast.local_outlook(cur, db.pressure_trend_3h(conn, cur))
+    nws_path = Path(os.environ.get("STATE_DIR", str(state_dir))) / "forecast.json"
+    try:
+        nws = json.loads(nws_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        nws = None
+    return forecast.summary(local, nws if isinstance(nws, dict) and nws.get("enabled") else None)
 
 
 def main() -> None:
@@ -121,6 +134,12 @@ def main() -> None:
 
         if client is not None:
             client.publish(cfg.mqtt.topic, json.dumps({"ts": ts, **rec}), qos=1, retain=True)
+            try:
+                fc = forecast_summary(conn, ts, rec, cfg.db_path.parent)
+                client.publish(f"{cfg.mqtt.topic}/forecast", json.dumps(fc, separators=(",", ":")),
+                               qos=1, retain=True)
+            except Exception:  # a forecast problem must never stop the readings
+                log.exception("forecast summary failed")
 
         if time.monotonic() - last_prune > 86400:
             removed = db.prune(conn, cfg.retention_days)

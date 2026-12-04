@@ -4,6 +4,7 @@ A self-hosted weather station for the Raspberry Pi:
 
 - **Outdoor station (Raspberry Pi 4):** BME688 (temperature, humidity, pressure, VOC gas) and an Adafruit analog anemometer read through an ADS1115. Readings are stored in SQLite and shown on a **secured HTTPS dashboard** with charts.
 - **Indoor display (Pi Zero 2 W + Pimoroni Rainbow HAT):** shows the live readings over MQTT, colours the LEDs by temperature and beeps on high gusts or frost.
+- **Forecasts:** a barometer forecast from the station's own pressure trend, the **National Weather Service** forecast and official warnings (US), and whether it will fall as **rain, a mix or snow**. Shown on the dashboard, the indoor display (with an alarm for warnings) and in Home Assistant.
 - **Customizable look:** themes, 8 accent colours, sky or gradient backgrounds, card and chart order, units, chart styles and alerts, saved on the station.
 - **Exports:** daily CSV files and backups to a **NAS** (NFS or SMB), uploads to **Weather Underground, PWSweather, Windy, WOW, CWOP and openSenseMap**, and **InfluxDB, Prometheus, Home Assistant, Uptime Kuma** or a signed webhook.
 - **One installer** with prompts sets up either role, including an optional MQTT broker with TLS, certificates, firewall and hardened systemd services.
@@ -22,6 +23,7 @@ A self-hosted weather station for the Raspberry Pi:
 - [Install](#install)
 - [Managing it](#managing-it)
 - [Dashboard](#dashboard)
+- [Forecast](#forecast)
 - [Customize](#customize)
 - [Exports](#exports)
 - [Security](#security)
@@ -50,9 +52,9 @@ Requirements: Raspberry Pi OS (Bookworm or newer), Lite recommended, with networ
 1. Download the latest release `.tar.gz` and its `.sha256` file from the Releases page onto the Pi, then verify it:
 
    ```bash
-   sha256sum -c pi-weather-station-1.1.0.tar.gz.sha256
-   tar xzf pi-weather-station-1.1.0.tar.gz
-   cd pi-weather-station-1.1.0
+   sha256sum -c pi-weather-station-1.2.0.tar.gz.sha256
+   tar xzf pi-weather-station-1.2.0.tar.gz
+   cd pi-weather-station-1.2.0
    sudo ./install.sh
    ```
 
@@ -72,10 +74,11 @@ Requirements: Raspberry Pi OS (Bookworm or newer), Lite recommended, with networ
 
 ```text
 sudo weatherctl status            Service status, last reading, certificate expiry
-sudo weatherctl logs [web|...]    Follow logs (publisher, web, uploader, nas, display, broker)
+sudo weatherctl logs [web|...]    Follow logs (publisher, web, uploader, forecast, nas, ...)
 sudo weatherctl restart           Restart the services
 sudo weatherctl passwd [user]     Set the dashboard login
 sudo weatherctl backup [file]     Safe copy of the database while running
+sudo weatherctl forecast          Set the location for the NWS forecast and warnings
 sudo weatherctl exports           Set up NAS and weather-network exports (status | test)
 sudo weatherctl renew-cert        New server certificate from the local CA
 sudo weatherctl show-ca           Print the CA certificate to trust
@@ -90,6 +93,18 @@ Settings live in `/etc/weather/weather.conf`; change them with `weatherctl recon
 - Current conditions: temperature with today's high/low and dew point, humidity, sea-level pressure with its 3-hour trend, wind with Beaufort description and gusts, gas resistance, and station health (CPU temperature and throttling).
 - Charts for 6 h, 24 h, 7 d, 30 d and 1 y: temperature and dew point, humidity, pressure, wind and gusts, gas resistance, CPU temperature.
 - °F/mph or °C/m/s toggle, CSV export, light and dark themes. Refreshes every minute.
+
+## Forecast
+
+![Forecast and warnings](docs/images/dashboard.png)
+
+- **Barometer forecast (always on, no internet needed):** the Zambretti method turns sea-level pressure, its 3-hour trend and the season into a short forecast for the next ~12 hours, such as "Unsettled, rain later". It's a rough local guide; the station has no wind vane, so it skips Zambretti's wind correction.
+- **Rain or snow:** when precipitation is expected, the wet-bulb temperature (from temperature and humidity) decides between rain, a rain/snow mix and snow.
+- **National Weather Service (US only, free, no account):** run `sudo weatherctl forecast` and enter the station's latitude and longitude. The dashboard then shows the NWS forecast for the coming days, a 48-hour chart of temperature and chance of precipitation, and any watches, warnings or advisories as banners you can tap for details.
+- **Indoor display:** adds an `FCST` page (`RAIN`, `SNOW`, `MIX`, `ICE`, `STRM`, `DRY`, or the barometer's `FAIR`/`CHNG`) and `PCPN` with the 12-hour chance. A new NWS warning plays a two-tone alarm, shows `WARN` and blinks one LED red until it ends. Quiet hours are respected except for Extreme alerts.
+- **Home Assistant:** discovery adds *Barometer forecast*, *Precipitation chance (12 h)*, *Expected precipitation* and *Weather alerts* sensors.
+
+The station can't see rain or snow falling (that needs a rain gauge); these are predictions.
 
 ## Customize
 
@@ -153,6 +168,7 @@ ADS1115 ┴─> weather-publisher (every 60 s) ──┤
 | `weather-web` | Station | Dashboard and JSON API (`/api/latest`, `/api/history?range=24h`, `/api/export.csv`) |
 | `weather-display` | Display | Subscribes to the topic and drives the Rainbow HAT |
 | `weather-uploader` | Station | Sends readings to the enabled weather networks and home-lab tools |
+| `weather-forecast` | Station | Fetches the NWS forecast and alerts every few minutes (when turned on) |
 | `weather-nas-export.timer` | Station (optional) | Hourly CSV and backup copy to the NAS |
 | `mosquitto` | Station (optional) | MQTT broker with TLS, password auth and ACLs |
 

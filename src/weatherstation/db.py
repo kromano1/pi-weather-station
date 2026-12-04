@@ -80,6 +80,20 @@ def value_at_or_before(conn: sqlite3.Connection, ts: int, field: str):
     return row[0] if row else None
 
 
+def pressure_trend_3h(conn: sqlite3.Connection, cur: dict) -> float | None:
+    """Sea-level pressure change over the last 3 hours, or None without a reading from then.
+
+    Uses the newest reading between 3.5 and 3 hours old, so a gap in the data
+    can't turn into a bogus trend against something from days ago.
+    """
+    if not cur or cur.get("pressure_sl_hpa") is None:
+        return None
+    row = conn.execute(
+        "SELECT pressure_sl_hpa FROM readings WHERE ts <= ? AND ts >= ? AND pressure_sl_hpa IS NOT NULL "
+        "ORDER BY ts DESC LIMIT 1", (cur["ts"] - 3 * 3600, cur["ts"] - int(3.5 * 3600))).fetchone()
+    return None if row is None else round(cur["pressure_sl_hpa"] - row[0], 1)
+
+
 def summary_since(conn: sqlite3.Connection, since: int) -> dict:
     row = conn.execute(
         "SELECT MIN(temp_c) AS temp_min, MAX(temp_c) AS temp_max, "

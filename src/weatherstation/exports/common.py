@@ -79,13 +79,13 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-def http_request(method: str, url: str, *, params: dict | None = None, body: bytes | None = None,
-                 headers: dict | None = None, timeout: float = 20,
-                 cafile: str | None = None) -> tuple[int, str]:
-    """Send a request; return (status, first 300 characters of the reply).
+def http_fetch(method: str, url: str, *, params: dict | None = None, body: bytes | None = None,
+               headers: dict | None = None, timeout: float = 20, cafile: str | None = None,
+               max_bytes: int = 2048) -> tuple[int, bytes]:
+    """Send a request; return (status, up to max_bytes of the reply body).
 
     Raises OSError on network failures. Never includes the URL in errors,
-    because query strings may hold API keys.
+    because query strings may hold API keys. Never follows redirects.
     """
     if params:
         parts = urllib.parse.urlsplit(url)
@@ -102,11 +102,20 @@ def http_request(method: str, url: str, *, params: dict | None = None, body: byt
                                  headers={"User-Agent": USER_AGENT, **(headers or {})})
     try:
         with opener.open(req, timeout=timeout) as resp:
-            return resp.status, _short(resp.read(2048))
+            data = resp.read(max_bytes + 1)
+            if len(data) > max_bytes:
+                raise OSError("reply too large")
+            return resp.status, data
     except urllib.error.HTTPError as e:
-        return e.code, _short(e.read(2048) if e.fp else b"")
+        return e.code, (e.read(2048) if e.fp else b"")
     except urllib.error.URLError as e:
         raise OSError(f"connection failed: {e.reason}") from None
+
+
+def http_request(method: str, url: str, **kwargs) -> tuple[int, str]:
+    """Like http_fetch, but returns the first 300 printable characters of the reply."""
+    status, data = http_fetch(method, url, **kwargs)
+    return status, _short(data)
 
 
 def _short(raw: bytes) -> str:

@@ -400,16 +400,19 @@ setup_broker() {
 user station
 topic write ${MQTT_TOPIC}
 topic write ${MQTT_TOPIC}/status
+topic write ${MQTT_TOPIC}/forecast
 topic write homeassistant/#
 
 user display
 topic read ${MQTT_TOPIC}
 topic read ${MQTT_TOPIC}/status
+topic read ${MQTT_TOPIC}/forecast
 
 # Only used if a 'homeassistant' login is created with 'weatherctl exports'.
 user homeassistant
 topic read ${MQTT_TOPIC}
 topic read ${MQTT_TOPIC}/status
+topic read ${MQTT_TOPIC}/forecast
 topic readwrite homeassistant/#
 EOF
   chown root:mosquitto /etc/mosquitto/weather.passwd /etc/mosquitto/weather.acl
@@ -461,7 +464,7 @@ setup_cooling() {
 install_units() {
   bold "Starting services"
   local u units=()
-  if [[ $ROLE == station ]]; then units=(weather-publisher weather-web weather-uploader); else units=(weather-display); fi
+  if [[ $ROLE == station ]]; then units=(weather-publisher weather-web weather-uploader weather-forecast); else units=(weather-display); fi
   for u in "${units[@]}"; do
     install -m 0644 "$SRC_DIR/systemd/$u.service" "/etc/systemd/system/$u.service"
   done
@@ -532,8 +535,13 @@ main() {
 
   ask_common
   if [[ $ROLE == station ]]; then ask_station; else ask_display; fi
-  SETUP_EXPORTS=n
+  SETUP_EXPORTS=n SETUP_FORECAST=n
   if [[ $ROLE == station ]]; then
+    echo
+    bold "Forecast"
+    info "The dashboard always shows a barometer-based forecast. It can also show the"
+    info "National Weather Service forecast and official warnings (US only, free)."
+    ask_yn SETUP_FORECAST "Set up the NWS forecast after installing? (or later: sudo weatherctl forecast)" y
     echo
     bold "Exports"
     info "Readings can also go to a NAS, Weather Underground, PWSweather, Windy, WOW, CWOP,"
@@ -560,6 +568,7 @@ main() {
   set_web_password
   install_units
   summary
+  if [[ $SETUP_FORECAST == y ]]; then "$SRC_DIR/exports.sh" forecast; fi
   if [[ $SETUP_EXPORTS == y ]]; then "$SRC_DIR/exports.sh"; fi
 }
 

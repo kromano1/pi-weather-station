@@ -16,7 +16,7 @@ conf() { sed -n "s/^$1=//p" "$CONF" 2>/dev/null || true; }
 
 units() {
   case $(role) in
-    station) echo weather-publisher weather-web weather-uploader ;;
+    station) echo weather-publisher weather-web weather-uploader weather-forecast ;;
     display) echo weather-display ;;
     *) die "Not installed (no $CONF)." ;;
   esac
@@ -27,11 +27,12 @@ usage() {
 Usage: sudo weatherctl COMMAND
 
   status              Service status, last reading and certificate expiry
-  logs [SERVICE]      Follow logs (publisher, web, uploader, nas, display, broker)
+  logs [SERVICE]      Follow logs (publisher, web, uploader, forecast, nas, display, broker)
   restart             Restart the weather services
   passwd [USER]       Set the dashboard login (station)
   backup [FILE]       Copy the database safely while running (station)
   exports [status|test]  Set up NAS, Weather Underground, Windy, InfluxDB, ... (station)
+  forecast            Set the location for the NWS forecast and warnings (station)
   renew-cert          Issue a new HTTPS/MQTT server certificate from the local CA
   show-ca             Print the local CA certificate to import into browsers
   reconfigure         Re-run the installer prompts; data is kept
@@ -67,10 +68,11 @@ cmd_logs() {
     web) args=(-u weather-web) ;;
     display) args=(-u weather-display) ;;
     uploader|exports) args=(-u weather-uploader) ;;
+    forecast) args=(-u weather-forecast) ;;
     nas) args=(-u weather-nas-export -u mnt-weathernas.mount) ;;
     broker) args=(-u mosquitto) ;;
     "") for u in $(units); do args+=(-u "$u"); done ;;
-    *) die "Unknown service '$which' (publisher, web, uploader, nas, display, broker)." ;;
+    *) die "Unknown service '$which' (publisher, web, uploader, forecast, nas, display, broker)." ;;
   esac
   exec journalctl -f -n 50 "${args[@]}"
 }
@@ -143,7 +145,7 @@ cmd_uninstall() {
   [[ ${1-} == --purge ]] && purge=y
   read -r -p "Remove Pi Weather Station$([[ $purge == y ]] && echo ', including all data and settings')? [y/N]: " ans
   [[ ${ans,,} == y ]] || { echo "Cancelled."; exit 0; }
-  for u in weather-publisher weather-web weather-uploader weather-display weather-nas-export.timer \
+  for u in weather-publisher weather-web weather-uploader weather-forecast weather-display weather-nas-export.timer \
            weather-nas-export mnt-weathernas.automount mnt-weathernas.mount; do
     systemctl disable --now "$u" 2>/dev/null || true
     if [[ $u == *.* ]]; then rm -f "/etc/systemd/system/$u"; else rm -f "/etc/systemd/system/$u.service"; fi
@@ -178,6 +180,7 @@ main() {
     backup) need_root backup; cmd_backup "$@" ;;
     renew-cert) need_root renew-cert; cmd_renew_cert "$@" ;;
     exports) need_root exports; cmd_exports "$@" ;;
+    forecast) need_root forecast; cmd_exports forecast ;;
     show-ca) cmd_show_ca ;;
     reconfigure) need_root reconfigure; cmd_reconfigure ;;
     uninstall) need_root uninstall; cmd_uninstall "$@" ;;

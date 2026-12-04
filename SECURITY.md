@@ -29,6 +29,7 @@ The station is meant for a home or lab network. The design assumes:
 | Files | Code in /opt/weather is root-owned and not writable by the service; config is root:weather 0640; state is weather-only 0750; auth file and secret key 0600 |
 | Exports | Keys in `/etc/weather/exports.secrets`, metrics token and SMB credentials are root-only 0600 files passed via `LoadCredential=`; the uploader runs as `weather` in a sandbox separate from the sensor service; redirects are never followed and services that take a key accept only `https://` URLs; errors are logged without URLs; webhooks are signed (HMAC-SHA256 over timestamp and body) |
 | NAS | Mounted on demand by systemd (`nosuid,nodev,noexec`); SMB uses SMB 3.1.1 with encryption by default; the export refuses to write unless the share is mounted, so it never fills the SD card |
+| Forecast | The NWS fetcher runs as `weather` in its own sandbox, follows only `https://api.weather.gov` links, caps replies at 4 MB and type-checks and truncates every field before saving; alert text is shown with `textContent`, never as HTML; the indoor display range-checks the MQTT forecast message |
 | Dashboard settings | Every value is whitelisted on save and on load; titles are plain text and auto-escaped; the settings file is 0600 |
 | Dependencies | Exact versions pinned in `requirements/`; Chart.js bundled locally (no CDN) |
 

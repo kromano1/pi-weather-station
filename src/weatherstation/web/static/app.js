@@ -5,7 +5,7 @@
 
   var B = document.body.dataset;
   var SVGNS = "http://www.w3.org/2000/svg";
-  var state = { range: B.range || "24h", units: B.units || "imperial", charts: {}, latest: null, history: null };
+  var state = { range: B.range || "24h", units: B.units || "imperial", charts: {}, latest: null, history: null, forecast: null };
   try {
     var savedUnits = window.localStorage.getItem("weather-units");
     if (savedUnits === "imperial" || savedUnits === "metric") state.units = savedUnits;
@@ -402,6 +402,171 @@
     renderAir();
   }
 
+  // ---- forecast ----------------------------------------------------------------
+  var TYPE_TEXT = { snow: "snow", mix: "rain and snow", rain: "rain", ice: "freezing rain or sleet", storm: "thunderstorms" };
+  function textType(s) {
+    var x = (s || "").toLowerCase();
+    var snow = /snow|flurr|blizzard/.test(x), rain = /rain|shower|drizzle/.test(x);
+    if (/sleet|freezing|ice pellets|wintry mix/.test(x)) return "ice";
+    if (/thunder|t-storm/.test(x)) return "storm";
+    if (snow && rain) return "mix";
+    if (snow) return "snow";
+    if (rain) return "rain";
+    return null;
+  }
+  function textIcon(s, day) {
+    var k = textType(s); if (k) return k;
+    var x = (s || "").toLowerCase();
+    if (/fog|haze|smoke|mist/.test(x)) return "fog";
+    if (/wind|breezy|blustery/.test(x) && x.indexOf("cloud") < 0) return "wind";
+    if (/partly|mostly sunny|mostly clear/.test(x)) return "partly";
+    if (/cloud|overcast/.test(x)) return "cloud";
+    return day === false ? "moon" : "sun";
+  }
+  function wxIcon(name) {
+    var src = document.querySelector("#wx-icons .wx-" + name) || document.querySelector("#wx-icons .wx-cloud");
+    var el = src.cloneNode(true);
+    el.setAttribute("class", "icon wx wx-" + name);
+    return el;
+  }
+  function setIcon(el, name) { if (!el) return; clear(el); el.appendChild(wxIcon(name)); el.dataset.wx = name; }
+  function nwsTemp(v, unit) { return v == null ? null : t(unit === "C" ? v : (v - 32) * 5 / 9); }
+  function when(ts) {
+    return ts ? new Date(ts * 1000).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit", hour12: hour12() }) : "";
+  }
+  function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+
+  function renderNwsAlerts(nws) {
+    var box = $("nws-alerts"); if (!box) return;
+    clear(box);
+    var now = Date.now() / 1000;
+    var list = (nws && nws.enabled && nws.alerts) || [];
+    list = list.filter(function (a) { return !a.expires || a.expires > now; });
+    list.forEach(function (a) {
+      var d = el("details", "nws-alert sev-" + String(a.severity || "unknown").toLowerCase());
+      var sum = el("summary");
+      sum.appendChild(wxIcon("alert"));
+      sum.appendChild(el("b", null, a.event));
+      if (a.expires) sum.appendChild(el("span", "until", "until " + when(a.expires)));
+      d.appendChild(sum);
+      if (a.headline) d.appendChild(el("p", "hl", a.headline));
+      if (a.description) d.appendChild(el("p", "body", a.description));
+      if (a.instruction) { var p = el("p", "body"); p.appendChild(el("b", null, "What to do: ")); p.appendChild(document.createTextNode(a.instruction)); d.appendChild(p); }
+      d.appendChild(el("p", "muted small", [a.area, a.sender].filter(Boolean).join(" · ")));
+      box.appendChild(d);
+    });
+    box.hidden = list.length === 0;
+  }
+
+  function renderForecast(f) {
+    state.forecast = f;
+    var local = f.local, nws = f.nws || {}, now = f.now || Date.now() / 1000;
+    var nwsOk = nws.enabled && nws.periods && nws.periods.length && nws.updated && now - nws.updated < 6 * 3600;
+    renderNwsAlerts(nws);
+
+    var baro = "Barometer forecast needs about 3 hours of readings.";
+    if (local) {
+      baro = "Barometer: " + local.text + (local.trend_known ? " · pressure " + local.trend : " · trend not known yet");
+      if (local.precip > 0 && local.type) baro += " · would fall as " + TYPE_TEXT[local.type];
+    }
+    setText("f-baro-text", baro);
+
+    var periods = $("f-periods"), popBox = $("f-pop-box");
+    if (periods) clear(periods);
+    if (nwsOk) {
+      var p0 = nws.periods[0];
+      setIcon($("f-icon"), textIcon(p0.short, p0.day));
+      setText("f-head", p0.name + ": " + p0.short);
+      setText("f-sub", p0.detail || "");
+      var hours = (nws.hourly || []).filter(function (h) { return h.t >= now - 3600 && h.t <= now + 12 * 3600; });
+      var pop = null, wet = [];
+      hours.forEach(function (h) {
+        if (h.pop != null) pop = pop == null ? h.pop : Math.max(pop, h.pop);
+        if ((h.pop || 0) >= 30) wet.push(h.short);
+      });
+      var kind = textType(wet.join(" ")) || textType(p0.short);
+      if (popBox) {
+        popBox.hidden = pop == null;
+        setText("f-pop", pop == null ? "–" : Math.round(pop) + "%");
+        setText("f-pop-what", kind ? TYPE_TEXT[kind] : "precip.");
+      }
+      var stale = nws.error ? " · offline" : "";
+      setChip("f-source", "NWS" + (nws.location ? " · " + nws.location : "") + stale, nws.error ? "warn" : "");
+      nws.periods.slice(1, 9).forEach(function (p) {
+        var tile = el("div", "fc-tile" + (p.day ? "" : " night"));
+        tile.appendChild(el("span", "fc-name", p.name.replace("This ", "").replace(" Night", " night")));
+        tile.appendChild(wxIcon(textIcon(p.short, p.day)));
+        tile.appendChild(el("span", "fc-temp", fmt(nwsTemp(p.temp, p.unit), 0) + "°"));
+        tile.appendChild(el("span", "fc-tpop", p.pop ? Math.round(p.pop) + "%" : ""));
+        tile.title = p.short;
+        periods.appendChild(tile);
+      });
+    } else {
+      if (popBox) popBox.hidden = true;
+      if (local) {
+        setIcon($("f-icon"), local.icon);
+        setText("f-head", local.text);
+        setText("f-sub", local.chance + " in the next 12 hours, judging by the barometer alone.");
+      } else {
+        setIcon($("f-icon"), "cloud");
+        setText("f-head", "Not enough data yet");
+        setText("f-sub", "");
+      }
+      setChip("f-source", nws.enabled ? (nws.error ? "NWS unavailable" : "NWS loading…") : "Barometer only", nws.error ? "warn" : "");
+      if (periods && !nws.enabled) {
+        periods.appendChild(el("p", "muted small", "For the National Weather Service forecast and warnings, run 'sudo weatherctl forecast' on the station."));
+      } else if (periods && nws.error) {
+        periods.appendChild(el("p", "muted small", nws.error));
+      }
+    }
+    drawOutlook(nwsOk ? nws.hourly || [] : null);
+  }
+
+  function drawOutlook(hours) {
+    var id = "ch-outlook", canvas = $(id);
+    if (!canvas) return;
+    if (state.charts[id]) { state.charts[id].destroy(); delete state.charts[id]; }
+    if (!hours || !hours.length) { setText("cs-outlook", "NWS forecast off"); return; }
+    var c = palette();
+    var labels = hours.map(function (h) {
+      return new Date(h.t * 1000).toLocaleString([], { weekday: "short", hour: "numeric", hour12: hour12() });
+    });
+    var temps = hours.map(function (h) { return nwsTemp(h.temp, h.unit); });
+    var pops = hours.map(function (h) { return h.pop == null ? 0 : h.pop; });
+    var peak = 0; pops.forEach(function (v, i) { if (v > pops[peak]) peak = i; });
+    setText("cs-outlook", pops[peak] > 0 ? "Peak " + pops[peak] + "% " + labels[peak] : "No precipitation expected");
+    state.charts[id] = new Chart(canvas, {
+      data: { labels: labels, datasets: [
+        { type: "line", label: "Temperature", data: temps, borderColor: c.a, backgroundColor: c.a, yAxisID: "y",
+          pointRadius: 0, borderWidth: 2.2, tension: 0.35, cubicInterpolationMode: "monotone", order: 1 },
+        { type: "bar", label: "Chance of precipitation", data: pops, yAxisID: "y1", order: 2,
+          backgroundColor: rgba(c.c, 0.45), borderRadius: 3, barPercentage: 1, categoryPercentage: 0.85 }
+      ] },
+      options: {
+        responsive: true, maintainAspectRatio: false, animation: { duration: 400 },
+        interaction: { mode: "index", intersect: false },
+        plugins: {
+          legend: { display: true, align: "end", labels: { color: c.text, boxWidth: 10, boxHeight: 10, usePointStyle: true, pointStyle: "circle" } },
+          tooltip: { backgroundColor: c.surface, titleColor: c.textStrong, bodyColor: c.textStrong, borderColor: c.grid, borderWidth: 1, padding: 10, cornerRadius: 10,
+            callbacks: {
+              label: function (item) {
+                return item.dataset.yAxisID === "y1" ? " " + item.parsed.y + "% chance · " + hours[item.dataIndex].short
+                  : " " + fmt(item.parsed.y, 0) + " " + tUnit();
+              } } }
+        },
+        scales: {
+          x: { ticks: { color: c.text, maxTicksLimit: 8, maxRotation: 0, autoSkip: true }, grid: { display: false }, border: { display: false } },
+          y: { position: "left", ticks: { color: c.text, maxTicksLimit: 5, callback: function (v) { return fmt(v, 0) + "°"; } }, grid: { color: c.grid }, border: { display: false }, grace: "10%" },
+          y1: { position: "right", min: 0, max: 100, ticks: { color: c.text, maxTicksLimit: 5, callback: function (v) { return v + "%"; } }, grid: { display: false }, border: { display: false } }
+        }
+      }
+    });
+  }
+  function refreshForecast() {
+    if (!$("f-head") && !$("ch-outlook") && !$("nws-alerts")) return;
+    getJSON("/api/forecast").then(renderForecast).catch(function () { setChip("f-source", "Forecast unavailable", "warn"); });
+  }
+
   // ---- refresh loop ------------------------------------------------------------
   function refresh() {
     getJSON("/api/latest").then(renderLatest).catch(function (e) {
@@ -415,6 +580,7 @@
   function redrawAll() {
     if (state.latest) renderLatest(state.latest);
     if (state.history) renderHistory(state.history);
+    if (state.forecast) renderForecast(state.forecast);
   }
   function markButtons(groupId, attr, value) {
     var btns = document.querySelectorAll("#" + groupId + " button");
@@ -443,11 +609,13 @@
     var onScheme = function () { redrawAll(); };
     if (mq.addEventListener) mq.addEventListener("change", onScheme); else if (mq.addListener) mq.addListener(onScheme);
   }
-  document.addEventListener("visibilitychange", function () { if (!document.hidden) refresh(); });
+  document.addEventListener("visibilitychange", function () { if (!document.hidden) { refresh(); refreshForecast(); } });
 
   updateSky();
   markButtons("units", "units", state.units);
   markButtons("ranges", "range", state.range);
   refresh();
+  refreshForecast();
   setInterval(function () { if (!document.hidden) refresh(); }, refreshMs);
+  setInterval(function () { if (!document.hidden) refreshForecast(); }, 5 * 60 * 1000);
 })();

@@ -290,3 +290,49 @@ input:focus-visible, select:focus-visible, button:focus-visible, a:focus-visible
 .login-head h1 { margin: .6rem 0 0; }
 .login-head p { margin: .2rem 0 0; }
 .big-logo { width: 3.2rem; height: 3.2rem; padding: .6rem; border-radius: 16px; }
+
+/* ---- forecast ---------------------------------------------------------- */
+.forecast { grid-column: span 2; }
+@media (max-width: 560px) { .cards .forecast { grid-column: span 2; } }
+.fc-now { display: flex; align-items: center; gap: .9rem; }
+.fc-icon { width: 3.6rem; height: 3.6rem; flex: none; display: grid; place-items: center; border-radius: 18px;
+           color: #fff; background: linear-gradient(135deg, #8aa4c8, #4d6a94); box-shadow: var(--shadow); }
+.fc-icon .icon { width: 2.1rem; height: 2.1rem; }
+.fc-icon[data-wx="sun"] { background: linear-gradient(135deg, #f7b733, #fc4a1a); }
+.fc-icon[data-wx="moon"] { background: linear-gradient(135deg, #4b5d9a, #1c2541); }
+.fc-icon[data-wx="partly"] { background: linear-gradient(135deg, #f6c35b, #6d8fc4); }
+.fc-icon[data-wx="rain"] { background: linear-gradient(135deg, #4f8edc, #2c4f8f); }
+.fc-icon[data-wx="snow"], .fc-icon[data-wx="mix"] { background: linear-gradient(135deg, #8fd3fe, #4a7fd1); }
+.fc-icon[data-wx="ice"] { background: linear-gradient(135deg, #a1c4fd, #6b5bd6); }
+.fc-icon[data-wx="storm"] { background: linear-gradient(135deg, #6a5acd, #2b1d5c); }
+.fc-icon[data-wx="fog"], .fc-icon[data-wx="cloud"] { background: linear-gradient(135deg, #9aa7b8, #5d6b7d); }
+.fc-icon[data-wx="wind"] { background: linear-gradient(135deg, #67c5b7, #2f7f95); }
+.fc-main { flex: 1; min-width: 0; }
+.fc-head { margin: 0; font-size: 1.12rem; font-weight: 650; line-height: 1.3; }
+.fc-sub { margin: .25rem 0 0; color: var(--muted); font-size: .88rem; display: -webkit-box; -webkit-line-clamp: 3;
+          -webkit-box-orient: vertical; overflow: hidden; }
+.fc-pop { flex: none; text-align: center; padding: .4rem .7rem; border-radius: 14px; background: var(--accent-soft); }
+.fc-pop > span { display: block; font-size: 1.7rem; font-weight: 700; color: var(--accent); line-height: 1.1; font-variant-numeric: tabular-nums; }
+.fc-pop small { display: block; font-size: .7rem; color: var(--muted); line-height: 1.2; }
+.fc-periods { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(74px, 1fr); gap: .45rem;
+              overflow-x: auto; margin: .9rem 0 .2rem; padding-bottom: .2rem; scrollbar-width: thin; }
+.fc-periods > p { grid-column: 1 / -1; margin: 0; }
+.fc-tile { display: flex; flex-direction: column; align-items: center; gap: .15rem; padding: .5rem .3rem; border-radius: 12px;
+           background: color-mix(in srgb, var(--surface-solid) 60%, transparent); border: 1px solid var(--line); text-align: center; }
+.fc-tile.night { background: color-mix(in srgb, var(--accent) 7%, var(--surface-solid)); }
+.fc-tile .icon { width: 1.6rem; height: 1.6rem; color: var(--accent); }
+.fc-name { font-size: .72rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.fc-temp { font-weight: 650; font-variant-numeric: tabular-nums; }
+.fc-tpop { font-size: .72rem; color: var(--accent-3); font-weight: 600; min-height: 1em; }
+.fc-baro { display: flex; align-items: center; gap: .4rem; margin: .6rem 0 0; color: var(--muted); font-size: .84rem; }
+.nws-alerts { display: grid; gap: .5rem; margin-bottom: var(--gap); }
+.nws-alert { --c: var(--warn); border-radius: 14px; border: 1px solid color-mix(in srgb, var(--c) 45%, transparent);
+             background: color-mix(in srgb, var(--c) 12%, var(--surface-solid)); padding: .2rem 1rem; }
+.nws-alert.sev-extreme { --c: #b91c1c; } .nws-alert.sev-severe { --c: #dc2626; }
+.nws-alert.sev-moderate { --c: #ea580c; } .nws-alert.sev-minor { --c: #ca8a04; }
+.nws-alert summary { display: flex; align-items: center; gap: .55rem; padding: .55rem 0; cursor: pointer; list-style: none; }
+.nws-alert summary::-webkit-details-marker { display: none; }
+.nws-alert summary .icon { color: var(--c); }
+.nws-alert summary .until { margin-left: auto; color: var(--muted); font-size: .84rem; white-space: nowrap; }
+.nws-alert .hl { font-weight: 600; margin: .2rem 0 .5rem; }
+.nws-alert .body { white-space: pre-line; margin: 0 0 .6rem; font-size: .92rem; }

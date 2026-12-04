@@ -15,6 +15,7 @@ from .auth import _write_private
 
 CARDS = {
     "now": "Current conditions",
+    "forecast": "Forecast (barometer and NWS)",
     "wind": "Wind gauge",
     "humidity": "Humidity",
     "pressure": "Barometer",
@@ -22,6 +23,7 @@ CARDS = {
     "health": "Station health",
 }
 CHARTS = {
+    "outlook": "Next 48 hours (NWS temperature and precipitation chance)",
     "temp": "Temperature and dew point",
     "humidity": "Humidity",
     "pressure": "Pressure",

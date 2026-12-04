@@ -6,6 +6,7 @@
 #   sudo weatherctl exports           # menu
 #   sudo weatherctl exports status    # what's on and how it's going
 #   sudo weatherctl exports test      # send the latest reading everywhere now
+#   sudo weatherctl forecast          # NWS forecast and warnings location
 #
 # Settings: /etc/weather/exports.conf  (root:weather 0640, no secrets)
 # Secrets:  /etc/weather/exports.secrets, /etc/weather/metrics_token,
@@ -168,8 +169,8 @@ cfg_cwop() {
   info "Sign up at wxqa.com for a station ID (like FW1234), or use your ham callsign."
   ask "X[CWOP_CALLSIGN]" "Station ID or callsign" "$(x CWOP_CALLSIGN)" '^[A-Za-z0-9]{3,6}(-[A-Za-z0-9]{1,2})?$'
   X[CWOP_CALLSIGN]=${X[CWOP_CALLSIGN]^^}
-  ask "X[CWOP_LAT]" "Latitude in decimal degrees (e.g. 39.7392)" "$(x CWOP_LAT)" "$RE_NUM"
-  ask "X[CWOP_LON]" "Longitude in decimal degrees, west is negative (e.g. -104.9903)" "$(x CWOP_LON)" "$RE_NUM"
+  ask "X[CWOP_LAT]" "Latitude in decimal degrees (e.g. 39.7392)" "$(x CWOP_LAT "$(x STATION_LAT)")" "$RE_NUM"
+  ask "X[CWOP_LON]" "Longitude in decimal degrees, west is negative (e.g. -104.9903)" "$(x CWOP_LON "$(x STATION_LON)")" "$RE_NUM"
   if [[ ${X[CWOP_CALLSIGN]} =~ ^[A-Z]W[0-9] ]]; then
     S[CWOP_PASSCODE]=-1
   else
@@ -294,6 +295,22 @@ cfg_webhook() {
 }
 
 # ---------------------------------------------------------------------------
+# Forecast (National Weather Service)
+# ---------------------------------------------------------------------------
+cfg_forecast() {
+  local en
+  info "The NWS forecast and alerts are free and need no account, but cover the US only."
+  ask_yn en "Show the National Weather Service forecast and warnings?" "$([[ -n ${X[FORECAST_NWS]-} ]] && yn FORECAST_NWS || echo y)"
+  [[ $en == y ]] || { disable FORECAST_NWS; return; }
+  info "Find your coordinates by right-clicking your house in Google Maps (first number is latitude)."
+  ask "X[STATION_LAT]" "Latitude (e.g. 39.7392)" "$(x STATION_LAT "$(x CWOP_LAT)")" "$RE_NUM"
+  ask "X[STATION_LON]" "Longitude, west is negative (e.g. -104.9903)" "$(x STATION_LON "$(x CWOP_LON)")" "$RE_NUM"
+  info "The NWS asks apps to include a contact (an email address) in case of problems."
+  ask "X[NWS_CONTACT]" "Contact email (optional, Enter to skip)" "$(x NWS_CONTACT)" '^([A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,100})?$'
+  X[FORECAST_NWS]=1
+}
+
+# ---------------------------------------------------------------------------
 # NAS
 # ---------------------------------------------------------------------------
 cfg_nas() {
@@ -412,8 +429,8 @@ apply_all() {
   save
   apply_nas
   [[ -s $METRICS_TOKEN ]] || new_metrics_token
-  systemctl enable weather-uploader >/dev/null 2>&1 || true
-  systemctl restart weather-uploader weather-web
+  systemctl enable weather-uploader weather-forecast >/dev/null 2>&1 || true
+  systemctl restart weather-uploader weather-forecast weather-web
   systemctl restart weather-publisher  # picks up Home Assistant discovery changes
   info "Done. Check progress with: sudo weatherctl exports status"
 }
@@ -422,7 +439,7 @@ cmd_status() {
   load
   local k label
   bold "Exports"
-  for k in NAS_ENABLED:NAS WU_ENABLED:"Weather Underground" PWS_ENABLED:PWSweather WINDY_ENABLED:Windy \
+  for k in FORECAST_NWS:"NWS forecast" NAS_ENABLED:NAS WU_ENABLED:"Weather Underground" PWS_ENABLED:PWSweather WINDY_ENABLED:Windy \
            WOW_ENABLED:WOW CWOP_ENABLED:CWOP OSEM_ENABLED:openSenseMap INFLUX_ENABLED:InfluxDB \
            METRICS_ENABLED:Prometheus HA_DISCOVERY:"Home Assistant" KUMA_ENABLED:"Uptime Kuma" WEBHOOK_ENABLED:Webhook; do
     label=${k#*:}
@@ -477,7 +494,8 @@ menu() {
   while true; do
     echo
     bold "Exports  (on/off shown; changes are saved when you choose 'Save')"
-    choose c "What would you like to set up?" 15 \
+    choose c "What would you like to set up?" 16 \
+      "NWS forecast and warnings          [$(on FORECAST_NWS && echo on || echo off)]" \
       "NAS (NFS/SMB) daily CSV + backups  [$(on NAS_ENABLED && echo on || echo off)]" \
       "Weather Underground                [$(on WU_ENABLED && echo on || echo off)]" \
       "PWSweather                         [$(on PWS_ENABLED && echo on || echo off)]" \
@@ -494,11 +512,11 @@ menu() {
       "Quit without saving" \
       "Save and quit"
     case $c in
-      1) cfg_nas ;; 2) cfg_wu ;; 3) cfg_pws ;; 4) cfg_windy ;; 5) cfg_wow ;; 6) cfg_cwop ;;
-      7) cfg_osem ;; 8) cfg_influx ;; 9) cfg_prometheus ;; 10) cfg_ha ;; 11) cfg_kuma ;; 12) cfg_webhook ;;
-      13) apply_all; cmd_test ;;
-      14) echo "  Nothing saved."; return ;;
-      15) apply_all; return ;;
+      1) cfg_forecast ;; 2) cfg_nas ;; 3) cfg_wu ;; 4) cfg_pws ;; 5) cfg_windy ;; 6) cfg_wow ;; 7) cfg_cwop ;;
+      8) cfg_osem ;; 9) cfg_influx ;; 10) cfg_prometheus ;; 11) cfg_ha ;; 12) cfg_kuma ;; 13) cfg_webhook ;;
+      14) apply_all; cmd_test ;;
+      15) echo "  Nothing saved."; return ;;
+      16) apply_all; return ;;
     esac
   done
 }
@@ -510,8 +528,9 @@ main() {
     ""|menu) menu ;;
     status) cmd_status ;;
     test) cmd_test ;;
-    -h|--help) sed -n '2,14p' "$0" ;;
-    *) die "Unknown command: $1 (use: status, test)" ;;
+    forecast) load; cfg_forecast; apply_all ;;
+    -h|--help) sed -n '2,15p' "$0" ;;
+    *) die "Unknown command: $1 (use: status, test, forecast)" ;;
   esac
 }
 

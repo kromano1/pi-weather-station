@@ -28,7 +28,7 @@ from datetime import datetime, timedelta
 from flask import (Flask, Response, abort, flash, g, jsonify, redirect,
                    render_template, request, session, url_for)
 
-from .. import __version__, db, ui_prefs
+from .. import __version__, db, forecast, ui_prefs
 from ..auth import AuthStore, LoginLimiter, load_or_create_secret, validate_password
 from ..config import WebConfig, read_credential
 from ..exports.common import StatusFile
@@ -272,12 +272,20 @@ def create_app(cfg: WebConfig | None = None, testing: bool = False) -> Flask:
             return jsonify(latest=None)
         now = int(time.time())
         midnight = int(datetime.now().replace(hour=0, minute=0, second=0, microsecond=0).timestamp())
-        p3h = db.value_at_or_before(conn, cur["ts"] - 3 * 3600, "pressure_sl_hpa")
-        trend = None
-        if p3h is not None and cur["pressure_sl_hpa"] is not None:
-            trend = round(cur["pressure_sl_hpa"] - p3h, 1)
+        trend = db.pressure_trend_3h(conn, cur)
         return jsonify(latest=cur, today=db.summary_since(conn, midnight),
                        pressure_trend_3h=trend, age_seconds=now - cur["ts"])
+
+    @app.get("/api/forecast")
+    @login_required
+    def api_forecast():
+        conn = get_db()
+        cur = db.latest(conn)
+        local = forecast.local_outlook(cur, db.pressure_trend_3h(conn, cur)) if cur else None
+        nws = StatusFile.read(cfg.state_dir / "forecast.json")
+        if not nws.get("enabled"):
+            nws = {"enabled": False, "note": nws.get("note", "")}
+        return jsonify(local=local, nws=nws, now=int(time.time()))
 
     def _range_arg() -> str:
         r = request.args.get("range", "24h")

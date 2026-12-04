@@ -2,7 +2,9 @@
 {% from "_icons.html" import icon %}
 {% block body_attrs %}data-page="dashboard" data-units="{{ ui.units }}" data-pressure-unit="{{ ui.pressure_unit }}" data-time="{{ ui.time_format }}" data-range="{{ ui.default_range }}" data-refresh="{{ ui.refresh }}" data-chart-style="{{ ui.chart_style }}" data-chart-fill="{{ '1' if ui.chart_fill else '0' }}" data-chart-height="{{ ui.chart_height }}" data-chart-cols="{{ ui.chart_columns }}" data-frost="{{ ui.frost_alert_c if ui.frost_alert_c is not none else '' }}" data-heat="{{ ui.heat_alert_c if ui.heat_alert_c is not none else '' }}" data-gust="{{ ui.gust_alert_ms if ui.gust_alert_ms is not none else '' }}"{% endblock %}
 {% block content %}
+<section class="nws-alerts" id="nws-alerts" hidden aria-live="polite"></section>
 <section class="alerts" id="alerts" hidden aria-live="polite"></section>
+<div id="wx-icons" hidden>{% for n in ('sun','moon','partly','cloud','rain','snow','mix','ice','storm','fog','wind','alert') %}{{ icon(n, 'wx wx-' ~ n) }}{% endfor %}</div>
 
 <section class="toolbar">
   <div class="seg" id="ranges" role="group" aria-label="Time range">
@@ -37,6 +39,20 @@
       <div><dt>Today's low</dt><dd id="c-lo">–</dd></div>
     </dl>
     <svg class="spark" id="sp-temp" viewBox="0 0 300 48" preserveAspectRatio="none" aria-hidden="true"></svg>
+  </article>
+  {% elif id == 'forecast' %}
+  <article class="card forecast" data-card="forecast">
+    <header><h3>{{ icon('umbrella') }} Forecast</h3><span class="chip" id="f-source">Loading…</span></header>
+    <div class="fc-now">
+      <div class="fc-icon" id="f-icon"></div>
+      <div class="fc-main">
+        <p class="fc-head" id="f-head">–</p>
+        <p class="fc-sub" id="f-sub"></p>
+      </div>
+      <div class="fc-pop" id="f-pop-box" hidden><span id="f-pop">–</span><small>chance of<br><span id="f-pop-what">precip.</span></small></div>
+    </div>
+    <div class="fc-periods" id="f-periods"></div>
+    <p class="fc-baro" id="f-baro">{{ icon('gauge') }}<span id="f-baro-text">Barometer forecast needs about 3 hours of readings.</span></p>
   </article>
   {% elif id == 'wind' %}
   <article class="card meter" data-card="wind">
@@ -82,6 +98,7 @@
 <section class="charts">
 {% for id in ui.chart_order if id not in hidden_charts %}
   {% set meta = {
+      'outlook': ('umbrella', 'Next 48 hours'),
       'temp': ('thermo', 'Temperature and dew point'),
       'humidity': ('drop', 'Humidity'),
       'pressure': ('gauge', 'Sea-level pressure'),

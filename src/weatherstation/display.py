@@ -6,6 +6,12 @@ display. The 7 LEDs show outdoor temperature as a colour.
 Buttons: A pins the current reading, B toggles °F/°C, C cycles brightness
 (normal, dim, off). The buzzer sounds for high gusts or frost outside quiet
 hours. Data older than STALE_SECONDS shows "OLD" and a red LED.
+
+Forecast (from <topic>/forecast): a "FCST" page shows what's coming in the
+next 12 hours (RAIN, SNOW, MIX, ICE, STRM, DRY, or the barometer's FAIR/CHNG),
+then the chance of precipitation. A new NWS warning plays a two-tone alarm
+(even in quiet hours if it's Extreme), shows "WARN" and turns the last LED red
+until the warning ends.
 """
 from __future__ import annotations
 
@@ -53,6 +59,69 @@ def sanitize(payload: bytes) -> dict | None:
     return out
 
 
+PRECIP_TYPES = ("snow", "mix", "rain", "ice", "storm")
+SEVERITIES = ("Extreme", "Severe", "Moderate", "Minor", "Unknown")
+WORDS = {"snow": "SNOW", "mix": "MIX", "rain": "RAIN", "ice": "ICE", "storm": "STRM"}
+
+
+def _clean_text(v, limit: int) -> str | None:
+    if not isinstance(v, str):
+        return None
+    return "".join(ch for ch in v if ch.isprintable())[:limit]
+
+
+def sanitize_forecast(payload: bytes) -> dict | None:
+    """Parse and check the forecast summary. Returns None if unusable."""
+    if len(payload) > 4096:
+        return None
+    try:
+        raw = json.loads(payload)
+    except (ValueError, UnicodeDecodeError):
+        return None
+    if not isinstance(raw, dict):
+        return None
+    out: dict = {"local": None, "next12": None, "alerts": []}
+    loc = raw.get("local")
+    if isinstance(loc, dict) and loc.get("precip") in (0, 1, 2, 3):
+        out["local"] = {"precip": loc["precip"],
+                        "type": loc.get("type") if loc.get("type") in PRECIP_TYPES else None,
+                        "text": _clean_text(loc.get("text"), 40) or ""}
+    nx = raw.get("next12")
+    if isinstance(nx, dict):
+        pop = nx.get("pop")
+        out["next12"] = {
+            "pop": int(pop) if isinstance(pop, (int, float)) and not isinstance(pop, bool) and 0 <= pop <= 100 else None,
+            "type": nx.get("type") if nx.get("type") in PRECIP_TYPES else None,
+        }
+    alerts = raw.get("alerts")
+    for a in alerts[:5] if isinstance(alerts, list) else []:
+        if not isinstance(a, dict) or not isinstance(a.get("id"), str) or not a["id"].isalnum() or len(a["id"]) > 16:
+            continue
+        out["alerts"].append({"id": a["id"], "event": _clean_text(a.get("event"), 60) or "Alert",
+                              "severity": a.get("severity") if a.get("severity") in SEVERITIES else "Unknown",
+                              "warning": a.get("warning") is True})
+    return out
+
+
+def forecast_word(fc: dict | None) -> str | None:
+    """Four-letter summary of the next 12 hours."""
+    if not fc:
+        return None
+    nx = fc.get("next12")
+    if nx and nx.get("pop") is not None:
+        if nx["pop"] < 30:
+            return "DRY"
+        return WORDS.get(nx.get("type") or "", "RAIN")
+    loc = fc.get("local")
+    if loc:
+        if loc["precip"] == 0:
+            return "FAIR"
+        if loc["precip"] == 1:
+            return "CHNG"
+        return WORDS.get(loc.get("type") or "", "RAIN")
+    return None
+
+
 def c_to_f(c: float) -> float:
     return c * 9 / 5 + 32
 
@@ -70,7 +139,7 @@ def fmt_num(v: float | None) -> str:
     return f"{v:.0f}"[:4]
 
 
-def pages(d: dict, fahrenheit: bool, inside_c: float | None):
+def pages(d: dict, fahrenheit: bool, inside_c: float | None, fc: dict | None = None):
     """(label, text, numeric) tuples sized for the 4-character display."""
     t = c_to_f(d["temp_c"]) if fahrenheit else d["temp_c"]
     unit = "F" if fahrenheit else "C"
@@ -87,6 +156,14 @@ def pages(d: dict, fahrenheit: bool, inside_c: float | None):
     if inside_c is not None:
         it = c_to_f(inside_c) if fahrenheit else inside_c
         out.append(("IN T", f"{it:.0f}{unit}"[-4:], False))
+    word = forecast_word(fc)
+    if word:
+        out.append(("FCST", word, False))
+        nx = (fc or {}).get("next12") or {}
+        if nx.get("pop") is not None:
+            out.append(("PCPN", f"{nx['pop']}%", False))
+    if fc and any(a["warning"] for a in fc["alerts"]):
+        out.insert(0, ("ALRT", "WARN", False))
     return out
 
 
@@ -119,6 +196,8 @@ class Display:
         self.fahrenheit = cfg.units == "imperial"
         self.bright = 0
         self.last_alert = 0.0
+        self.forecast: dict | None = None
+        self.warned: set[str] = set()
 
         rh.touch.A.press()(self._press_a)
         rh.touch.B.press()(self._press_b)
@@ -142,9 +221,18 @@ class Display:
         if reason_code.is_failure:
             log.warning("MQTT connect refused: %s", reason_code)
             return
-        client.subscribe(self.cfg.mqtt.topic, qos=1)
+        client.subscribe([(self.cfg.mqtt.topic, 1), (f"{self.cfg.mqtt.topic}/forecast", 1)])
 
     def on_message(self, client, userdata, msg):
+        if msg.topic.endswith("/forecast"):
+            fc = sanitize_forecast(msg.payload)
+            if fc is None:
+                log.warning("ignored invalid forecast message")
+                return
+            with self.lock:
+                self.forecast = fc
+            self._maybe_warn(fc)
+            return
         d = sanitize(msg.payload)
         if d is None:
             log.warning("ignored invalid message on %s", msg.topic)
@@ -168,6 +256,23 @@ class Display:
             self.rh.buzzer.midi_note(84, 0.15)
             time.sleep(0.3)
 
+    def _maybe_warn(self, fc: dict):
+        """Two-tone alarm once per new NWS warning."""
+        new = [a for a in fc["alerts"] if a["warning"] and a["id"] not in self.warned]
+        with self.lock:
+            self.warned = {a["id"] for a in fc["alerts"]} | {a["id"] for a in new}
+        if not new:
+            return
+        log.info("new weather warning: %s", ", ".join(a["event"] for a in new))
+        quiet = in_quiet_hours(datetime.now().hour, self.cfg.quiet_start, self.cfg.quiet_end)
+        if quiet and not any(a["severity"] == "Extreme" for a in new):
+            return
+        for _ in range(3):
+            self.rh.buzzer.midi_note(88, 0.25)
+            time.sleep(0.3)
+            self.rh.buzzer.midi_note(81, 0.25)
+            time.sleep(0.3)
+
     def show(self, text: str, numeric: bool = False):
         disp = self.rh.display
         disp.clear()
@@ -177,7 +282,7 @@ class Display:
             disp.print_str(text[:4])
         disp.show()
 
-    def leds(self, d, stale: bool, bright: float):
+    def leds(self, d, stale: bool, bright: float, warning: bool = False):
         rb = self.rh.rainbow
         if bright == 0:
             rb.clear()
@@ -187,6 +292,9 @@ class Display:
         else:
             r, g, b = temp_colour(c_to_f(d["temp_c"]))
             rb.set_all(r, g, b, brightness=bright)
+            if warning:  # last LED blinks red while an NWS warning is active
+                on = int(time.time()) % 2 == 0
+                rb.set_pixel(0, 255 if on else 0, 0, 0, brightness=max(bright, 0.05))
         rb.show()
 
     def run(self):
@@ -198,7 +306,9 @@ class Display:
                 stale = d is not None and time.time() - self.rx > self.cfg.stale_seconds
                 fahrenheit, pinned = self.fahrenheit, self.pinned
                 bright = BRIGHTNESS[self.bright]
-            self.leds(d, stale, bright)
+                fc = self.forecast
+            warning = bool(fc and any(a["warning"] for a in fc["alerts"]))
+            self.leds(d, stale, bright, warning)
             if bright == 0:
                 rh.display.clear()
                 rh.display.show()
@@ -215,7 +325,7 @@ class Display:
                 inside = rh.weather.temperature()
             except OSError:
                 inside = None
-            ps = pages(d, fahrenheit, inside)
+            ps = pages(d, fahrenheit, inside, fc)
             with self.lock:
                 label, text, numeric = ps[self.page % len(ps)]
             if not pinned:

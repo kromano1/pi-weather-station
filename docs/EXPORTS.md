@@ -22,6 +22,10 @@ Where things live:
 | `/etc/weather/nas-smb.cred` | SMB username/password | root 0600 |
 | `/var/lib/weather/exports-status.json`, `nas-status.json` | Last results, shown on the dashboard | weather 0600 |
 
+## Forecast (National Weather Service)
+
+`sudo weatherctl forecast` (or the first item in the exports menu) asks for the station's latitude, longitude and an optional contact email, which the NWS asks apps to include in their User-Agent. The `weather-forecast` service then refreshes the forecast every 30 minutes and alerts every 5 minutes, and saves them to `/var/lib/weather/forecast.json`. Coverage is the US only; elsewhere it stops with a message and the barometer forecast carries on.
+
 ## NAS (NFS or SMB)
 
 An hourly timer (`weather-nas-export.timer`) writes, under a folder named after the station:
