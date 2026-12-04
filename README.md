@@ -34,6 +34,10 @@ A self-hosted weather station for the Raspberry Pi:
 
 Full parts list, wiring, enclosure and mounting: [docs/HARDWARE.md](docs/HARDWARE.md) (also as a Word document: [docs/parts-list.docx](docs/parts-list.docx)).
 
+**3D-printed parts** (radiation shield, mast arm, enclosure backplate and hood, anemometer mast adapter, indoor display tray), support-free and sized for a 256 mm bed: [hardware/3d-print](hardware/3d-print/README.md). Step-by-step build: **[docs/ASSEMBLY.md](docs/ASSEMBLY.md)**.
+
+![Assembled station](docs/images/print/assembled.jpg)
+
 | Part | Notes |
 |---|---|
 | Raspberry Pi 4 + Waveshare PoE HAT (C) | One Cat6 cable for power and data; the HAT's 12 V header powers the anemometer |

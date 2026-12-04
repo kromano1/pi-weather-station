@@ -31,7 +31,8 @@
 | Amphenol VENT-PS1YBK-N8001 (M12, ePTFE) | Pressure equalisation, low on a side wall |
 | 1.5–2 mm aluminium plate, ~135 × 135 mm | Mounting plate and heat spreader, screwed to the floor bosses |
 | M2.5 nylon standoffs, #4/M3 self-tappers, VHB tape, tie mounts, Velcro, desiccant | |
-| Radiation shield, sun shield, mast and brackets | |
+| Radiation shield, sun hood, backplate and anemometer adapter | 3D-printed: [hardware/3d-print](../hardware/3d-print/README.md) |
+| 1-1/4" EMT mast, M4 rod, 4 × #32 hose clamps, stainless bolts | Full list in [ASSEMBLY.md](ASSEMBLY.md#hardware) |
 | Outdoor Cat6, RJ45 plugs, PoE surge protector | |
 
 ## Wiring
@@ -61,6 +62,8 @@ Check the polarity marking on the PoE HAT (C)'s 12 V header before connecting th
 - Drip loop on every cable. Desiccant on Velcro, replaced yearly.
 
 ## Mounting and cooling
+
+Step-by-step assembly with the printed parts: [ASSEMBLY.md](ASSEMBLY.md).
 
 ![Mast layout](images/mast.png)
 
