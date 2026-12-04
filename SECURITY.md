@@ -1,0 +1,37 @@
+# Security
+
+## Reporting a problem
+
+Please open a private security advisory on this repository (Security → Advisories → Report a vulnerability) rather than a public issue.
+
+## Threat model
+
+The station is meant for a home or lab network. The design assumes:
+
+- Other devices on the LAN may be untrusted, so all network traffic is authenticated and encrypted (HTTPS, MQTT over TLS).
+- The dashboard should not be exposed directly to the internet. For remote access, use a VPN, or put it behind a reverse proxy with its own authentication and set it to listen on 127.0.0.1 only (the installer offers this).
+- Anyone with root on the Pi, or physical access to its SD card, can read everything. Protect the Pi accordingly.
+
+## Measures
+
+| Area | Measure |
+|---|---|
+| Transport | HTTPS only, TLS 1.2+; MQTT TLS on 8883; plain MQTT bound to 127.0.0.1 only |
+| Certificates | Local EC P-256 CA (10 years) and server certificate (825 days, renew with `weatherctl renew-cert`); private keys mode 0600, root-owned |
+| Authentication | Single admin account; scrypt hashes (Werkzeug); constant-time comparisons; no username enumeration via timing |
+| Brute force | 5 failures per address in 15 minutes trigger a 15-minute lockout |
+| Sessions | Signed `__Host-` cookie, Secure, HttpOnly, SameSite=Strict, 12 h lifetime; new session at login; password change invalidates all sessions |
+| CSRF | Per-session token on all POST forms; logout is POST-only |
+| Browser hardening | CSP `default-src 'none'` with only local scripts and styles, `frame-ancestors 'none'`, `X-Content-Type-Options`, `Referrer-Policy: no-referrer`, COOP/CORP, `Cache-Control: no-store` on pages and API |
+| Input | Request size limit 16 KB; parameterised SQL; range names whitelisted; templates auto-escaped; MQTT payloads parsed with size, type and range checks |
+| Processes | Dedicated `weather` system user, no login shell; no Linux capabilities; `NoNewPrivileges`; `ProtectSystem=strict`; private /tmp; device access limited to `/dev/i2c-1` for the sensor service; syscall filtering for the web service |
+| Secrets | MQTT password and TLS key delivered via systemd `LoadCredential=` (not in the environment or config file); passwords never passed on command lines |
+| Files | Code in /opt/weather is root-owned and not writable by the service; config is root:weather 0640; state is weather-only 0750; auth file and secret key 0600 |
+| Dependencies | Exact versions pinned in `requirements/`; Chart.js bundled locally (no CDN) |
+
+## Known limitations
+
+- No HSTS header: with a private CA, HSTS can lock you out if the certificate changes. Add it at a reverse proxy if you use a public certificate.
+- The login lockout is per process and resets when the web service restarts. Behind a reverse proxy, every client appears as the proxy's address, so one person's failed logins lock everyone out. Rate-limit at the proxy instead.
+- The local CA's private key stays on the Pi (root-only) so certificates can be renewed. Delete `/etc/weather/tls/ca.key` if you would rather renew manually.
+- Python dependencies are pinned by version, not by hash.

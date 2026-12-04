@@ -1,0 +1,237 @@
+"""Secured web dashboard (Flask, served by gunicorn over HTTPS).
+
+Security measures:
+- Single admin login; scrypt password hash; constant-time checks.
+- Lockout after 5 failed logins per address for 15 minutes.
+- Session cookie: __Host- prefix, Secure, HttpOnly, SameSite=Strict, expiry.
+- Session invalidated when the password changes.
+- CSRF token on every form POST.
+- Strict Content-Security-Policy; all scripts/styles are local files.
+- Database opened read-only; all SQL parameterised.
+"""
+from __future__ import annotations
+
+import csv
+import functools
+import hmac
+import io
+import logging
+import secrets
+import sqlite3
+import time
+from datetime import datetime, timedelta
+
+from flask import (Flask, Response, abort, flash, g, jsonify, redirect,
+                   render_template, request, session, url_for)
+
+from .. import db
+from ..auth import AuthStore, LoginLimiter, load_or_create_secret, validate_password
+from ..config import WebConfig
+
+log = logging.getLogger("weather-web")
+
+CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
+       "connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
+
+
+def create_app(cfg: WebConfig | None = None, testing: bool = False) -> Flask:
+    cfg = cfg or WebConfig.from_env()
+    if not logging.getLogger().handlers:  # under gunicorn: log to stderr -> journald
+        logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s %(message)s")
+    app = Flask(__name__)
+    app.config.update(
+        SECRET_KEY=load_or_create_secret(cfg.state_dir),
+        SESSION_COOKIE_NAME="__Host-weather",
+        SESSION_COOKIE_SECURE=True,
+        SESSION_COOKIE_HTTPONLY=True,
+        SESSION_COOKIE_SAMESITE="Strict",
+        PERMANENT_SESSION_LIFETIME=timedelta(hours=cfg.session_hours),
+        MAX_CONTENT_LENGTH=16 * 1024,
+        TESTING=testing,
+    )
+    auth = AuthStore(cfg.state_dir)
+    limiter = LoginLimiter()
+
+    # ---- helpers -----------------------------------------------------------
+    def csrf_token() -> str:
+        if "csrf" not in session:
+            session["csrf"] = secrets.token_urlsafe(32)
+        return session["csrf"]
+
+    app.jinja_env.globals["csrf_token"] = csrf_token
+    app.jinja_env.globals["station_name"] = cfg.station_name
+
+    def check_csrf() -> None:
+        sent = request.form.get("csrf", "")
+        if not sent or not hmac.compare_digest(sent, session.get("csrf", "")):
+            abort(400, "Invalid or missing form token. Reload the page and try again.")
+
+    def logged_in() -> bool:
+        return (session.get("user") is not None
+                and hmac.compare_digest(session.get("fp", ""), auth.fingerprint()))
+
+    def login_required(view):
+        @functools.wraps(view)
+        def wrapped(*a, **kw):
+            if not logged_in():
+                session.clear()
+                if request.path.startswith("/api/"):
+                    return jsonify(error="authentication required"), 401
+                return redirect(url_for("login"))
+            return view(*a, **kw)
+        return wrapped
+
+    def get_db() -> sqlite3.Connection:
+        if "db" not in g:
+            g.db = db.connect(cfg.db_path, readonly=True)
+        return g.db
+
+    @app.teardown_appcontext
+    def close_db(_exc):
+        conn = g.pop("db", None)
+        if conn is not None:
+            conn.close()
+
+    @app.after_request
+    def security_headers(resp: Response):
+        h = resp.headers
+        h["Content-Security-Policy"] = CSP
+        h["X-Content-Type-Options"] = "nosniff"
+        h["X-Frame-Options"] = "DENY"
+        h["Referrer-Policy"] = "no-referrer"
+        h["Cross-Origin-Opener-Policy"] = "same-origin"
+        h["Cross-Origin-Resource-Policy"] = "same-origin"
+        h["Permissions-Policy"] = "camera=(), microphone=(), geolocation=(), interest-cohort=()"
+        if not request.path.startswith("/static/"):
+            h["Cache-Control"] = "no-store"
+        return resp
+
+    # ---- pages -------------------------------------------------------------
+    @app.get("/login")
+    def login():
+        if logged_in():
+            return redirect(url_for("dashboard"))
+        return render_template("login.html", configured=auth.configured())
+
+    @app.post("/login")
+    def login_post():
+        addr = request.remote_addr or "?"
+        if limiter.locked(addr):
+            log.warning("login refused for locked-out address %s", addr)
+            return render_template("login.html", configured=True,
+                                   error="Too many failed attempts. Try again in 15 minutes."), 429
+        check_csrf()
+        user = request.form.get("username", "")[:64]
+        pw = request.form.get("password", "")[:512]
+        if auth.verify(user, pw):
+            limiter.success(addr)
+            session.clear()  # new session on login
+            session.permanent = True
+            session["user"] = user
+            session["fp"] = auth.fingerprint()
+            session["csrf"] = secrets.token_urlsafe(32)
+            log.info("login ok for %s from %s", user, addr)
+            return redirect(url_for("dashboard"))
+        limiter.fail(addr)
+        log.warning("login failed from %s", addr)
+        return render_template("login.html", configured=auth.configured(),
+                               error="Wrong username or password."), 401
+
+    @app.post("/logout")
+    def logout():
+        check_csrf()
+        session.clear()
+        return redirect(url_for("login"))
+
+    @app.get("/")
+    @login_required
+    def dashboard():
+        return render_template("dashboard.html", units=cfg.units, ranges=list(db.RANGES))
+
+    @app.get("/account")
+    @login_required
+    def account():
+        return render_template("account.html", user=session["user"])
+
+    @app.post("/account/password")
+    @login_required
+    def change_password():
+        check_csrf()
+        current = request.form.get("current", "")
+        new = request.form.get("new", "")
+        if not auth.verify(session["user"], current):
+            flash("Current password is wrong.", "error")
+            return redirect(url_for("account"))
+        err = validate_password(new)
+        if err or new != request.form.get("confirm", ""):
+            flash(err or "New passwords don't match.", "error")
+            return redirect(url_for("account"))
+        auth.set(session["user"], new)
+        user = session["user"]
+        session.clear()
+        session.permanent = True
+        session.update(user=user, fp=auth.fingerprint(), csrf=secrets.token_urlsafe(32))
+        flash("Password changed. Other sessions have been signed out.", "ok")
+        return redirect(url_for("account"))
+
+    # ---- API ---------------------------------------------------------------
+    @app.get("/api/latest")
+    @login_required
+    def api_latest():
+        conn = get_db()
+        cur = db.latest(conn)
+        if cur is None:
+            return jsonify(latest=None)
+        now = int(time.time())
+        midnight = int(datetime.now().replace(hour=0, minute=0, second=0, microsecond=0).timestamp())
+        p3h = db.value_at_or_before(conn, cur["ts"] - 3 * 3600, "pressure_sl_hpa")
+        trend = None
+        if p3h is not None and cur["pressure_sl_hpa"] is not None:
+            trend = round(cur["pressure_sl_hpa"] - p3h, 1)
+        return jsonify(latest=cur, today=db.summary_since(conn, midnight),
+                       pressure_trend_3h=trend, age_seconds=now - cur["ts"])
+
+    def _range_arg() -> str:
+        r = request.args.get("range", "24h")
+        if r not in db.RANGES:
+            abort(400, "unknown range")
+        return r
+
+    @app.get("/api/history")
+    @login_required
+    def api_history():
+        return jsonify(db.history(get_db(), _range_arg()))
+
+    @app.get("/api/export.csv")
+    @login_required
+    def api_export():
+        r = _range_arg()
+        since = int(time.time()) - db.RANGES[r][0]
+        buf = io.StringIO()
+        w = csv.writer(buf)
+        w.writerow(("ts", "iso_time") + db.FIELDS)
+        for row in db.export_rows(get_db(), since):
+            w.writerow((row["ts"], datetime.fromtimestamp(row["ts"]).isoformat())
+                       + tuple(row[f] for f in db.FIELDS))
+        return Response(buf.getvalue(), mimetype="text/csv",
+                        headers={"Content-Disposition": f'attachment; filename="weather-{r}.csv"'})
+
+    @app.get("/healthz")
+    def healthz():
+        return "ok", 200, {"Content-Type": "text/plain"}
+
+    @app.errorhandler(400)
+    @app.errorhandler(404)
+    @app.errorhandler(405)
+    @app.errorhandler(413)
+    def client_error(e):
+        if request.path.startswith("/api/"):
+            return jsonify(error=e.name), e.code
+        return render_template("error.html", code=e.code, message=e.description), e.code
+
+    @app.errorhandler(sqlite3.OperationalError)
+    def db_error(e):
+        log.error("database error: %s", e)
+        return jsonify(error="no data yet"), 503
+
+    return app

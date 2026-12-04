@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block body_attrs %}data-units="{{ units }}"{% endblock %}
+{% block content %}
+<section class="toolbar">
+  <div class="seg" id="ranges">
+    {% for r in ranges %}<button type="button" data-range="{{ r }}"{% if r == '24h' %} class="on"{% endif %}>{{ r }}</button>{% endfor %}
+  </div>
+  <div class="seg" id="units">
+    <button type="button" data-units="imperial">°F · mph</button>
+    <button type="button" data-units="metric">°C · m/s</button>
+  </div>
+  <a id="export" class="button" href="#" download>Export CSV</a>
+  <span id="status" class="status">Loading…</span>
+</section>
+
+<section class="cards">
+  <div class="card stat"><h3>Temperature</h3><p class="big" id="c-temp">–</p><p class="sub" id="c-temp-sub"></p></div>
+  <div class="card stat"><h3>Humidity</h3><p class="big" id="c-hum">–</p><p class="sub" id="c-hum-sub"></p></div>
+  <div class="card stat"><h3>Pressure</h3><p class="big" id="c-pres">–</p><p class="sub" id="c-pres-sub"></p></div>
+  <div class="card stat"><h3>Wind</h3><p class="big" id="c-wind">–</p><p class="sub" id="c-wind-sub"></p></div>
+  <div class="card stat"><h3>Air quality (gas)</h3><p class="big" id="c-gas">–</p><p class="sub" id="c-gas-sub"></p></div>
+  <div class="card stat"><h3>Station health</h3><p class="big" id="c-cpu">–</p><p class="sub" id="c-cpu-sub"></p></div>
+</section>
+
+<section class="charts">
+  <div class="card chart"><h3>Temperature and dew point</h3><div class="wrap"><canvas id="ch-temp"></canvas></div></div>
+  <div class="card chart"><h3>Humidity</h3><div class="wrap"><canvas id="ch-hum"></canvas></div></div>
+  <div class="card chart"><h3>Sea-level pressure</h3><div class="wrap"><canvas id="ch-pres"></canvas></div></div>
+  <div class="card chart"><h3>Wind and gusts</h3><div class="wrap"><canvas id="ch-wind"></canvas></div></div>
+  <div class="card chart"><h3>Gas resistance (higher = cleaner air)</h3><div class="wrap"><canvas id="ch-gas"></canvas></div></div>
+  <div class="card chart"><h3>Station CPU temperature</h3><div class="wrap"><canvas id="ch-cpu"></canvas></div></div>
+</section>
+{% endblock %}
+{% block scripts %}
+<script src="{{ url_for('static', filename='chart.umd.min.js') }}"></script>
+<script src="{{ url_for('static', filename='app.js') }}"></script>
+{% endblock %}

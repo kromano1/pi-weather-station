@@ -1,0 +1,9 @@
+# Outdoor station: sensors, publisher and web dashboard (Raspberry Pi 4).
+# Pinned for reproducible installs. Review and bump deliberately.
+flask==3.1.3
+gunicorn==27.0.1
+paho-mqtt==2.1.0
+smbus2==0.6.1
+adafruit-blinka==10.4.0
+adafruit-circuitpython-bme680==3.7.16
+adafruit-circuitpython-ads1x15==3.0.5

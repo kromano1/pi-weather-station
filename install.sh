@@ -1,0 +1,536 @@
+#!/usr/bin/env bash
+# Pi Weather Station installer.
+#
+#   sudo ./install.sh                 # install or upgrade, with prompts
+#   sudo ./install.sh --reconfigure   # change settings, keep data
+#
+# Roles:
+#   station  Outdoor Pi 4: sensors, local database, HTTPS dashboard,
+#            optional local MQTT broker (mosquitto) with TLS.
+#   display  Indoor Pi Zero 2 W with a Rainbow HAT: shows the readings.
+set -Eeuo pipefail
+umask 022
+
+APP_VERSION="$(cat "$(dirname "$0")/VERSION" 2>/dev/null || echo unknown)"
+SRC_DIR="$(cd "$(dirname "$0")" && pwd)"
+CONF_DIR=/etc/weather
+CONF="$CONF_DIR/weather.conf"
+TLS_DIR="$CONF_DIR/tls"
+STATE_DIR=/var/lib/weather
+APP_DIR=/opt/weather
+VENV="$APP_DIR/venv"
+SVC_USER=weather
+
+trap 'echo; echo "ERROR: install failed at line $LINENO. Nothing further was changed." >&2' ERR
+
+# ---------------------------------------------------------------------------
+# Output and prompt helpers
+# ---------------------------------------------------------------------------
+bold() { printf '\033[1m%s\033[0m\n' "$*"; }
+info() { printf '  %s\n' "$*"; }
+warn() { printf '\033[33mWARNING:\033[0m %s\n' "$*" >&2; }
+die()  { printf '\033[31mERROR:\033[0m %s\n' "$*" >&2; exit 1; }
+
+# ask VAR "Question" "default" "regex" "hint"
+ask() {
+  local __var=$1 q=$2 def=${3-} re=${4-.*} hint=${5-} ans
+  while true; do
+    if [[ -n $def ]]; then read -r -p "  $q [$def]: " ans || exit 1; ans=${ans:-$def}
+    else read -r -p "  $q: " ans || exit 1; fi
+    if [[ $ans =~ $re ]]; then printf -v "$__var" '%s' "$ans"; return; fi
+    echo "    Invalid value.${hint:+ $hint}"
+  done
+}
+
+# ask_yn VAR "Question" y|n
+ask_yn() {
+  local __var=$1 q=$2 def=$3 ans
+  while true; do
+    read -r -p "  $q [$([[ $def == y ]] && echo Y/n || echo y/N)]: " ans || exit 1
+    ans=${ans:-$def}
+    case ${ans,,} in y|yes) printf -v "$__var" y; return ;; n|no) printf -v "$__var" n; return ;; esac
+  done
+}
+
+# ask_secret VAR "Question" minlen  (input hidden, asked twice)
+ask_secret() {
+  local __var=$1 q=$2 min=${3:-1} a b
+  while true; do
+    read -r -s -p "  $q: " a || exit 1; echo
+    if (( ${#a} < min )); then echo "    Must be at least $min characters."; continue; fi
+    if [[ $a == *$'\n'* ]]; then echo "    No line breaks."; continue; fi
+    read -r -s -p "  Repeat: " b || exit 1; echo
+    [[ $a == "$b" ]] && { printf -v "$__var" '%s' "$a"; return; }
+    echo "    They don't match, try again."
+  done
+}
+
+# Choose from a numbered list. choose VAR "Question" default option...
+choose() {
+  local __var=$1 q=$2 def=$3; shift 3
+  local i=1 o ans
+  echo "  $q"
+  for o in "$@"; do echo "    $i) $o"; i=$((i + 1)); done
+  while true; do
+    read -r -p "  Choice [$def]: " ans || exit 1; ans=${ans:-$def}
+    if [[ $ans =~ ^[0-9]+$ ]] && (( ans >= 1 && ans <= $# )); then printf -v "$__var" '%s' "$ans"; return; fi
+  done
+}
+
+RE_HOST='^[A-Za-z0-9]([A-Za-z0-9.:-]{0,252})$'
+RE_PORT='^([1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5])$'
+RE_TOPIC='^[A-Za-z0-9_/-]{1,128}$'
+RE_USER='^[A-Za-z0-9._-]{1,32}$'
+RE_NAME='^[A-Za-z0-9 ._()-]{1,60}$'
+RE_NUM='^-?[0-9]+(\.[0-9]+)?$'
+RE_INT='^[0-9]+$'
+RE_HOUR='^([0-9]|1[0-9]|2[0-3])$'
+RE_CIDR='^([0-9]{1,3}\.){3}[0-9]{1,3}/([0-9]|[12][0-9]|3[0-2])(,([0-9]{1,3}\.){3}[0-9]{1,3}/([0-9]|[12][0-9]|3[0-2]))*$'
+
+# Existing settings become the defaults when re-running.
+declare -A OLD=()
+load_old_config() {
+  [[ -f $CONF ]] || return 0
+  local k v
+  while IFS='=' read -r k v; do
+    [[ $k =~ ^[A-Z][A-Z0-9_]*$ ]] && OLD[$k]=$v
+  done < "$CONF"
+}
+old() { printf '%s' "${OLD[$1]-${2-}}"; }
+
+# ---------------------------------------------------------------------------
+# Checks
+# ---------------------------------------------------------------------------
+preflight() {
+  [[ $EUID -eq 0 ]] || die "Run with sudo: sudo ./install.sh"
+  local os_ids
+  # Read in a subshell so os-release variables don't leak into this script.
+  # shellcheck disable=SC1091
+  os_ids=$( [[ -r /etc/os-release ]] && . /etc/os-release && echo "${ID:-} ${ID_LIKE:-}" ) || true
+  [[ " $os_ids " == *" debian "* || " $os_ids " == *" raspbian "* ]] \
+    || die "This installer supports Raspberry Pi OS / Debian only."
+  for f in pyproject.toml requirements/station.txt requirements/display.txt systemd/weather-web.service weatherctl; do
+    [[ -f $SRC_DIR/$f ]] || die "Missing $f. Run install.sh from inside the extracted folder."
+  done
+  MODEL=$( { tr -d '\0' < /proc/device-tree/model; } 2>/dev/null || echo "unknown")
+  command -v systemctl >/dev/null || die "systemd is required."
+}
+
+# ---------------------------------------------------------------------------
+# Questions
+# ---------------------------------------------------------------------------
+ask_common() {
+  bold "General"
+  local units_def; units_def=$(old UNITS imperial)
+  choose UNITS_CHOICE "Default units" "$([[ $units_def == metric ]] && echo 2 || echo 1)" \
+    "Imperial (°F, mph)" "Metric (°C, m/s)"
+  UNITS=$([[ $UNITS_CHOICE == 2 ]] && echo metric || echo imperial)
+}
+
+ask_station() {
+  bold "Station"
+  ask STATION_NAME "Station name (shown on the dashboard)" "$(old STATION_NAME "$(hostname) weather")" "$RE_NAME" \
+    "Letters, digits, spaces and . _ ( ) - only, up to 60."
+  ask ALTITUDE_M "Altitude above sea level in metres (for sea-level pressure)" "$(old ALTITUDE_M 0)" "$RE_NUM"
+  while true; do
+    ask PUBLISH_INTERVAL "Seconds between readings (10-3600)" "$(old PUBLISH_INTERVAL 60)" "$RE_INT"
+    (( 10#$PUBLISH_INTERVAL >= 10 && 10#$PUBLISH_INTERVAL <= 3600 )) && break
+    echo "    Must be between 10 and 3600."
+  done
+  ask RETENTION_DAYS "Days of history to keep" "$(old RETENTION_DAYS 730)" "$RE_INT"
+
+  bold "MQTT (feeds the indoor display)"
+  choose MQTT_MODE "How should readings be published?" "1" \
+    "Install a secured MQTT broker on this Pi (recommended if you don't have one)" \
+    "Use an existing MQTT broker" \
+    "Don't publish (dashboard only)"
+  MQTT_TOPIC=$(old MQTT_TOPIC weather/outdoor)
+  ask MQTT_TOPIC "MQTT topic" "$MQTT_TOPIC" "$RE_TOPIC" "Letters, digits, _ - and / only."
+  MQTT_PASSWORD=""
+  MQTT_CA_SRC=""
+  case $MQTT_MODE in
+    1) MQTT_HOST=127.0.0.1; MQTT_PORT=1883; MQTT_TLS=0; MQTT_USERNAME=station ;;
+    2) ask_mqtt_client ;;
+    3) MQTT_HOST=""; MQTT_PORT=8883; MQTT_TLS=1; MQTT_USERNAME="" ;;
+  esac
+
+  bold "Web dashboard"
+  ask WEB_PORT "HTTPS port" "$(old WEB_PORT 8443)" "$RE_PORT"
+  ask_yn WEB_ALL "Listen on all network interfaces? (n = this Pi only, for use behind a reverse proxy)" \
+    "$([[ $(old WEB_BIND 0.0.0.0) == 127.0.0.1 ]] && echo n || echo y)"
+  WEB_BIND=$([[ $WEB_ALL == y ]] && echo 0.0.0.0 || echo 127.0.0.1)
+  if [[ -f $STATE_DIR/auth.json ]]; then
+    ask_yn SET_WEB_PW "A dashboard login already exists. Replace it?" n
+  else
+    SET_WEB_PW=y
+  fi
+  if [[ $SET_WEB_PW == y ]]; then
+    ask WEB_USER "Dashboard username" admin "$RE_USER"
+    ask_secret WEB_PASSWORD "Dashboard password (12+ characters)" 12
+  fi
+
+  bold "HTTPS certificate"
+  if [[ -f $TLS_DIR/server.crt ]]; then
+    ask_yn TLS_REGEN "Keep the existing certificate?" y
+    [[ $TLS_REGEN == y ]] && TLS_MODE=keep || TLS_MODE=""
+  fi
+  if [[ ${TLS_MODE:-} != keep ]]; then
+    choose TLS_CHOICE "Certificate source" 1 \
+      "Create a private certificate authority on this Pi (recommended for a home network)" \
+      "Use my own certificate and key files"
+    if [[ $TLS_CHOICE == 2 ]]; then
+      TLS_MODE=own
+      ask OWN_CERT "Path to certificate (PEM, full chain)" "" '^/.+'
+      ask OWN_KEY "Path to private key (PEM)" "" '^/.+'
+      [[ -r $OWN_CERT && -r $OWN_KEY ]] || die "Can't read the certificate or key."
+    else
+      TLS_MODE=ca
+    fi
+  fi
+
+  bold "Firewall"
+  local cidr; cidr=$(ip -4 route show scope link 2>/dev/null | awk '/proto kernel/{print $1; exit}' || true)
+  ask_yn USE_UFW "Turn on the ufw firewall? (SSH stays open; dashboard and MQTT limited to your networks)" n
+  if [[ $USE_UFW == y ]]; then
+    ask LAN_CIDRS "Networks allowed to reach the dashboard/MQTT (comma-separated)" "${cidr:-192.168.1.0/24}" "$RE_CIDR"
+  fi
+
+  bold "Cooling (outdoor box)"
+  ask_yn COOLING "Cap the CPU at 1.0 GHz and turn off Bluetooth (and Wi-Fi if on Ethernet)? Needs a reboot." y
+}
+
+ask_mqtt_client() {
+  ask MQTT_HOST "Broker hostname or IP" "$(old MQTT_HOST)" "$RE_HOST"
+  ask_yn TLS_YN "Use TLS (encrypted)?" "$([[ $(old MQTT_TLS 1) == 0 ]] && echo n || echo y)"
+  MQTT_TLS=$([[ $TLS_YN == y ]] && echo 1 || echo 0)
+  ask MQTT_PORT "Broker port" "$(old MQTT_PORT "$([[ $MQTT_TLS == 1 ]] && echo 8883 || echo 1883)")" "$RE_PORT"
+  if [[ $MQTT_TLS == 1 ]]; then
+    ask MQTT_CA_SRC "CA certificate file for the broker (blank = system trust store)" "" '^(/.+)?$'
+    [[ -z $MQTT_CA_SRC || -r $MQTT_CA_SRC ]] || die "Can't read $MQTT_CA_SRC"
+  else
+    warn "Without TLS, the MQTT password and readings cross the network unencrypted."
+  fi
+  ask MQTT_USERNAME "MQTT username (blank for none)" "$(old MQTT_USERNAME)" '^([A-Za-z0-9._-]{1,64})?$'
+  if [[ -n $MQTT_USERNAME ]]; then
+    local keep=n
+    if [[ -s $CONF_DIR/mqtt_password ]]; then ask_yn keep "Keep the saved MQTT password?" y; fi
+    [[ $keep == y ]] || ask_secret MQTT_PASSWORD "MQTT password" 1
+  fi
+}
+
+ask_display() {
+  bold "Display alerts"
+  ask GUST_ALERT_MPH "Beep when gusts reach (mph)" "$(old GUST_ALERT_MPH 40)" "$RE_NUM"
+  ask FROST_ALERT_F "Beep at or below (°F)" "$(old FROST_ALERT_F 32)" "$RE_NUM"
+  ask QUIET_START "Quiet hours start (0-23)" "$(old QUIET_START 22)" "$RE_HOUR"
+  ask QUIET_END "Quiet hours end (0-23)" "$(old QUIET_END 7)" "$RE_HOUR"
+  bold "MQTT broker (usually the outdoor station)"
+  echo "  If the station runs the built-in broker, use its hostname, port 8883, TLS on,"
+  echo "  the CA file copied from the station (/etc/weather/tls/ca.crt), and the"
+  echo "  'display' username and password the station installer printed."
+  MQTT_TOPIC=$(old MQTT_TOPIC weather/outdoor)
+  ask MQTT_TOPIC "MQTT topic" "$MQTT_TOPIC" "$RE_TOPIC"
+  MQTT_PASSWORD=""; MQTT_CA_SRC=""
+  ask_mqtt_client
+}
+
+# ---------------------------------------------------------------------------
+# Install steps
+# ---------------------------------------------------------------------------
+apt_install() {
+  bold "Installing system packages"
+  export DEBIAN_FRONTEND=noninteractive
+  apt-get update -qq
+  apt-get install -y -qq python3-venv python3-pip openssl i2c-tools >/dev/null
+  if [[ $ROLE == display ]]; then
+    apt-get install -y -qq python3-smbus >/dev/null
+    apt-get install -y -qq python3-rpi.gpio >/dev/null 2>&1 \
+      || apt-get install -y -qq python3-rpi-lgpio >/dev/null \
+      || die "Couldn't install RPi.GPIO (python3-rpi.gpio or python3-rpi-lgpio)."
+  fi
+  if [[ ${MQTT_MODE:-} == 1 ]]; then apt-get install -y -qq mosquitto mosquitto-clients >/dev/null; fi
+  if [[ ${USE_UFW:-n} == y ]]; then apt-get install -y -qq ufw >/dev/null; fi
+}
+
+enable_i2c() {
+  if command -v raspi-config >/dev/null; then
+    raspi-config nonint do_i2c 0 || warn "Couldn't enable I2C automatically; use raspi-config."
+    [[ $ROLE == display ]] && { raspi-config nonint do_spi 0 || true; }
+  else
+    warn "raspi-config not found; make sure I2C is enabled."
+  fi
+}
+
+create_user() {
+  if ! id "$SVC_USER" >/dev/null 2>&1; then
+    useradd --system --home-dir "$STATE_DIR" --no-create-home --shell /usr/sbin/nologin "$SVC_USER"
+  fi
+  local g
+  for g in i2c gpio spi; do
+    getent group "$g" >/dev/null && usermod -aG "$g" "$SVC_USER"
+  done
+  install -d -m 0750 -o "$SVC_USER" -g "$SVC_USER" "$STATE_DIR"
+  install -d -m 0750 -o root -g "$SVC_USER" "$CONF_DIR"
+}
+
+install_app() {
+  bold "Installing the application"
+  install -d -m 0755 -o root -g root "$APP_DIR"
+  rm -rf "$APP_DIR/src" "$APP_DIR/installer"
+  install -d -m 0755 "$APP_DIR/src" "$APP_DIR/installer"
+  cp -r "$SRC_DIR/src" "$SRC_DIR/pyproject.toml" "$SRC_DIR/README.md" "$APP_DIR/src/"
+  # Keep a copy of the installer for 'weatherctl reconfigure'.
+  cp -r "$SRC_DIR/." "$APP_DIR/installer/"
+  chown -R root:root "$APP_DIR"
+  chmod -R go-w "$APP_DIR"
+
+  local req="$SRC_DIR/requirements/$ROLE.txt" site=()
+  [[ $ROLE == display ]] && site=(--system-site-packages)
+  if [[ ! -x $VENV/bin/python ]]; then python3 -m venv "${site[@]}" "$VENV"; fi
+  "$VENV/bin/pip" install -q --disable-pip-version-check --no-cache-dir --upgrade pip
+  "$VENV/bin/pip" install -q --disable-pip-version-check --no-cache-dir -r "$req"
+  "$VENV/bin/pip" install -q --disable-pip-version-check --no-cache-dir --no-deps "$APP_DIR/src"
+  install -m 0755 "$SRC_DIR/weatherctl" /usr/local/sbin/weatherctl
+}
+
+write_config() {
+  local tmp; tmp=$(mktemp)
+  {
+    echo "# Pi Weather Station settings. Edit with: sudo weatherctl reconfigure"
+    echo "# Secrets are not stored here (see /etc/weather/mqtt_password)."
+    echo "ROLE=$ROLE"
+    echo "UNITS=$UNITS"
+    echo "MQTT_HOST=$MQTT_HOST"
+    echo "MQTT_PORT=$MQTT_PORT"
+    echo "MQTT_TLS=$MQTT_TLS"
+    echo "MQTT_CA_FILE=${MQTT_CA_FILE:-}"
+    echo "MQTT_USERNAME=$MQTT_USERNAME"
+    echo "MQTT_TOPIC=$MQTT_TOPIC"
+    if [[ $ROLE == station ]]; then
+      echo "MQTT_MODE=$MQTT_MODE"
+      echo "STATION_NAME=$STATION_NAME"
+      echo "ALTITUDE_M=$ALTITUDE_M"
+      echo "PUBLISH_INTERVAL=$PUBLISH_INTERVAL"
+      echo "RETENTION_DAYS=$RETENTION_DAYS"
+      echo "DB_PATH=$STATE_DIR/weather.db"
+      echo "STATE_DIR=$STATE_DIR"
+      echo "WEB_BIND=$WEB_BIND"
+      echo "WEB_PORT=$WEB_PORT"
+      echo "SESSION_HOURS=12"
+    else
+      echo "GUST_ALERT_MPH=$GUST_ALERT_MPH"
+      echo "FROST_ALERT_F=$FROST_ALERT_F"
+      echo "QUIET_START=$QUIET_START"
+      echo "QUIET_END=$QUIET_END"
+    fi
+  } > "$tmp"
+  install -m 0640 -o root -g "$SVC_USER" "$tmp" "$CONF"
+  rm -f "$tmp"
+
+  # MQTT password: root-only; systemd passes it to the service as a credential.
+  if [[ -n ${MQTT_PASSWORD:-} || ! -f $CONF_DIR/mqtt_password ]]; then
+    ( umask 077; printf '%s' "${MQTT_PASSWORD:-}" > "$CONF_DIR/mqtt_password" )
+  fi
+  chown root:root "$CONF_DIR/mqtt_password"; chmod 0600 "$CONF_DIR/mqtt_password"
+}
+
+copy_mqtt_ca() {
+  MQTT_CA_FILE=""
+  if [[ -n ${MQTT_CA_SRC:-} ]]; then
+    install -d -m 0755 "$TLS_DIR"
+    install -m 0644 -o root -g root "$MQTT_CA_SRC" "$TLS_DIR/mqtt-ca.crt"
+    MQTT_CA_FILE="$TLS_DIR/mqtt-ca.crt"
+  elif [[ ${MQTT_TLS:-0} == 1 && -f $TLS_DIR/mqtt-ca.crt && $(old MQTT_CA_FILE) == "$TLS_DIR/mqtt-ca.crt" ]]; then
+    MQTT_CA_FILE="$TLS_DIR/mqtt-ca.crt"
+  fi
+}
+
+make_certs() {
+  install -d -m 0755 -o root -g root "$TLS_DIR"
+  case $TLS_MODE in
+    keep) return 0 ;;
+    own)
+      install -m 0644 -o root -g root "$OWN_CERT" "$TLS_DIR/server.crt"
+      install -m 0600 -o root -g root "$OWN_KEY" "$TLS_DIR/server.key"
+      return 0 ;;
+  esac
+  bold "Creating certificates"
+  local host; host=$(hostname -s)
+  if [[ ! -f $TLS_DIR/ca.key ]]; then
+    ( umask 077
+      openssl ecparam -name prime256v1 -genkey -noout -out "$TLS_DIR/ca.key"
+      openssl req -x509 -new -key "$TLS_DIR/ca.key" -sha256 -days 3650 \
+        -subj "/CN=Weather Station Local CA ($host)" \
+        -addext "basicConstraints=critical,CA:TRUE,pathlen:0" \
+        -addext "keyUsage=critical,keyCertSign,cRLSign" \
+        -out "$TLS_DIR/ca.crt" )
+    chmod 0644 "$TLS_DIR/ca.crt"
+  fi
+  /usr/local/sbin/weatherctl renew-cert --quiet
+}
+
+setup_broker() {
+  [[ ${MQTT_MODE:-} == 1 ]] || return 0
+  bold "Configuring the MQTT broker"
+  local regen=y
+  if [[ -s /etc/mosquitto/weather.passwd && -s $CONF_DIR/mqtt_password ]]; then
+    ask_yn regen "Create new MQTT passwords? (the display will need the new one)" n
+  fi
+  if [[ $regen == y ]]; then
+    local st_pw dp_pw
+    st_pw=$(openssl rand -base64 24 | tr -d '/+=')
+    dp_pw=$(openssl rand -base64 24 | tr -d '/+=')
+    MQTT_PASSWORD=$st_pw
+    DISPLAY_MQTT_PASSWORD=$dp_pw
+    ( umask 077
+      printf 'station:%s\ndisplay:%s\n' "$st_pw" "$dp_pw" > /etc/mosquitto/weather.passwd )
+    mosquitto_passwd -U /etc/mosquitto/weather.passwd   # hash in place
+  fi
+  cat > /etc/mosquitto/weather.acl <<EOF
+user station
+topic write ${MQTT_TOPIC}
+topic write ${MQTT_TOPIC}/status
+
+user display
+topic read ${MQTT_TOPIC}
+topic read ${MQTT_TOPIC}/status
+EOF
+  chown root:mosquitto /etc/mosquitto/weather.passwd /etc/mosquitto/weather.acl
+  chmod 0640 /etc/mosquitto/weather.passwd /etc/mosquitto/weather.acl
+  install -d -m 0750 -o mosquitto -g mosquitto /etc/mosquitto/certs
+  install -m 0644 -o mosquitto -g mosquitto "$TLS_DIR/server.crt" /etc/mosquitto/certs/weather-server.crt
+  install -m 0600 -o mosquitto -g mosquitto "$TLS_DIR/server.key" /etc/mosquitto/certs/weather-server.key
+  install -m 0644 "$SRC_DIR/mosquitto/weather.conf" /etc/mosquitto/conf.d/weather.conf
+  systemctl enable mosquitto >/dev/null 2>&1
+  systemctl restart mosquitto
+}
+
+setup_firewall() {
+  [[ ${USE_UFW:-n} == y ]] || return 0
+  bold "Configuring the firewall"
+  ufw default deny incoming >/dev/null
+  ufw default allow outgoing >/dev/null
+  ufw allow OpenSSH >/dev/null
+  local c
+  IFS=',' read -r -a nets <<< "$LAN_CIDRS"
+  for c in "${nets[@]}"; do
+    ufw allow from "$c" to any port "$WEB_PORT" proto tcp >/dev/null
+    [[ ${MQTT_MODE:-} == 1 ]] && ufw allow from "$c" to any port 8883 proto tcp >/dev/null
+  done
+  ufw --force enable >/dev/null
+}
+
+setup_cooling() {
+  [[ ${COOLING:-n} == y ]] || return 0
+  local cfg=/boot/firmware/config.txt
+  [[ -f $cfg ]] || cfg=/boot/config.txt
+  [[ -f $cfg ]] || { warn "config.txt not found; skipping cooling tweaks."; return 0; }
+  sed -i '/^# weather-station BEGIN$/,/^# weather-station END$/d' "$cfg"
+  {
+    echo "# weather-station BEGIN"
+    echo "arm_freq=1000"
+    echo "dtoverlay=disable-bt"
+    if ip -4 route show default 2>/dev/null | grep -q ' dev eth'; then
+      echo "dtoverlay=disable-wifi"
+    fi
+    echo "# weather-station END"
+  } >> "$cfg"
+  NEEDS_REBOOT=y
+  if ! ip -4 route show default 2>/dev/null | grep -q ' dev eth'; then
+    warn "Wi-Fi left on because this Pi isn't using Ethernet for its default route."
+  fi
+}
+
+install_units() {
+  bold "Starting services"
+  local u units=()
+  if [[ $ROLE == station ]]; then units=(weather-publisher weather-web); else units=(weather-display); fi
+  for u in "${units[@]}"; do
+    install -m 0644 "$SRC_DIR/systemd/$u.service" "/etc/systemd/system/$u.service"
+  done
+  systemctl daemon-reload
+  for u in "${units[@]}"; do
+    systemctl enable "$u" >/dev/null 2>&1
+    systemctl restart "$u"
+  done
+}
+
+set_web_password() {
+  [[ $ROLE == station && ${SET_WEB_PW:-n} == y ]] || return 0
+  # Password goes through stdin, never on a command line.
+  printf '%s\n' "$WEB_PASSWORD" | runuser -u "$SVC_USER" -- \
+    env STATE_DIR="$STATE_DIR" "$VENV/bin/weather-admin" set-password "$WEB_USER" >/dev/null
+  unset WEB_PASSWORD
+}
+
+summary() {
+  echo
+  bold "Done. Pi Weather Station $APP_VERSION ($ROLE) is installed."
+  if [[ $ROLE == station ]]; then
+    local ip; ip=$(hostname -I 2>/dev/null | awk '{print $1}')
+    info "Dashboard:  https://$(hostname -s).local:$WEB_PORT  or  https://${ip:-<pi-ip>}:$WEB_PORT"
+    if [[ -f $TLS_DIR/ca.crt && $TLS_MODE != own ]]; then
+      info "To avoid browser warnings, import this CA into your computer's trust store:"
+      info "  $TLS_DIR/ca.crt   (fingerprint below)"
+      openssl x509 -in "$TLS_DIR/ca.crt" -noout -fingerprint -sha256 | sed 's/^/    /'
+    fi
+    if [[ ${MQTT_MODE:-} == 1 ]]; then
+      echo
+      bold "Indoor display settings (shown once; store them in your password manager)"
+      info "Broker:    $(hostname -s).local  port 8883, TLS on"
+      info "CA file:   copy $TLS_DIR/ca.crt to the display Pi"
+      info "Username:  display"
+      if [[ -n ${DISPLAY_MQTT_PASSWORD:-} ]]; then info "Password:  $DISPLAY_MQTT_PASSWORD"
+      else info "Password:  unchanged"; fi
+    fi
+  fi
+  info "Manage it with: sudo weatherctl status | logs | passwd | backup | reconfigure"
+  [[ ${NEEDS_REBOOT:-n} == y ]] && warn "Reboot to apply the CPU and radio changes: sudo reboot"
+  echo
+}
+
+# ---------------------------------------------------------------------------
+main() {
+  case ${1-} in
+    -h|--help) sed -n '2,12p' "$0"; exit 0 ;;
+    --reconfigure|"") ;;
+    *) die "Unknown option: $1" ;;
+  esac
+  preflight
+  load_old_config
+  echo
+  bold "Pi Weather Station $APP_VERSION installer"
+  info "Detected: $MODEL"
+  echo
+  local role_def=1
+  [[ $(old ROLE) == display || $MODEL == *Zero* ]] && role_def=2
+  choose ROLE_CHOICE "What is this Pi?" "$role_def" \
+    "Outdoor station (sensors + web dashboard)" \
+    "Indoor display (Rainbow HAT)"
+  ROLE=$([[ $ROLE_CHOICE == 2 ]] && echo display || echo station)
+
+  ask_common
+  if [[ $ROLE == station ]]; then ask_station; else ask_display; fi
+
+  echo
+  ask_yn GO "Install now?" y
+  [[ $GO == y ]] || die "Cancelled."
+
+  apt_install
+  enable_i2c
+  create_user
+  install_app
+  if [[ $ROLE == station ]]; then
+    make_certs
+    setup_broker
+    setup_firewall
+    setup_cooling
+  fi
+  copy_mqtt_ca
+  write_config
+  set_web_password
+  install_units
+  summary
+}
+
+main "$@"

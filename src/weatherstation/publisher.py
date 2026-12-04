@@ -1,0 +1,121 @@
+"""Outdoor station service: read sensors, store locally, publish to MQTT.
+
+Wind is sampled every WIND_SAMPLE seconds. Every PUBLISH_INTERVAL seconds one
+record (average wind, peak gust, BME688 readings, Pi health) is written to
+SQLite and, if configured, published to MQTT as retained JSON.
+"""
+from __future__ import annotations
+
+import json
+import logging
+import math
+import signal
+import time
+
+from . import db
+from .config import ConfigError, StationConfig
+from .sensors import Sensors, cpu_temp_c, sea_level_hpa, throttled_flags, volts_to_ms
+
+log = logging.getLogger("weather-publisher")
+
+
+def _finite(v):
+    return v if isinstance(v, (int, float)) and math.isfinite(v) else None
+
+
+def build_record(env: dict, speeds: list[float], altitude_m: float) -> dict:
+    t = _finite(env.get("temp_c"))
+    p = _finite(env.get("pressure_hpa"))
+    rec = {
+        "temp_c": t,
+        "humidity": _finite(env.get("humidity")),
+        "pressure_hpa": p,
+        "pressure_sl_hpa": sea_level_hpa(p, t, altitude_m) if t is not None and p is not None else None,
+        "gas_ohms": _finite(env.get("gas_ohms")),
+        "wind_ms": sum(speeds) / len(speeds) if speeds else None,
+        "gust_ms": max(speeds) if speeds else None,
+        "cpu_temp_c": cpu_temp_c(),
+        "throttled": throttled_flags(),
+    }
+    return {k: (round(v, 2) if isinstance(v, float) else v) for k, v in rec.items()}
+
+
+def main() -> None:
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
+    try:
+        cfg = StationConfig.from_env()
+    except ConfigError as e:
+        log.error("configuration error: %s", e)
+        raise SystemExit(2)
+
+    sensors = Sensors(cfg.bme_address, cfg.ads_address, cfg.ads_channel)
+    conn = db.connect(cfg.db_path)
+
+    client = None
+    if cfg.mqtt.enabled:
+        from .mqttutil import make_client
+        client = make_client(cfg.mqtt, "station")
+        status_topic = f"{cfg.mqtt.topic}/status"
+        client.will_set(status_topic, "offline", qos=1, retain=True)
+        client.on_connect = lambda c, u, f, rc, p: (
+            c.publish(status_topic, "online", qos=1, retain=True)
+            if not rc.is_failure else log.warning("MQTT connect refused: %s", rc))
+        client.connect_async(cfg.mqtt.host, cfg.mqtt.port, keepalive=60)
+        client.loop_start()
+    else:
+        log.info("MQTT disabled; storing readings locally only")
+
+    running = True
+
+    def stop(*_):
+        nonlocal running
+        running = False
+
+    signal.signal(signal.SIGTERM, stop)
+    signal.signal(signal.SIGINT, stop)
+
+    last_prune = 0.0
+    while running:
+        speeds: list[float] = []
+        end = time.monotonic() + cfg.interval
+        while running and time.monotonic() < end:
+            try:
+                speeds.append(volts_to_ms(sensors.wind_voltage(), cfg.v_min,
+                                          cfg.v_max, cfg.wind_max_ms))
+            except OSError as e:
+                log.warning("ADS1115 read failed: %s", e)
+            time.sleep(cfg.wind_sample)
+        if not running:
+            break
+
+        try:
+            env = sensors.environment()
+        except OSError as e:
+            log.warning("BME688 read failed: %s", e)
+            env = {}
+
+        ts = int(time.time())
+        rec = build_record(env, speeds, cfg.altitude_m)
+        try:
+            db.insert(conn, ts, rec)
+        except Exception:  # keep running if the disk hiccups
+            log.exception("database write failed")
+
+        if client is not None:
+            client.publish(cfg.mqtt.topic, json.dumps({"ts": ts, **rec}), qos=1, retain=True)
+
+        if time.monotonic() - last_prune > 86400:
+            removed = db.prune(conn, cfg.retention_days)
+            if removed:
+                log.info("pruned %d old readings", removed)
+            last_prune = time.monotonic()
+
+    if client is not None:
+        client.publish(f"{cfg.mqtt.topic}/status", "offline", qos=1, retain=True)
+        client.loop_stop()
+        client.disconnect()
+    conn.close()
+
+
+if __name__ == "__main__":
+    main()

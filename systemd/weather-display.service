@@ -1,0 +1,43 @@
+[Unit]
+Description=Weather station Rainbow HAT display
+After=network-online.target time-sync.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=weather
+Group=weather
+SupplementaryGroups=i2c gpio spi
+EnvironmentFile=/etc/weather/weather.conf
+LoadCredential=mqtt_password:/etc/weather/mqtt_password
+ExecStart=/opt/weather/venv/bin/weather-display
+Restart=on-failure
+RestartSec=10
+StateDirectory=weather
+StateDirectoryMode=0750
+# lgpio writes small notification files to its working directory.
+WorkingDirectory=/var/lib/weather
+UMask=0077
+
+# Hardening (GPIO edge detection needs /sys/class/gpio, so kernel tunables
+# and device access stay open; access is limited by group membership.)
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+SystemCallArchitectures=native
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+
+[Install]
+WantedBy=multi-user.target

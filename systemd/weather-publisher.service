@@ -1,0 +1,44 @@
+[Unit]
+Description=Weather station sensor publisher (BME688 + anemometer)
+After=network-online.target time-sync.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=weather
+Group=weather
+SupplementaryGroups=i2c
+EnvironmentFile=/etc/weather/weather.conf
+LoadCredential=mqtt_password:/etc/weather/mqtt_password
+ExecStart=/opt/weather/venv/bin/weather-publisher
+Restart=on-failure
+RestartSec=10
+StateDirectory=weather
+StateDirectoryMode=0750
+WorkingDirectory=/var/lib/weather
+UMask=0077
+
+# Hardening
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+DevicePolicy=closed
+DeviceAllow=/dev/i2c-1 rw
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+SystemCallArchitectures=native
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}Sign in · {{ station_name }}{% endblock %}
+{% block content %}
+<section class="card narrow">
+  <h1>Sign in</h1>
+  {% if not configured %}
+  <p class="flash error">No dashboard login is set yet. Run <code>sudo weatherctl passwd</code> on the Pi.</p>
+  {% endif %}
+  {% if error %}<p class="flash error">{{ error }}</p>{% endif %}
+  <form method="post" action="{{ url_for('login_post') }}">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+    <label>Username <input name="username" autocomplete="username" required maxlength="32" autofocus></label>
+    <label>Password <input name="password" type="password" autocomplete="current-password" required maxlength="256"></label>
+    <button type="submit">Sign in</button>
+  </form>
+</section>
+{% endblock %}

@@ -1,0 +1,70 @@
+# Hardware
+
+![Main parts](images/parts.png)
+
+## Parts (one station)
+
+### Electronics
+
+| Part | Source | Notes |
+|---|---|---|
+| Raspberry Pi 4 | — | Outdoor unit |
+| Waveshare PoE HAT (C) | Amazon / Waveshare | 802.3af/at; 5 V to the Pi, 12 V 2 A header for the anemometer; stacking GPIO header |
+| Adafruit BME688 (#5046) | Adafruit | Temperature, humidity, pressure, VOC gas |
+| Adafruit ADS1115 (#1085) | Adafruit | Header pins must be soldered for the A0 jumper |
+| Adafruit anemometer (#1733) | Adafruit | 0.4 V calm to 2.0 V at 32.4 m/s; 7–24 V supply |
+| Adafruit Pi STEMMA QT Breakout (#6365) | Mouser 485-6365 | Qwiic port on GPIO pins 1–6 |
+| STEMMA QT cable, 100 mm (#4210) | Mouser 485-4210 | Breakout to ADS1115 |
+| STEMMA QT cable, 400 mm (#5385) | Mouser 485-5385 | ADS1115 to BME688 |
+| Premium F/M jumper wires (#1954) | Mouser 485-1954 | 3 used |
+| WAGO 221-412 lever connectors ×3 | Mouser 1089-221412VE00-2500 | 12 V, GND, signal |
+| Pi Zero 2 W + Pimoroni Rainbow HAT (#3354) | — | Optional indoor display; needs a GPIO header |
+
+### Enclosure and mounting
+
+| Part | Notes |
+|---|---|
+| White IP65 ABS box, 160 × 160 × 90 mm (inside 151 × 151 × 83 mm) | Stainless lid screws, brass inserts, floor bosses |
+| Heyco V3210 (PG9, 4.6–7.9 mm) | Cat6 entry |
+| Essentra CGS-PG7-1-BK (PG7) | Anemometer cable |
+| Heyco V3207 (PG7, 2.9–6.4 mm) | Qwiic cable |
+| Amphenol VENT-PS1YBK-N8001 (M12, ePTFE) | Pressure equalisation, low on a side wall |
+| 1.5–2 mm aluminium plate, ~135 × 135 mm | Mounting plate and heat spreader, screwed to the floor bosses |
+| M2.5 nylon standoffs, #4/M3 self-tappers, VHB tape, tie mounts, Velcro, desiccant | |
+| Radiation shield, sun shield, mast and brackets | |
+| Outdoor Cat6, RJ45 plugs, PoE surge protector | |
+
+## Wiring
+
+![System wiring](images/system.png)
+
+| From | To | Via |
+|---|---|---|
+| Pi GPIO pins 1–6 (through the PoE HAT stacking header) | Pi STEMMA QT Breakout | Push-fit |
+| Breakout QT port | ADS1115 QT port | 100 mm QT cable |
+| ADS1115 second QT port | BME688 in the shield | 400 mm QT cable, through the V3207 |
+| PoE HAT (C) 12 V header + | Wago 1 ← anemometer brown | F/M jumper |
+| PoE HAT (C) 12 V header − | Wago 2 ← anemometer black | F/M jumper |
+| Anemometer blue (signal) | Wago 3 → ADS1115 A0 | F/M jumper (female end on A0) |
+| PoE switch port | Pi Ethernet | Outdoor Cat6 through the V3210, plug crimped inside the box |
+
+Check the polarity marking on the PoE HAT (C)'s 12 V header before connecting the anemometer. I²C addresses: ADS1115 0x48, BME688 0x77 (`i2cdetect -y 1`).
+
+## Enclosure
+
+![Enclosure layout](images/enclosure.png)
+
+- All cable entries on the bottom face: 15.2 mm hole for the V3210, ~12.5 mm for the PG7s. Vent low on a side wall.
+- Feed the Cat6 through its gland before crimping the plug.
+- If the thin Qwiic cable doesn't grip, wrap it with self-amalgamating tape where the seal sits.
+- Fix the aluminium plate to the floor bosses (never drill the box floor); mount the Pi and ADS1115 on nylon standoffs; stick the Wagos down with VHB tape; anchor cables with tie mounts 2–3 cm inside each gland.
+- Drip loop on every cable. Desiccant on Velcro, replaced yearly.
+
+## Mounting and cooling
+
+![Mast layout](images/mast.png)
+
+- Anemometer at the top of the mast, clear of the roofline.
+- Radiation shield within ~35 cm of the box so the 400 mm cable reaches.
+- Box below the shield on the shady side; add a sun shield 2–3 cm off its top and sunny side.
+- The installer can cap the CPU at 1.0 GHz and turn off Bluetooth (and Wi-Fi when on Ethernet). The dashboard shows CPU temperature and throttling.

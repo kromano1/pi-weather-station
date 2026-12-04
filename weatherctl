@@ -1,0 +1,182 @@
+#!/usr/bin/env bash
+# weatherctl: manage the Pi Weather Station.
+set -Eeuo pipefail
+
+CONF=/etc/weather/weather.conf
+TLS_DIR=/etc/weather/tls
+STATE_DIR=/var/lib/weather
+APP_DIR=/opt/weather
+VENV=$APP_DIR/venv
+
+die() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
+need_root() { [[ $EUID -eq 0 ]] || die "Run with sudo: sudo weatherctl $*"; }
+
+role() { sed -n 's/^ROLE=//p' "$CONF" 2>/dev/null || true; }
+conf() { sed -n "s/^$1=//p" "$CONF" 2>/dev/null || true; }
+
+units() {
+  case $(role) in
+    station) echo weather-publisher weather-web ;;
+    display) echo weather-display ;;
+    *) die "Not installed (no $CONF)." ;;
+  esac
+}
+
+usage() {
+  cat <<'EOF'
+Usage: sudo weatherctl COMMAND
+
+  status              Service status, last reading and certificate expiry
+  logs [SERVICE]      Follow logs (publisher, web, display, broker; default: all)
+  restart             Restart the weather services
+  passwd [USER]       Set the dashboard login (station)
+  backup [FILE]       Copy the database safely while running (station)
+  renew-cert          Issue a new HTTPS/MQTT server certificate from the local CA
+  show-ca             Print the local CA certificate to import into browsers
+  reconfigure         Re-run the installer prompts; data is kept
+  uninstall [--purge] Remove the software (--purge also deletes data and settings)
+  version             Show the installed version
+EOF
+}
+
+cmd_status() {
+  local u
+  for u in $(units); do systemctl --no-pager --lines=0 status "$u" || true; echo; done
+  if [[ $(role) == station && -r $STATE_DIR/weather.db ]]; then
+    runuser -u weather -- "$VENV/bin/python" - <<'PY' || true
+import sqlite3, time
+c = sqlite3.connect("file:/var/lib/weather/weather.db?mode=ro", uri=True)
+r = c.execute("SELECT ts, temp_c, humidity, wind_ms, cpu_temp_c FROM readings ORDER BY ts DESC LIMIT 1").fetchone()
+n = c.execute("SELECT COUNT(*) FROM readings").fetchone()[0]
+if r:
+    print(f"Last reading {int(time.time()) - r[0]} s ago: {r[1]} °C, {r[2]} %RH, wind {r[3]} m/s, CPU {r[4]} °C ({n} stored)")
+else:
+    print("No readings stored yet.")
+PY
+  fi
+  if [[ -f $TLS_DIR/server.crt ]]; then
+    printf 'Certificate expires: '; openssl x509 -in "$TLS_DIR/server.crt" -noout -enddate | cut -d= -f2
+  fi
+}
+
+cmd_logs() {
+  local which=${1-} args=()
+  case $which in
+    publisher) args=(-u weather-publisher) ;;
+    web) args=(-u weather-web) ;;
+    display) args=(-u weather-display) ;;
+    broker) args=(-u mosquitto) ;;
+    "") for u in $(units); do args+=(-u "$u"); done ;;
+    *) die "Unknown service '$which' (publisher, web, display, broker)." ;;
+  esac
+  exec journalctl -f -n 50 "${args[@]}"
+}
+
+cmd_restart() {
+  local -a list
+  read -r -a list <<< "$(units)"
+  systemctl restart "${list[@]}"
+  echo "Restarted: ${list[*]}"
+}
+
+cmd_passwd() {
+  [[ $(role) == station ]] || die "The dashboard runs on the station."
+  local user=${1:-admin}
+  [[ $user =~ ^[A-Za-z0-9._-]{1,32}$ ]] || die "Invalid username."
+  runuser -u weather -- env STATE_DIR="$STATE_DIR" "$VENV/bin/weather-admin" set-password "$user"
+}
+
+cmd_backup() {
+  [[ $(role) == station ]] || die "The database is on the station."
+  local dest=${1:-/root/weather-backup-$(date +%Y%m%d-%H%M%S).db}
+  local tmp="$STATE_DIR/.backup-$$.db"
+  runuser -u weather -- "$VENV/bin/weather-admin" backup "$tmp"
+  install -m 0600 -o root -g root "$tmp" "$dest"
+  rm -f "$tmp"
+  echo "Saved $dest"
+}
+
+cmd_renew_cert() {
+  local quiet=${1-}
+  [[ -f $TLS_DIR/ca.key ]] || die "No local CA (you're using your own certificate)."
+  local host ips san tmp
+  host=$(hostname -s)
+  san="DNS:$host,DNS:$host.local,DNS:localhost,IP:127.0.0.1"
+  for ips in $(hostname -I 2>/dev/null); do
+    [[ $ips =~ ^[0-9.]+$ ]] && san+=",IP:$ips"
+  done
+  tmp=$(mktemp -d)
+  ( umask 077
+    openssl ecparam -name prime256v1 -genkey -noout -out "$tmp/server.key"
+    openssl req -new -key "$tmp/server.key" -subj "/CN=$host" -out "$tmp/server.csr"
+    printf 'basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature\nextendedKeyUsage=serverAuth\nsubjectAltName=%s\n' "$san" > "$tmp/ext.cnf"
+    openssl x509 -req -in "$tmp/server.csr" -CA "$TLS_DIR/ca.crt" -CAkey "$TLS_DIR/ca.key" \
+      -CAcreateserial -CAserial "$TLS_DIR/ca.srl" -days 825 -sha256 -extfile "$tmp/ext.cnf" \
+      -out "$tmp/server.crt" 2>/dev/null )
+  install -m 0600 -o root -g root "$tmp/server.key" "$TLS_DIR/server.key"
+  install -m 0644 -o root -g root "$tmp/server.crt" "$TLS_DIR/server.crt"
+  rm -rf "$tmp"
+  if [[ -d /etc/mosquitto/certs && -f /etc/mosquitto/conf.d/weather.conf ]]; then
+    install -m 0644 -o mosquitto -g mosquitto "$TLS_DIR/server.crt" /etc/mosquitto/certs/weather-server.crt
+    install -m 0600 -o mosquitto -g mosquitto "$TLS_DIR/server.key" /etc/mosquitto/certs/weather-server.key
+    systemctl try-restart mosquitto || true
+  fi
+  systemctl try-restart weather-web 2>/dev/null || true
+  [[ $quiet == --quiet ]] || echo "New certificate for: $san (valid 825 days)"
+}
+
+cmd_show_ca() {
+  [[ -f $TLS_DIR/ca.crt ]] || die "No local CA certificate."
+  openssl x509 -in "$TLS_DIR/ca.crt" -noout -subject -fingerprint -sha256
+  cat "$TLS_DIR/ca.crt"
+}
+
+cmd_reconfigure() { exec "$APP_DIR/installer/install.sh" --reconfigure; }
+
+cmd_uninstall() {
+  local purge=n u ans
+  [[ ${1-} == --purge ]] && purge=y
+  read -r -p "Remove Pi Weather Station$([[ $purge == y ]] && echo ', including all data and settings')? [y/N]: " ans
+  [[ ${ans,,} == y ]] || { echo "Cancelled."; exit 0; }
+  for u in weather-publisher weather-web weather-display; do
+    systemctl disable --now "$u" 2>/dev/null || true
+    rm -f "/etc/systemd/system/$u.service"
+  done
+  systemctl daemon-reload
+  if [[ -f /etc/mosquitto/conf.d/weather.conf ]]; then
+    rm -f /etc/mosquitto/conf.d/weather.conf /etc/mosquitto/weather.passwd /etc/mosquitto/weather.acl \
+      /etc/mosquitto/certs/weather-server.crt /etc/mosquitto/certs/weather-server.key
+    systemctl try-restart mosquitto 2>/dev/null || true
+  fi
+  rm -rf "$APP_DIR"
+  if [[ $purge == y ]]; then
+    rm -rf /etc/weather "$STATE_DIR"
+    userdel weather 2>/dev/null || true
+    echo "Removed, including data and settings."
+  else
+    echo "Removed. Data kept in $STATE_DIR and settings in /etc/weather."
+  fi
+  rm -f /usr/local/sbin/weatherctl
+}
+
+cmd_version() { cat "$APP_DIR/installer/VERSION" 2>/dev/null || echo unknown; }
+
+main() {
+  local cmd=${1-}; shift || true
+  case $cmd in
+    status) need_root status; cmd_status ;;
+    logs) need_root logs; cmd_logs "$@" ;;
+    restart) need_root restart; cmd_restart ;;
+    passwd) need_root passwd; cmd_passwd "$@" ;;
+    backup) need_root backup; cmd_backup "$@" ;;
+    renew-cert) need_root renew-cert; cmd_renew_cert "$@" ;;
+    show-ca) cmd_show_ca ;;
+    reconfigure) need_root reconfigure; cmd_reconfigure ;;
+    uninstall) need_root uninstall; cmd_uninstall "$@" ;;
+    version) cmd_version ;;
+    ""|-h|--help|help) usage ;;
+    *) usage; exit 2 ;;
+  esac
+}
+
+main "$@"
