@@ -8,6 +8,8 @@ Security measures:
 - CSRF token on every form POST.
 - Strict Content-Security-Policy; all scripts/styles are local files.
 - Database opened read-only; all SQL parameterised.
+- Optional Prometheus /metrics needs a bearer token (compared in constant time).
+- Appearance settings are whitelisted before they are saved or rendered.
 """
 from __future__ import annotations
 
@@ -15,7 +17,9 @@ import csv
 import functools
 import hmac
 import io
+import json
 import logging
+import os
 import secrets
 import sqlite3
 import time
@@ -24,14 +28,29 @@ from datetime import datetime, timedelta
 from flask import (Flask, Response, abort, flash, g, jsonify, redirect,
                    render_template, request, session, url_for)
 
-from .. import db
+from .. import __version__, db, ui_prefs
 from ..auth import AuthStore, LoginLimiter, load_or_create_secret, validate_password
-from ..config import WebConfig
+from ..config import WebConfig, read_credential
+from ..exports.common import StatusFile
+from ..exports.nas import backup_bytes
 
 log = logging.getLogger("weather-web")
 
 CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
        "connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
+
+
+METRICS = {
+    "temp_c": ("weather_temperature_celsius", "Outdoor air temperature."),
+    "humidity": ("weather_humidity_percent", "Relative humidity."),
+    "pressure_hpa": ("weather_pressure_station_hpa", "Pressure at the station."),
+    "pressure_sl_hpa": ("weather_pressure_sea_level_hpa", "Pressure reduced to sea level."),
+    "wind_ms": ("weather_wind_speed_mps", "Average wind speed over the interval."),
+    "gust_ms": ("weather_wind_gust_mps", "Highest wind sample in the interval."),
+    "gas_ohms": ("weather_gas_resistance_ohms", "BME688 gas resistance (higher is cleaner air)."),
+    "cpu_temp_c": ("weather_cpu_temperature_celsius", "Raspberry Pi CPU temperature."),
+    "throttled": ("weather_throttled_flags", "Raspberry Pi get_throttled flags."),
+}
 
 
 def create_app(cfg: WebConfig | None = None, testing: bool = False) -> Flask:
@@ -51,6 +70,11 @@ def create_app(cfg: WebConfig | None = None, testing: bool = False) -> Flask:
     )
     auth = AuthStore(cfg.state_dir)
     limiter = LoginLimiter()
+    prefs = ui_prefs.PrefsStore(cfg.state_dir, cfg.units)
+    metrics_token = read_credential("metrics_token") if os.environ.get("METRICS_ENABLED") == "1" else ""
+    if metrics_token and len(metrics_token) < 16:
+        log.error("metrics token is too short; /metrics disabled")
+        metrics_token = ""
 
     # ---- helpers -----------------------------------------------------------
     def csrf_token() -> str:
@@ -59,7 +83,25 @@ def create_app(cfg: WebConfig | None = None, testing: bool = False) -> Flask:
         return session["csrf"]
 
     app.jinja_env.globals["csrf_token"] = csrf_token
-    app.jinja_env.globals["station_name"] = cfg.station_name
+    app.jinja_env.globals["version"] = __version__
+
+    @app.context_processor
+    def inject_ui():
+        ui = prefs.load()
+        return {"ui": ui, "station_name": ui["title"] or cfg.station_name}
+
+    @app.template_filter("ago")
+    def ago(ts):
+        if not isinstance(ts, (int, float)):
+            return "never"
+        secs = int(time.time() - ts)
+        if secs < 90:
+            return f"{max(secs, 0)} s ago"
+        if secs < 5400:
+            return f"{secs // 60} min ago"
+        if secs < 172800:
+            return f"{secs // 3600} h ago"
+        return f"{secs // 86400} days ago"
 
     def check_csrf() -> None:
         sent = request.form.get("csrf", "")
@@ -146,7 +188,53 @@ def create_app(cfg: WebConfig | None = None, testing: bool = False) -> Flask:
     @app.get("/")
     @login_required
     def dashboard():
-        return render_template("dashboard.html", units=cfg.units, ranges=list(db.RANGES))
+        return render_template("dashboard.html", ranges=list(db.RANGES))
+
+    @app.get("/customize")
+    @login_required
+    def customize():
+        ui = prefs.load()
+        alerts = {
+            "frost": ui_prefs.display_alert(ui["frost_alert_c"], "temp", ui["units"]),
+            "heat": ui_prefs.display_alert(ui["heat_alert_c"], "temp", ui["units"]),
+            "gust": ui_prefs.display_alert(ui["gust_alert_ms"], "wind", ui["units"]),
+        }
+        return render_template("customize.html", alerts=alerts, cards=ui_prefs.CARDS,
+                               charts=ui_prefs.CHARTS, choices=ui_prefs.CHOICES,
+                               refresh_options=ui_prefs.REFRESH, default_name=cfg.station_name)
+
+    @app.post("/customize")
+    @login_required
+    def customize_save():
+        check_csrf()
+        new, errors = ui_prefs.from_form(request.form, cfg.units)
+        if errors:
+            for err in errors:
+                flash(err, "error")
+            return redirect(url_for("customize"))
+        prefs.save(new)
+        log.info("dashboard settings changed by %s", session["user"])
+        flash("Saved.", "ok")
+        return redirect(url_for("customize"))
+
+    @app.post("/customize/reset")
+    @login_required
+    def customize_reset():
+        check_csrf()
+        prefs.reset()
+        flash("Settings reset to the defaults.", "ok")
+        return redirect(url_for("customize"))
+
+    @app.get("/exports")
+    @login_required
+    def exports():
+        up = StatusFile.read(cfg.state_dir / "exports-status.json")
+        nas = StatusFile.read(cfg.state_dir / "nas-status.json")
+        targets = dict(up.get("targets", {}))
+        targets.update(nas.get("targets", {}))
+        return render_template("exports.html", targets=targets,
+                               config_errors=up.get("config_errors", {}),
+                               metrics_on=bool(metrics_token), ranges=list(db.RANGES))
 
     @app.get("/account")
     @login_required
@@ -215,6 +303,44 @@ def create_app(cfg: WebConfig | None = None, testing: bool = False) -> Flask:
                        + tuple(row[f] for f in db.FIELDS))
         return Response(buf.getvalue(), mimetype="text/csv",
                         headers={"Content-Disposition": f'attachment; filename="weather-{r}.csv"'})
+
+    @app.get("/api/export.json")
+    @login_required
+    def api_export_json():
+        r = _range_arg()
+        since = int(time.time()) - db.RANGES[r][0]
+        rows = [dict(row) for row in db.export_rows(get_db(), since)]
+        body = json.dumps({"station": cfg.station_name, "range": r, "readings": rows},
+                          separators=(",", ":"))
+        return Response(body, mimetype="application/json",
+                        headers={"Content-Disposition": f'attachment; filename="weather-{r}.json"'})
+
+    @app.get("/api/backup.db")
+    @login_required
+    def api_backup():
+        data = backup_bytes(get_db())
+        name = f"weather-{datetime.now():%Y%m%d-%H%M}.db"
+        log.info("database backup downloaded by %s", session["user"])
+        return Response(data, mimetype="application/vnd.sqlite3",
+                        headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+    @app.get("/metrics")
+    def metrics():
+        if not metrics_token:
+            abort(404)
+        sent = request.headers.get("Authorization", "")
+        if not hmac.compare_digest(sent.encode(), f"Bearer {metrics_token}".encode()):
+            return Response("unauthorized\n", 401, {"WWW-Authenticate": 'Bearer realm="metrics"',
+                                                     "Content-Type": "text/plain"})
+        cur = db.latest(get_db())
+        lines = [f'weather_info{{version="{__version__}"}} 1']
+        if cur is not None:
+            lines.append(f"weather_last_reading_timestamp_seconds {cur['ts']}")
+            for field, (metric, help_text) in METRICS.items():
+                v = cur.get(field)
+                if isinstance(v, (int, float)):
+                    lines += [f"# HELP {metric} {help_text}", f"# TYPE {metric} gauge", f"{metric} {v}"]
+        return Response("\n".join(lines) + "\n", mimetype="text/plain; version=0.0.4")
 
     @app.get("/healthz")
     def healthz():

@@ -9,6 +9,8 @@ User=weather
 Group=weather
 SupplementaryGroups=i2c
 EnvironmentFile=/etc/weather/weather.conf
+# HA_DISCOVERY / HA_DISCOVERY_PREFIX for Home Assistant
+EnvironmentFile=-/etc/weather/exports.conf
 LoadCredential=mqtt_password:/etc/weather/mqtt_password
 ExecStart=/opt/weather/venv/bin/weather-publisher
 Restart=on-failure

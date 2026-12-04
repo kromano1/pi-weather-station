@@ -1,0 +1,44 @@
+[Unit]
+Description=Weather station NAS export (daily CSV files and database backups)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=weather
+Group=weather
+EnvironmentFile=/etc/weather/weather.conf
+EnvironmentFile=-/etc/weather/exports.conf
+ExecStart=/opt/weather/venv/bin/weather-nas-export
+StateDirectory=weather
+StateDirectoryMode=0750
+WorkingDirectory=/var/lib/weather
+UMask=0027
+TimeoutStartSec=30min
+Nice=10
+IOSchedulingClass=idle
+
+# Hardening. ProtectSystem=full (not strict) so the on-demand NAS mount under
+# /mnt stays writable; the weather user has no write access elsewhere anyway.
+NoNewPrivileges=yes
+ProtectSystem=full
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6

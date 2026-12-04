@@ -1,0 +1,11 @@
+[Unit]
+Description=Run the weather station NAS export every hour
+
+[Timer]
+# Hourly, so days missed while the NAS was off are caught up soon after it returns.
+OnCalendar=hourly
+RandomizedDelaySec=5min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

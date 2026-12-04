@@ -1,0 +1,122 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}Customize · {{ station_name }}{% endblock %}
+{% block body_attrs %}data-page="customize"{% endblock %}
+{% set LABELS = {
+  'auto': 'Automatic', 'light': 'Light', 'dark': 'Dark',
+  'sky': 'Sky (changes with time of day)', 'gradient': 'Gradient', 'plain': 'Plain',
+  'comfortable': 'Comfortable', 'compact': 'Compact',
+  'imperial': '°F, mph', 'metric': '°C, m/s',
+  'hPa': 'hPa', 'inHg': 'inHg', 'mmHg': 'mmHg',
+  '12h': '12-hour', '24h': '24-hour',
+  'smooth': 'Smooth', 'straight': 'Straight', 'stepped': 'Stepped',
+  'small': 'Small', 'medium': 'Medium', 'large': 'Large',
+  '1': '1', '2': '2', '3': '3',
+  '6h': '6 h', '7d': '7 days', '30d': '30 days', '1y': '1 year',
+} %}
+{% macro pills(name, options, current, label=None, labels=None) -%}
+<fieldset class="field">
+  <legend>{{ label }}</legend>
+  <div class="pills">
+  {% for v in options %}<label><input type="radio" name="{{ name }}" value="{{ v }}" {% if current|string == v|string %}checked{% endif %}><span>{{ (labels or LABELS).get(v|string, v) }}</span></label>{% endfor %}
+  </div>
+</fieldset>
+{%- endmacro %}
+{% macro sortable(kind, items, order, hidden) -%}
+<ol class="sortable" data-kind="{{ kind }}">
+  {% for id in order %}
+  <li data-id="{{ id }}">
+    <label class="check"><input type="checkbox" name="{{ kind }}_show" value="{{ id }}" {% if id not in hidden %}checked{% endif %}><span>{{ items[id] }}</span></label>
+    <span class="move">
+      <button type="button" class="iconbtn" data-move="up" aria-label="Move {{ items[id] }} up">{{ icon('up') }}</button>
+      <button type="button" class="iconbtn" data-move="down" aria-label="Move {{ items[id] }} down">{{ icon('down') }}</button>
+    </span>
+  </li>
+  {% endfor %}
+</ol>
+<input type="hidden" name="{{ kind }}_order" value="{{ order|join(',') }}">
+{%- endmacro %}
+{% block content %}
+<div class="page-head">
+  <h1>Customize</h1>
+  <p class="muted">Changes are saved on the station and apply on every device. Colour and theme changes preview straight away.</p>
+</div>
+
+<form method="post" action="{{ url_for('customize_save') }}" id="customize" class="settings">
+  <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+  <input type="hidden" name="alert_units" value="{{ ui.units }}">
+
+  <section class="card">
+    <h2>{{ icon('palette') }} Appearance</h2>
+    <label class="field">Dashboard title
+      <input name="title" value="{{ ui.title }}" maxlength="60" placeholder="{{ default_name }}" autocomplete="off">
+    </label>
+    {{ pills('theme', choices.theme, ui.theme, 'Theme') }}
+    <fieldset class="field">
+      <legend>Accent colour</legend>
+      <div class="swatches">
+      {% for a in choices.accent %}<label title="{{ a|capitalize }}"><input type="radio" name="accent" value="{{ a }}" {% if ui.accent == a %}checked{% endif %}><span class="swatch" data-swatch="{{ a }}"></span><span class="sr">{{ a|capitalize }}</span></label>{% endfor %}
+      </div>
+    </fieldset>
+    {{ pills('background', choices.background, ui.background, 'Background') }}
+    {{ pills('density', choices.density, ui.density, 'Spacing') }}
+  </section>
+
+  <section class="card">
+    <h2>{{ icon('ruler') }} Units and time</h2>
+    {{ pills('units', choices.units, ui.units, 'Default units (each device can still switch on the dashboard)') }}
+    {{ pills('pressure_unit', choices.pressure_unit, ui.pressure_unit, 'Pressure') }}
+    {{ pills('time_format', choices.time_format, ui.time_format, 'Clock') }}
+  </section>
+
+  <section class="card">
+    <h2>{{ icon('layout') }} Layout</h2>
+    <p class="muted">Tick what to show; use the arrows to change the order.</p>
+    <div class="two">
+      <div><h3>Cards</h3>{{ sortable('card', cards, ui.card_order, ui.card_hidden) }}</div>
+      <div><h3>Charts</h3>{{ sortable('chart', charts, ui.chart_order, ui.chart_hidden) }}</div>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>{{ icon('chart') }} Charts</h2>
+    {{ pills('default_range', choices.default_range, ui.default_range, 'Range shown when the page opens', {'6h': '6 hours', '24h': '24 hours', '7d': '7 days', '30d': '30 days', '1y': '1 year'}) }}
+    {{ pills('chart_style', choices.chart_style, ui.chart_style, 'Line style') }}
+    <label class="check toggle"><input type="checkbox" name="chart_fill" {% if ui.chart_fill %}checked{% endif %}><span>Shade the area under the lines</span></label>
+    {{ pills('chart_height', choices.chart_height, ui.chart_height, 'Chart height') }}
+    {{ pills('chart_columns', choices.chart_columns, ui.chart_columns, 'Charts per row') }}
+    <fieldset class="field">
+      <legend>Refresh every</legend>
+      <div class="pills">
+      {% for r in refresh_options %}<label><input type="radio" name="refresh" value="{{ r }}" {% if ui.refresh == r %}checked{% endif %}><span>{{ r if r < 60 else r // 60 }} {{ 's' if r < 60 else 'min' }}</span></label>{% endfor %}
+      </div>
+    </fieldset>
+  </section>
+
+  <section class="card">
+    <h2>{{ icon('bell') }} Alerts</h2>
+    <p class="muted">Shown as a banner on the dashboard. Leave blank to turn one off.</p>
+    <div class="three">
+      <label class="field">Frost at or below ({{ '°F' if ui.units == 'imperial' else '°C' }})
+        <input name="frost_alert_c" value="{{ alerts.frost }}" inputmode="decimal" maxlength="12"></label>
+      <label class="field">Heat at or above ({{ '°F' if ui.units == 'imperial' else '°C' }})
+        <input name="heat_alert_c" value="{{ alerts.heat }}" inputmode="decimal" maxlength="12"></label>
+      <label class="field">Gust at or above ({{ 'mph' if ui.units == 'imperial' else 'm/s' }})
+        <input name="gust_alert_ms" value="{{ alerts.gust }}" inputmode="decimal" maxlength="12"></label>
+    </div>
+  </section>
+
+  <div class="savebar">
+    <button type="submit">{{ icon('check') }}<span>Save</span></button>
+    <a class="button ghost" href="{{ url_for('dashboard') }}">Back to dashboard</a>
+  </div>
+</form>
+
+<form method="post" action="{{ url_for('customize_reset') }}" class="reset">
+  <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+  <button type="submit" class="link danger">Reset everything to the defaults</button>
+</form>
+{% endblock %}
+{% block scripts %}
+<script src="{{ url_for('static', filename='customize.js') }}"></script>
+{% endblock %}

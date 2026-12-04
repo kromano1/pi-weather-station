@@ -1,35 +1,102 @@
 {% extends "base.html" %}
-{% block body_attrs %}data-units="{{ units }}"{% endblock %}
+{% from "_icons.html" import icon %}
+{% block body_attrs %}data-page="dashboard" data-units="{{ ui.units }}" data-pressure-unit="{{ ui.pressure_unit }}" data-time="{{ ui.time_format }}" data-range="{{ ui.default_range }}" data-refresh="{{ ui.refresh }}" data-chart-style="{{ ui.chart_style }}" data-chart-fill="{{ '1' if ui.chart_fill else '0' }}" data-chart-height="{{ ui.chart_height }}" data-chart-cols="{{ ui.chart_columns }}" data-frost="{{ ui.frost_alert_c if ui.frost_alert_c is not none else '' }}" data-heat="{{ ui.heat_alert_c if ui.heat_alert_c is not none else '' }}" data-gust="{{ ui.gust_alert_ms if ui.gust_alert_ms is not none else '' }}"{% endblock %}
 {% block content %}
+<section class="alerts" id="alerts" hidden aria-live="polite"></section>
+
 <section class="toolbar">
-  <div class="seg" id="ranges">
-    {% for r in ranges %}<button type="button" data-range="{{ r }}"{% if r == '24h' %} class="on"{% endif %}>{{ r }}</button>{% endfor %}
+  <div class="seg" id="ranges" role="group" aria-label="Time range">
+    {% for r in ranges %}<button type="button" data-range="{{ r }}">{{ r }}</button>{% endfor %}
   </div>
-  <div class="seg" id="units">
+  <div class="seg" id="units" role="group" aria-label="Units">
     <button type="button" data-units="imperial">°F · mph</button>
     <button type="button" data-units="metric">°C · m/s</button>
   </div>
-  <a id="export" class="button" href="#" download>Export CSV</a>
-  <span id="status" class="status">Loading…</span>
+  <a id="export" class="button ghost" href="#" download>{{ icon('download') }}<span>CSV</span></a>
+  <span id="status" class="status">{{ icon('clock') }}<span id="status-text">Loading…</span></span>
 </section>
 
+{% set hidden_cards = ui.card_hidden %}
 <section class="cards">
-  <div class="card stat"><h3>Temperature</h3><p class="big" id="c-temp">–</p><p class="sub" id="c-temp-sub"></p></div>
-  <div class="card stat"><h3>Humidity</h3><p class="big" id="c-hum">–</p><p class="sub" id="c-hum-sub"></p></div>
-  <div class="card stat"><h3>Pressure</h3><p class="big" id="c-pres">–</p><p class="sub" id="c-pres-sub"></p></div>
-  <div class="card stat"><h3>Wind</h3><p class="big" id="c-wind">–</p><p class="sub" id="c-wind-sub"></p></div>
-  <div class="card stat"><h3>Air quality (gas)</h3><p class="big" id="c-gas">–</p><p class="sub" id="c-gas-sub"></p></div>
-  <div class="card stat"><h3>Station health</h3><p class="big" id="c-cpu">–</p><p class="sub" id="c-cpu-sub"></p></div>
+{% for id in ui.card_order if id not in hidden_cards %}
+  {% if id == 'now' %}
+  <article class="card hero" data-card="now">
+    <div class="hero-top">
+      <div class="hero-icon" id="hero-icon">
+        {{ icon('sun', 'cond cond-sun') }}{{ icon('moon', 'cond cond-moon') }}{{ icon('snow', 'cond cond-snow') }}{{ icon('wind', 'cond cond-wind') }}{{ icon('flame', 'cond cond-hot') }}
+      </div>
+      <div class="hero-main">
+        <p class="hero-temp"><span id="c-temp">–</span><span class="hero-unit" id="c-temp-unit"></span></p>
+        <p class="hero-desc" id="c-desc">Waiting for the first reading…</p>
+      </div>
+    </div>
+    <dl class="facts">
+      <div><dt>Feels like</dt><dd id="c-feels">–</dd></div>
+      <div><dt>Dew point</dt><dd id="c-dew">–</dd></div>
+      <div><dt>Today's high</dt><dd id="c-hi">–</dd></div>
+      <div><dt>Today's low</dt><dd id="c-lo">–</dd></div>
+    </dl>
+    <svg class="spark" id="sp-temp" viewBox="0 0 300 48" preserveAspectRatio="none" aria-hidden="true"></svg>
+  </article>
+  {% elif id == 'wind' %}
+  <article class="card meter" data-card="wind">
+    <header><h3>{{ icon('wind') }} Wind</h3><span class="chip" id="c-beaufort">–</span></header>
+    <div class="dial"><svg id="g-wind" viewBox="0 0 200 116" aria-hidden="true"></svg>
+      <p class="dial-value"><span id="c-wind">–</span><small id="c-wind-unit"></small></p></div>
+    <p class="sub">Gust <b id="c-gust">–</b> · today's max <b id="c-gustmax">–</b></p>
+  </article>
+  {% elif id == 'humidity' %}
+  <article class="card meter" data-card="humidity">
+    <header><h3>{{ icon('drop') }} Humidity</h3><span class="chip" id="c-hum-word">–</span></header>
+    <div class="dial ring"><svg id="g-hum" viewBox="0 0 120 120" aria-hidden="true"></svg>
+      <p class="dial-value"><span id="c-hum">–</span><small>%</small></p></div>
+    <p class="sub">Today <b id="c-hum-range">–</b></p>
+  </article>
+  {% elif id == 'pressure' %}
+  <article class="card meter" data-card="pressure">
+    <header><h3>{{ icon('gauge') }} Barometer</h3><span class="chip" id="c-baro-word">–</span></header>
+    <div class="dial"><svg id="g-pres" viewBox="0 0 200 116" aria-hidden="true"></svg>
+      <p class="dial-value"><span id="c-pres">–</span><small id="c-pres-unit"></small></p></div>
+    <p class="sub trend" id="c-trend">{{ icon('steady', 'trend-icon') }}<span id="c-trend-text">–</span></p>
+  </article>
+  {% elif id == 'air' %}
+  <article class="card meter" data-card="air">
+    <header><h3>{{ icon('leaf') }} Air quality</h3><span class="chip" id="c-air-word">–</span></header>
+    <p class="big"><span id="c-gas">–</span><small> kΩ</small></p>
+    <div class="bar" aria-hidden="true"><span id="c-air-bar"></span></div>
+    <p class="sub">Gas resistance compared with this range. Higher means cleaner air.</p>
+    <svg class="spark" id="sp-gas" viewBox="0 0 300 40" preserveAspectRatio="none" aria-hidden="true"></svg>
+  </article>
+  {% elif id == 'health' %}
+  <article class="card meter" data-card="health">
+    <header><h3>{{ icon('chip') }} Station health</h3><span class="chip" id="c-health-word">–</span></header>
+    <div class="dial ring"><svg id="g-cpu" viewBox="0 0 120 120" aria-hidden="true"></svg>
+      <p class="dial-value"><span id="c-cpu">–</span><small>°C</small></p></div>
+    <p class="sub" id="c-throttle">–</p>
+  </article>
+  {% endif %}
+{% endfor %}
 </section>
 
+{% set hidden_charts = ui.chart_hidden %}
 <section class="charts">
-  <div class="card chart"><h3>Temperature and dew point</h3><div class="wrap"><canvas id="ch-temp"></canvas></div></div>
-  <div class="card chart"><h3>Humidity</h3><div class="wrap"><canvas id="ch-hum"></canvas></div></div>
-  <div class="card chart"><h3>Sea-level pressure</h3><div class="wrap"><canvas id="ch-pres"></canvas></div></div>
-  <div class="card chart"><h3>Wind and gusts</h3><div class="wrap"><canvas id="ch-wind"></canvas></div></div>
-  <div class="card chart"><h3>Gas resistance (higher = cleaner air)</h3><div class="wrap"><canvas id="ch-gas"></canvas></div></div>
-  <div class="card chart"><h3>Station CPU temperature</h3><div class="wrap"><canvas id="ch-cpu"></canvas></div></div>
+{% for id in ui.chart_order if id not in hidden_charts %}
+  {% set meta = {
+      'temp': ('thermo', 'Temperature and dew point'),
+      'humidity': ('drop', 'Humidity'),
+      'pressure': ('gauge', 'Sea-level pressure'),
+      'wind': ('wind', 'Wind and gusts'),
+      'gas': ('leaf', 'Air quality (gas resistance)'),
+      'cpu': ('chip', 'Station CPU temperature')}[id] %}
+  <article class="card chart" data-chart="{{ id }}">
+    <header><h3>{{ icon(meta[0]) }} {{ meta[1] }}</h3><span class="chart-stat" id="cs-{{ id }}"></span></header>
+    <div class="wrap"><canvas id="ch-{{ id }}" aria-label="{{ meta[1] }} chart" role="img"></canvas></div>
+  </article>
+{% endfor %}
 </section>
+{% if ui.card_order|reject('in', hidden_cards)|list|length == 0 and ui.chart_order|reject('in', hidden_charts)|list|length == 0 %}
+<p class="card empty">Everything is hidden. <a href="{{ url_for('customize') }}">Choose what to show</a>.</p>
+{% endif %}
 {% endblock %}
 {% block scripts %}
 <script src="{{ url_for('static', filename='chart.umd.min.js') }}"></script>

@@ -1,33 +1,39 @@
-<!doctype html>
-<html lang="en">
+{% from "_icons.html" import icon %}<!doctype html>
+<html lang="en" data-theme="{{ ui.theme }}">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="referrer" content="no-referrer">
+<meta name="color-scheme" content="light dark">
 <title>{% block title %}{{ station_name }}{% endblock %}</title>
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
-<body {% block body_attrs %}{% endblock %}>
+<body data-accent="{{ ui.accent }}" data-bg="{{ ui.background }}" data-density="{{ ui.density }}" {% block body_attrs %}{% endblock %}>
+<div class="backdrop" aria-hidden="true"></div>
 <header class="top">
-  <span class="brand">{{ station_name }}</span>
+  <a class="brand" href="{{ url_for('dashboard') }}">{{ icon('logo', 'brand-icon') }}<span>{{ station_name }}</span></a>
   {% if session.get('user') %}
-  <nav>
-    <a href="{{ url_for('dashboard') }}">Dashboard</a>
-    <a href="{{ url_for('account') }}">Account</a>
+  <nav aria-label="Main">
+    {% set here = request.endpoint %}
+    <a href="{{ url_for('dashboard') }}" {% if here == 'dashboard' %}aria-current="page"{% endif %}>{{ icon('grid') }}<span>Dashboard</span></a>
+    <a href="{{ url_for('customize') }}" {% if here == 'customize' %}aria-current="page"{% endif %}>{{ icon('sliders') }}<span>Customize</span></a>
+    <a href="{{ url_for('exports') }}" {% if here == 'exports' %}aria-current="page"{% endif %}>{{ icon('share') }}<span>Exports</span></a>
+    <a href="{{ url_for('account') }}" {% if here == 'account' %}aria-current="page"{% endif %}>{{ icon('user') }}<span>Account</span></a>
     <form method="post" action="{{ url_for('logout') }}" class="inline">
       <input type="hidden" name="csrf" value="{{ csrf_token() }}">
-      <button type="submit" class="link">Sign out</button>
+      <button type="submit" class="navbtn" title="Sign out">{{ icon('logout') }}<span>Sign out</span></button>
     </form>
   </nav>
   {% endif %}
 </header>
 <main>
 {% with msgs = get_flashed_messages(with_categories=true) %}
-  {% for cat, msg in msgs %}<p class="flash {{ cat }}">{{ msg }}</p>{% endfor %}
+  {% for cat, msg in msgs %}<p class="flash {{ cat }}" role="status">{{ icon('check' if cat == 'ok' else 'alert') }}<span>{{ msg }}</span></p>{% endfor %}
 {% endwith %}
 {% block content %}{% endblock %}
 </main>
+<footer class="foot">pi-weather-station {{ version }}</footer>
 {% block scripts %}{% endblock %}
 </body>
 </html>

@@ -1,0 +1,65 @@
+"""Home Assistant MQTT discovery.
+
+When HA_DISCOVERY=1, the station publishes retained config messages under
+homeassistant/sensor/<node>/<field>/config. Home Assistant then creates the
+sensors automatically, reading values from the existing station topic.
+"""
+from __future__ import annotations
+
+import json
+import re
+
+from .. import __version__
+
+SENSORS = (
+    # field, name, unit, device_class, state_class, icon
+    ("temp_c", "Temperature", "°C", "temperature", "measurement", None),
+    ("humidity", "Humidity", "%", "humidity", "measurement", None),
+    ("pressure_sl_hpa", "Pressure (sea level)", "hPa", "atmospheric_pressure", "measurement", None),
+    ("pressure_hpa", "Pressure (station)", "hPa", "atmospheric_pressure", "measurement", None),
+    ("wind_ms", "Wind speed", "m/s", "wind_speed", "measurement", None),
+    ("gust_ms", "Wind gust", "m/s", "wind_speed", "measurement", "mdi:weather-windy"),
+    ("gas_ohms", "Gas resistance", "Ω", None, "measurement", "mdi:air-filter"),
+    ("cpu_temp_c", "CPU temperature", "°C", "temperature", "measurement", "mdi:chip"),
+)
+PREFIX_RE = re.compile(r"^[A-Za-z0-9_\-/]{1,64}$")
+
+
+def node_id(hostname: str) -> str:
+    return re.sub(r"[^a-z0-9_]", "_", hostname.lower())[:40] or "weather"
+
+
+def discovery_messages(state_topic: str, prefix: str, hostname: str,
+                       station_name: str) -> list[tuple[str, str]]:
+    if not PREFIX_RE.match(prefix) or "+" in prefix or "#" in prefix:
+        raise ValueError("bad discovery prefix")
+    node = node_id(hostname)
+    device = {
+        "identifiers": [f"pi_weather_{node}"],
+        "name": station_name,
+        "manufacturer": "pi-weather-station",
+        "model": "Raspberry Pi weather station",
+        "sw_version": __version__,
+    }
+    out = []
+    for field, name, unit, dev_class, state_class, icon in SENSORS:
+        cfg = {
+            "name": name,
+            "unique_id": f"pi_weather_{node}_{field}",
+            "object_id": f"{node}_{field}",
+            "state_topic": state_topic,
+            "value_template": "{{ value_json.%s }}" % field,
+            "unit_of_measurement": unit,
+            "state_class": state_class,
+            "availability_topic": f"{state_topic}/status",
+            "payload_available": "online",
+            "payload_not_available": "offline",
+            "expire_after": 900,
+            "device": device,
+        }
+        if dev_class:
+            cfg["device_class"] = dev_class
+        if icon:
+            cfg["icon"] = icon
+        out.append((f"{prefix}/sensor/{node}/{field}/config", json.dumps(cfg, ensure_ascii=False)))
+    return out

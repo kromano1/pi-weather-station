@@ -327,6 +327,16 @@ write_config() {
   install -m 0640 -o root -g "$SVC_USER" "$tmp" "$CONF"
   rm -f "$tmp"
 
+  if [[ $ROLE == station ]]; then
+    # Export settings (made with 'weatherctl exports'); created empty the first time.
+    [[ -f $CONF_DIR/exports.conf ]] || printf '# Edit with: sudo weatherctl exports\n' > "$CONF_DIR/exports.conf"
+    chown root:"$SVC_USER" "$CONF_DIR/exports.conf"; chmod 0640 "$CONF_DIR/exports.conf"
+    [[ -f $CONF_DIR/exports.secrets ]] || ( umask 077; : > "$CONF_DIR/exports.secrets" )
+    [[ -s $CONF_DIR/metrics_token ]] || ( umask 077; openssl rand -hex 32 > "$CONF_DIR/metrics_token" )
+    chown root:root "$CONF_DIR/exports.secrets" "$CONF_DIR/metrics_token"
+    chmod 0600 "$CONF_DIR/exports.secrets" "$CONF_DIR/metrics_token"
+  fi
+
   # MQTT password: root-only; systemd passes it to the service as a credential.
   if [[ -n ${MQTT_PASSWORD:-} || ! -f $CONF_DIR/mqtt_password ]]; then
     ( umask 077; printf '%s' "${MQTT_PASSWORD:-}" > "$CONF_DIR/mqtt_password" )
@@ -390,10 +400,17 @@ setup_broker() {
 user station
 topic write ${MQTT_TOPIC}
 topic write ${MQTT_TOPIC}/status
+topic write homeassistant/#
 
 user display
 topic read ${MQTT_TOPIC}
 topic read ${MQTT_TOPIC}/status
+
+# Only used if a 'homeassistant' login is created with 'weatherctl exports'.
+user homeassistant
+topic read ${MQTT_TOPIC}
+topic read ${MQTT_TOPIC}/status
+topic readwrite homeassistant/#
 EOF
   chown root:mosquitto /etc/mosquitto/weather.passwd /etc/mosquitto/weather.acl
   chmod 0640 /etc/mosquitto/weather.passwd /etc/mosquitto/weather.acl
@@ -444,10 +461,14 @@ setup_cooling() {
 install_units() {
   bold "Starting services"
   local u units=()
-  if [[ $ROLE == station ]]; then units=(weather-publisher weather-web); else units=(weather-display); fi
+  if [[ $ROLE == station ]]; then units=(weather-publisher weather-web weather-uploader); else units=(weather-display); fi
   for u in "${units[@]}"; do
     install -m 0644 "$SRC_DIR/systemd/$u.service" "/etc/systemd/system/$u.service"
   done
+  if [[ $ROLE == station ]]; then  # started by 'weatherctl exports' when a NAS is set up
+    install -m 0644 "$SRC_DIR/systemd/weather-nas-export.service" "$SRC_DIR/systemd/weather-nas-export.timer" \
+      /etc/systemd/system/
+  fi
   systemctl daemon-reload
   for u in "${units[@]}"; do
     systemctl enable "$u" >/dev/null 2>&1
@@ -484,7 +505,7 @@ summary() {
       else info "Password:  unchanged"; fi
     fi
   fi
-  info "Manage it with: sudo weatherctl status | logs | passwd | backup | reconfigure"
+  info "Manage it with: sudo weatherctl status | logs | passwd | backup | exports | reconfigure"
   [[ ${NEEDS_REBOOT:-n} == y ]] && warn "Reboot to apply the CPU and radio changes: sudo reboot"
   echo
 }
@@ -511,6 +532,14 @@ main() {
 
   ask_common
   if [[ $ROLE == station ]]; then ask_station; else ask_display; fi
+  SETUP_EXPORTS=n
+  if [[ $ROLE == station ]]; then
+    echo
+    bold "Exports"
+    info "Readings can also go to a NAS, Weather Underground, PWSweather, Windy, WOW, CWOP,"
+    info "openSenseMap, InfluxDB, Prometheus, Home Assistant, Uptime Kuma or a webhook."
+    ask_yn SETUP_EXPORTS "Set any of these up after installing? (or later: sudo weatherctl exports)" n
+  fi
 
   echo
   ask_yn GO "Install now?" y
@@ -531,6 +560,7 @@ main() {
   set_web_password
   install_units
   summary
+  if [[ $SETUP_EXPORTS == y ]]; then "$SRC_DIR/exports.sh"; fi
 }
 
 main "$@"

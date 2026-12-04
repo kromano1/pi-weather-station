@@ -27,6 +27,9 @@ The station is meant for a home or lab network. The design assumes:
 | Processes | Dedicated `weather` system user, no login shell; no Linux capabilities; `NoNewPrivileges`; `ProtectSystem=strict`; private /tmp; device access limited to `/dev/i2c-1` for the sensor service; syscall filtering for the web service |
 | Secrets | MQTT password and TLS key delivered via systemd `LoadCredential=` (not in the environment or config file); passwords never passed on command lines |
 | Files | Code in /opt/weather is root-owned and not writable by the service; config is root:weather 0640; state is weather-only 0750; auth file and secret key 0600 |
+| Exports | Keys in `/etc/weather/exports.secrets`, metrics token and SMB credentials are root-only 0600 files passed via `LoadCredential=`; the uploader runs as `weather` in a sandbox separate from the sensor service; redirects are never followed and services that take a key accept only `https://` URLs; errors are logged without URLs; webhooks are signed (HMAC-SHA256 over timestamp and body) |
+| NAS | Mounted on demand by systemd (`nosuid,nodev,noexec`); SMB uses SMB 3.1.1 with encryption by default; the export refuses to write unless the share is mounted, so it never fills the SD card |
+| Dashboard settings | Every value is whitelisted on save and on load; titles are plain text and auto-escaped; the settings file is 0600 |
 | Dependencies | Exact versions pinned in `requirements/`; Chart.js bundled locally (no CDN) |
 
 ## Known limitations
@@ -35,3 +38,6 @@ The station is meant for a home or lab network. The design assumes:
 - The login lockout is per process and resets when the web service restarts. Behind a reverse proxy, every client appears as the proxy's address, so one person's failed logins lock everyone out. Rate-limit at the proxy instead.
 - The local CA's private key stays on the Pi (root-only) so certificates can be renewed. Delete `/etc/weather/tls/ca.key` if you would rather renew manually.
 - Python dependencies are pinned by version, not by hash.
+- Weather Underground, PWSweather and WOW take the station key as a URL parameter (their API design). It is only ever sent over HTTPS and never logged.
+- NFS has no user authentication of its own: restrict the export to the station's IP address on the NAS.
+- The Prometheus token is a shared secret in the scraper's config; anyone with it can read current readings (nothing else).

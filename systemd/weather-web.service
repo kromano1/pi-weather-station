@@ -8,6 +8,9 @@ Type=simple
 User=weather
 Group=weather
 EnvironmentFile=/etc/weather/weather.conf
+EnvironmentFile=-/etc/weather/exports.conf
+# Prometheus bearer token (only used when METRICS_ENABLED=1).
+LoadCredential=metrics_token:/etc/weather/metrics_token
 # The TLS key stays root-only on disk; systemd hands the service a private copy.
 LoadCredential=tls.key:/etc/weather/tls/server.key
 ExecStart=/opt/weather/venv/bin/gunicorn \

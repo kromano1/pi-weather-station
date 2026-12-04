@@ -4,11 +4,17 @@ A self-hosted weather station for the Raspberry Pi:
 
 - **Outdoor station (Raspberry Pi 4):** BME688 (temperature, humidity, pressure, VOC gas) and an Adafruit analog anemometer read through an ADS1115. Readings are stored in SQLite and shown on a **secured HTTPS dashboard** with charts.
 - **Indoor display (Pi Zero 2 W + Pimoroni Rainbow HAT):** shows the live readings over MQTT, colours the LEDs by temperature and beeps on high gusts or frost.
+- **Customizable look:** themes, 8 accent colours, sky or gradient backgrounds, card and chart order, units, chart styles and alerts, saved on the station.
+- **Exports:** daily CSV files and backups to a **NAS** (NFS or SMB), uploads to **Weather Underground, PWSweather, Windy, WOW, CWOP and openSenseMap**, and **InfluxDB, Prometheus, Home Assistant, Uptime Kuma** or a signed webhook.
 - **One installer** with prompts sets up either role, including an optional MQTT broker with TLS, certificates, firewall and hardened systemd services.
 
 ![Dashboard](docs/images/dashboard.png)
 
-<sub>Screenshot uses synthetic test data.</sub>
+| Customized (dark, sunset accent) | Phone | 
+|---|---|
+| ![Dark dashboard](docs/images/dashboard-dark.png) | ![Phone](docs/images/mobile.png) |
+
+<sub>Screenshots use synthetic test data.</sub>
 
 ## Contents
 
@@ -16,6 +22,8 @@ A self-hosted weather station for the Raspberry Pi:
 - [Install](#install)
 - [Managing it](#managing-it)
 - [Dashboard](#dashboard)
+- [Customize](#customize)
+- [Exports](#exports)
 - [Security](#security)
 - [How it works](#how-it-works)
 - [Development](#development)
@@ -42,9 +50,9 @@ Requirements: Raspberry Pi OS (Bookworm or newer), Lite recommended, with networ
 1. Download the latest release `.tar.gz` and its `.sha256` file from the Releases page onto the Pi, then verify it:
 
    ```bash
-   sha256sum -c pi-weather-station-1.0.0.tar.gz.sha256
-   tar xzf pi-weather-station-1.0.0.tar.gz
-   cd pi-weather-station-1.0.0
+   sha256sum -c pi-weather-station-1.1.0.tar.gz.sha256
+   tar xzf pi-weather-station-1.1.0.tar.gz
+   cd pi-weather-station-1.1.0
    sudo ./install.sh
    ```
 
@@ -64,10 +72,11 @@ Requirements: Raspberry Pi OS (Bookworm or newer), Lite recommended, with networ
 
 ```text
 sudo weatherctl status            Service status, last reading, certificate expiry
-sudo weatherctl logs [web|...]    Follow logs (publisher, web, display, broker)
+sudo weatherctl logs [web|...]    Follow logs (publisher, web, uploader, nas, display, broker)
 sudo weatherctl restart           Restart the services
 sudo weatherctl passwd [user]     Set the dashboard login
 sudo weatherctl backup [file]     Safe copy of the database while running
+sudo weatherctl exports           Set up NAS and weather-network exports (status | test)
 sudo weatherctl renew-cert        New server certificate from the local CA
 sudo weatherctl show-ca           Print the CA certificate to trust
 sudo weatherctl reconfigure       Re-run the prompts (data kept)
@@ -82,6 +91,40 @@ Settings live in `/etc/weather/weather.conf`; change them with `weatherctl recon
 - Charts for 6 h, 24 h, 7 d, 30 d and 1 y: temperature and dew point, humidity, pressure, wind and gusts, gas resistance, CPU temperature.
 - °F/mph or °C/m/s toggle, CSV export, light and dark themes. Refreshes every minute.
 
+## Customize
+
+The **Customize** page changes the dashboard for every device. Colour, theme and background choices preview live before you save.
+
+- **Appearance:** title, light/dark/automatic theme, 8 accent colours, background (sky that changes with the time of day, gradient, or plain), comfortable or compact spacing.
+- **Units and time:** °F/mph or °C/m/s, pressure in hPa, inHg or mmHg, 12- or 24-hour clock.
+- **Layout:** show, hide and reorder the six cards and six charts.
+- **Charts:** default range, smooth/straight/stepped lines, shaded area, height, charts per row, refresh rate.
+- **Alerts:** frost, heat and gust thresholds, shown as a banner. Stale data and Pi throttling are always flagged.
+
+![Customize](docs/images/customize.png)
+
+## Exports
+
+Set exports up on the station with `sudo weatherctl exports` (or say yes at the end of the installer). Check them on the dashboard's **Exports** page or with `sudo weatherctl exports status`; send a test reading with `sudo weatherctl exports test`. Details and per-service setup: [docs/EXPORTS.md](docs/EXPORTS.md).
+
+| Export | What it does |
+|---|---|
+| **NAS** (NFS or SMB) | Hourly job writes a CSV per finished day, a daily SQLite backup (keeps 14 by default) and `latest.json`. Mounted on demand, so the NAS can be off at night; missed days are caught up. |
+| Weather Underground, PWSweather | Personal weather station uploads (WU protocol over HTTPS). |
+| Windy | Windy Stations API v2 (2026), station password sent as a bearer token. |
+| WOW | WOW-BE (wow.meteo.be), the successor to the UK Met Office WOW. |
+| CWOP | Citizen Weather Observer Program over APRS-IS; feeds NOAA. |
+| openSenseMap | Open-data sensor map. |
+| InfluxDB 2.x | Line protocol for Grafana. |
+| Prometheus | `/metrics` on the dashboard, bearer-token protected. |
+| Home Assistant | MQTT discovery: sensors appear automatically. |
+| Uptime Kuma | Push heartbeat that goes down when readings stop. |
+| Webhook | JSON POST signed with HMAC-SHA256. |
+
+The dashboard also downloads CSV or JSON for any range, and a full SQLite backup.
+
+![Exports](docs/images/exports.png)
+
 ## Security
 
 Designed for a home or lab network. Details are in [SECURITY.md](SECURITY.md). In summary:
@@ -93,6 +136,7 @@ Designed for a home or lab network. Details are in [SECURITY.md](SECURITY.md). I
 - **Least privilege:** each service runs as an unprivileged `weather` user with no capabilities, a read-only filesystem, and systemd sandboxing. The sensor service can only reach `/dev/i2c-1`.
 - **MQTT:** the built-in broker requires a login, uses TLS on the LAN (port 8883), allows plain connections only from localhost, and restricts each account to its topic with ACLs. Display messages are validated and range-checked before use.
 - **Secrets stay out of config files and process lists:** the MQTT password is passed through systemd credentials, and passwords are piped on stdin.
+- **Exports:** API keys and passwords are root-only files passed to the uploader through systemd credentials, never shown in the web page. Uploads run in their own sandboxed service, never follow redirects, and send keys only over HTTPS. The NAS job refuses to write unless the share is really mounted.
 - Optional **ufw firewall:** SSH stays open; the dashboard and MQTT are limited to the networks you choose.
 
 ## How it works
@@ -108,6 +152,8 @@ ADS1115 ┴─> weather-publisher (every 60 s) ──┤
 | `weather-publisher` | Station | Samples wind every second; every interval stores average/gust and BME688 readings, publishes JSON |
 | `weather-web` | Station | Dashboard and JSON API (`/api/latest`, `/api/history?range=24h`, `/api/export.csv`) |
 | `weather-display` | Display | Subscribes to the topic and drives the Rainbow HAT |
+| `weather-uploader` | Station | Sends readings to the enabled weather networks and home-lab tools |
+| `weather-nas-export.timer` | Station (optional) | Hourly CSV and backup copy to the NAS |
 | `mosquitto` | Station (optional) | MQTT broker with TLS, password auth and ACLs |
 
 Message format (`weather/outdoor`, retained; `weather/outdoor/status` is `online`/`offline`):

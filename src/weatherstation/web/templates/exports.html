@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}Exports · {{ station_name }}{% endblock %}
+{% set ALL = [
+  ('nas', 'server', 'NAS export', 'Daily CSV files and database backups on an NFS or SMB share. The NAS can be switched off; missed days are caught up.'),
+  ('wu', 'globe', 'Weather Underground', 'Personal weather station network (wunderground.com).'),
+  ('pwsweather', 'globe', 'PWSweather', 'Xweather / AerisWeather station network.'),
+  ('windy', 'globe', 'Windy', 'Shows your station on windy.com.'),
+  ('wow', 'globe', 'WOW (Weather Observations Website)', 'Open citizen-science network, now run by the Belgian RMI (WOW-BE).'),
+  ('cwop', 'globe', 'CWOP', 'Citizen Weather Observer Program; feeds NOAA forecast models via APRS.'),
+  ('osem', 'globe', 'openSenseMap', 'Open-data sensor map with a free, open API.'),
+  ('influx', 'chart', 'InfluxDB', 'Time-series database for Grafana dashboards.'),
+  ('webhook', 'share', 'Webhook', 'Signed JSON to Node-RED, n8n, Home Assistant webhooks or your own code.'),
+  ('kuma', 'check', 'Uptime Kuma', 'Push monitor that goes down if the station stops reporting.'),
+] %}
+{% block content %}
+<div class="page-head">
+  <h1>Exports</h1>
+  <p class="muted">Where your readings go besides this dashboard. Set exports up on the Pi with <code>sudo weatherctl exports</code>; keys and passwords stay root-only on the Pi and are never shown here.</p>
+</div>
+
+<section class="card">
+  <h2>{{ icon('download') }} Download</h2>
+  <div class="downloads">
+    <form class="dl" method="get" action="{{ url_for('api_export') }}">
+      <select name="range" aria-label="Range">{% for r in ranges %}<option value="{{ r }}" {% if r == '30d' %}selected{% endif %}>{{ r }}</option>{% endfor %}</select>
+      <button type="submit" class="ghost">{{ icon('download') }}<span>CSV</span></button>
+    </form>
+    <form class="dl" method="get" action="{{ url_for('api_export_json') }}">
+      <select name="range" aria-label="Range">{% for r in ranges %}<option value="{{ r }}" {% if r == '30d' %}selected{% endif %}>{{ r }}</option>{% endfor %}</select>
+      <button type="submit" class="ghost">{{ icon('download') }}<span>JSON</span></button>
+    </form>
+    <a class="button ghost" href="{{ url_for('api_backup') }}" download>{{ icon('server') }}<span>Full database (SQLite)</span></a>
+  </div>
+</section>
+
+<section class="targets">
+{% for key, ic, label, blurb in ALL %}
+  {% set t = targets.get(key) %}
+  {% set err = config_errors.get(key) %}
+  <article class="card target {{ 'on' if t else 'off' }} {{ 'bad' if (t and t.last_error) or err else '' }}">
+    <header>
+      <h3>{{ icon(ic) }} {{ label }}</h3>
+      {% if err %}<span class="chip bad">Setup problem</span>
+      {% elif not t %}<span class="chip">Off</span>
+      {% elif t.last_error %}<span class="chip bad">Failing</span>
+      {% elif t.last_ok %}<span class="chip good">Working</span>
+      {% else %}<span class="chip">Waiting</span>{% endif %}
+    </header>
+    <p class="muted">{{ blurb }}</p>
+    {% if t %}
+    <dl class="kv">
+      <div><dt>Last success</dt><dd>{{ t.last_ok|ago }}</dd></div>
+      <div><dt>Sent / failed</dt><dd>{{ t.sent or 0 }} / {{ t.failed or 0 }}</dd></div>
+      {% if t.path %}<div><dt>Folder</dt><dd><code>{{ t.path }}</code></dd></div>{% endif %}
+    </dl>
+    {% if t.last_error %}<p class="error-text">{{ t.last_error }}</p>{% elif t.message and t.message != 'ok' %}<p class="muted small">{{ t.message }}</p>{% endif %}
+    {% endif %}
+    {% if err %}<p class="error-text">{{ err }}</p>{% endif %}
+  </article>
+{% endfor %}
+  <article class="card target {{ 'on' if metrics_on else 'off' }}">
+    <header><h3>{{ icon('chart') }} Prometheus</h3><span class="chip {{ 'good' if metrics_on else '' }}">{{ 'On' if metrics_on else 'Off' }}</span></header>
+    <p class="muted">Scrape <code>/metrics</code> on this dashboard with a bearer token, for Grafana and alerting.</p>
+  </article>
+  <article class="card target">
+    <header><h3>{{ icon('grid') }} Home Assistant</h3></header>
+    <p class="muted">Sensors appear automatically through MQTT discovery when it's turned on in <code>weatherctl exports</code>.</p>
+  </article>
+</section>
+{% endblock %}

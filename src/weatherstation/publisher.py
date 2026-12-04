@@ -9,7 +9,9 @@ from __future__ import annotations
 import json
 import logging
 import math
+import os
 import signal
+import socket
 import time
 
 from . import db
@@ -57,9 +59,25 @@ def main() -> None:
         client = make_client(cfg.mqtt, "station")
         status_topic = f"{cfg.mqtt.topic}/status"
         client.will_set(status_topic, "offline", qos=1, retain=True)
-        client.on_connect = lambda c, u, f, rc, p: (
+        discovery = []
+        if os.environ.get("HA_DISCOVERY", "0").strip() == "1":
+            from .exports.homeassistant import discovery_messages
+            try:
+                discovery = discovery_messages(
+                    cfg.mqtt.topic, os.environ.get("HA_DISCOVERY_PREFIX", "homeassistant").strip(),
+                    socket.gethostname(), os.environ.get("STATION_NAME", "Weather station").strip())
+            except ValueError as e:
+                log.error("Home Assistant discovery disabled: %s", e)
+
+        def on_connect(c, _userdata, _flags, rc, _props):
+            if rc.is_failure:
+                log.warning("MQTT connect refused: %s", rc)
+                return
             c.publish(status_topic, "online", qos=1, retain=True)
-            if not rc.is_failure else log.warning("MQTT connect refused: %s", rc))
+            for topic, payload in discovery:
+                c.publish(topic, payload, qos=1, retain=True)
+
+        client.on_connect = on_connect
         client.connect_async(cfg.mqtt.host, cfg.mqtt.port, keepalive=60)
         client.loop_start()
     else:

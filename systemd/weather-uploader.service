@@ -1,0 +1,48 @@
+[Unit]
+Description=Weather station uploads (Weather Underground, Windy, CWOP, InfluxDB, ...)
+After=network-online.target weather-publisher.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=weather
+Group=weather
+EnvironmentFile=/etc/weather/weather.conf
+EnvironmentFile=-/etc/weather/exports.conf
+# API keys stay root-only on disk; systemd hands the service a private copy.
+LoadCredential=exports.secrets:/etc/weather/exports.secrets
+ExecStart=/opt/weather/venv/bin/weather-uploader
+Restart=on-failure
+RestartSec=30
+StateDirectory=weather
+StateDirectoryMode=0750
+WorkingDirectory=/var/lib/weather
+UMask=0077
+
+# Hardening
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+
+[Install]
+WantedBy=multi-user.target
