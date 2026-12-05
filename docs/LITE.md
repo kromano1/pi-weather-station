@@ -180,7 +180,7 @@ If the node can't reach Wi-Fi or the station, it keeps its readings (up to a day
 
 ## 5. Print and assemble
 
-Print **lite-base**, **lite-pod**, **4 × shield-louver** and **1 × shield-cap** (the louvers and cap are the same parts as the full station's). Use white PETG or ASA for the shield and any colour for the pod. Settings are in [hardware/3d-print](../hardware/3d-print/README.md).
+Print **4 × shield-louver**, **1 × shield-cap**, **lite-base** and **lite-pod**, plus the **solar-mount** for the solar build (the louvers and cap are the same parts as the full station's). Use white PETG or ASA for the shield and any colour for the pod. Settings are in [hardware/3d-print](../hardware/3d-print/README.md).
 
 ![Exploded view](images/print/lite-exploded.jpg)
 

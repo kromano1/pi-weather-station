@@ -36,19 +36,21 @@ The STLs open in print orientation (Z up, flat on the bed, centred), in millimet
 
 ## Lite station
 
-The [Lite build](../../docs/LITE.md) (Pico 2 W + BME688, battery or solar) uses **4 × shield-louver** and **1 × shield-cap** from above, plus parts of its own:
+The [Lite build](../../docs/LITE.md) (Pico 2 W + BME688, battery or solar) prints these. All of them are also in `lite-station-stl.zip` on the [Releases page](https://github.com/kromano1/pi-weather-station/releases/latest).
 
 | STL | Print | Size (mm) | What it is |
 |---|---|---|---|
+| [shield-louver.stl](stl/shield-louver.stl) | **4** | 108 × 108 × 25 | Radiation shield louver, the same part as the full station (which uses 6) |
+| [shield-cap.stl](stl/shield-cap.stl) | 1 | 108 × 108 × 23 | Shield roof, the same as the full station. Prints upside down (bowl up) |
 | [lite-base.stl](stl/lite-base.stl) | 1 | 108 × 108 × 47 | Shield floor with BME688 rails. Sockets underneath plug onto the pod |
-| [solar-mount.stl](stl/solar-mount.stl) | 1 (solar build) | 60 × 110 × 96 | Stake on an arm for the Harbor Freight 57681 panel's 18 mm socket. Four key grooves set the panel's direction; two screws or zip ties hold it to the post |
 | [lite-pod.stl](stl/lite-pod.stl) | 1 | 136 × 124 × 46 | Cup for the Pico, charger and battery, with a wall plate: two screw ears (120 mm apart, for walls and fences) and two zip-tie tunnels (posts and poles) |
+| [solar-mount.stl](stl/solar-mount.stl) | 1 (solar build only) | 60 × 96 × 110 | Stake on an arm for the Harbor Freight 57681 panel's 18 mm socket. Four key grooves set the panel's direction; two screws or zip ties hold it to the post |
 
-| Lite base | Lite pod | Solar mount | Assembled |
-|---|---|---|---|
-| ![](../../docs/images/print/lite-base.jpg) | ![](../../docs/images/print/lite-pod-back.jpg) | ![](../../docs/images/print/solar-mount.jpg) | ![](../../docs/images/print/lite-assembled.jpg) |
+| Louver (×4) | Lite base | Lite pod | Solar mount | Assembled |
+|---|---|---|---|---|
+| ![](../../docs/images/print/shield-louver.jpg) | ![](../../docs/images/print/lite-base.jpg) | ![](../../docs/images/print/lite-pod-back.jpg) | ![](../../docs/images/print/solar-mount.jpg) | ![](../../docs/images/print/lite-assembled.jpg) |
 
-The pod can be any colour. It sits under the shield and holds nothing that is measured. Both parts print without supports.
+Print the louvers, cap and lite-base in white PETG or ASA. The pod and solar mount can be any colour: they hold nothing that is measured. Every part prints without supports.
 
 ## Print settings
 
