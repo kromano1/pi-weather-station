@@ -14,6 +14,8 @@ Build steps: **[docs/ASSEMBLY.md](../../docs/ASSEMBLY.md)**.
 
 ## Files
 
+Each build's prints are also in one zip on the [Releases page](https://github.com/kromano1/pi-weather-station/releases/latest): `full-station-stl` or `lite-station-stl`, with a PRINT.txt of how many of each.
+
 | STL | Print | Size (mm) | What it is |
 |---|---|---|---|
 | [shield-louver.stl](stl/shield-louver.stl) | **6** | 108 × 108 × 25 | Radiation shield louver, 45° skirt, pegs on top, sockets underneath |
@@ -31,6 +33,21 @@ The STLs are in print orientation, flat on the bed, in millimetres. The Fusion d
 | ![](../../docs/images/print/shield-louver.jpg) | ![](../../docs/images/print/shield-cap.jpg) | ![](../../docs/images/print/shield-base.jpg) |
 | **Box bracket** | **Wedge** | **Anemometer adapter** |
 | ![](../../docs/images/print/box-bracket.jpg) | ![](../../docs/images/print/mast-wedge.jpg) | ![](../../docs/images/print/anemometer-adapter.jpg) |
+
+## Lite station
+
+The [Lite build](../../docs/LITE.md) (Pico 2 W + BME688, battery or solar) uses **4 × shield-louver** and **1 × shield-cap** from above, plus two parts of its own:
+
+| STL | Print | Size (mm) | What it is |
+|---|---|---|---|
+| [lite-base.stl](stl/lite-base.stl) | 1 | 108 × 108 × 47 | Shield floor with BME688 rails. Sockets underneath plug onto the pod |
+| [lite-pod.stl](stl/lite-pod.stl) | 1 | 136 × 124 × 46 | Cup for the Pico, charger and battery, with a wall plate: two screw ears (120 mm apart, for walls and fences) and two zip-tie tunnels (posts and poles) |
+
+| Lite base | Lite pod | Assembled |
+|---|---|---|
+| ![](../../docs/images/print/lite-base.jpg) | ![](../../docs/images/print/lite-pod-back.jpg) | ![](../../docs/images/print/lite-assembled.jpg) |
+
+The pod can be any colour. It sits under the shield and holds nothing that is measured. Both parts print without supports.
 
 ## Print settings
 
@@ -66,7 +83,14 @@ The anemometer's bolt pattern isn't published, so its plate has four radial slot
 
 ## Changing the parts
 
-[fusion/build_parts.py](fusion/build_parts.py) builds every part from numbers. Run it in a new Fusion design (instructions at the top of the file; it replaces any components already in the design). Change `MAST_D` for another pole, or the pad positions in `box_bracket()` for another box.
-- [render_assembly.py](fusion/render_assembly.py) makes the assembly pictures.
-- [export_parts.py](fusion/export_parts.py) saves the part pictures and the `.f3d`.
-- [parts_v2.py](fusion/parts_v2.py) is the same part code on its own. With `pip install trimesh manifold3d`, [build_check.py](fusion/build_check.py) rebuilds every part without Fusion. It writes STLs and reports volume, watertightness and any overhang over 45°.
+The parts are code, so every size is a number you can change. Edit the part files, then rebuild what you need:
+
+| File | What it is |
+|---|---|
+| [fusion/parts_v2.py](fusion/parts_v2.py) | Full-station parts (and the shield the Lite build shares). Change `MAST_D` for another pole, or the pad positions in `box_bracket()` for another box |
+| [fusion/parts_lite.py](fusion/parts_lite.py) | The two Lite parts |
+| [fusion/make_fusion.py](fusion/make_fusion.py) | Writes the two Fusion scripts from the part files: `python3 make_fusion.py` |
+| [fusion/build_parts.py](fusion/build_parts.py), [fusion/build_lite_parts.py](fusion/build_lite_parts.py) | The Fusion scripts (generated: don't edit the part code in them). Run one in a new Fusion design, with the instructions at the top of the file |
+| [fusion/build_check.py](fusion/build_check.py) | Builds every part without Fusion (`pip install trimesh manifold3d`), writes STLs and reports volume, watertightness and any overhang over 45° |
+| [fusion/render.py](fusion/render.py) | Makes every picture in `docs/images/print` without Fusion (`pip install pyrender pillow` too) |
+| [fusion/export_parts.py](fusion/export_parts.py) | Run in Fusion after `build_parts.py`: saves the `.f3d` |

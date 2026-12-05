@@ -7,8 +7,9 @@ src = open('parts_v2.py').read()
 G = {}
 G.update({k: getattr(be, k) for k in ('box', 'cyl', 'U', 'D', 'I', 'xform')})
 exec(src, G)
+exec(open('parts_lite.py').read(), G)
 out = {}
-for name, fn, n in G['PARTS']:
+for name, fn, n in G['PARTS'] + G['LITE_PARTS']:
     t = time.time()
     m = fn()
     out[name] = m

@@ -21,12 +21,17 @@ CREATE TABLE IF NOT EXISTS readings (
     wind_ms         REAL,
     gust_ms         REAL,
     cpu_temp_c      REAL,
-    throttled       INTEGER
+    throttled       INTEGER,
+    battery_v       REAL,
+    battery_pct     REAL
 );
 """
 
+# Columns added after the first release, created on older databases at startup.
+MIGRATIONS = {"battery_v": "REAL", "battery_pct": "REAL"}
+
 FIELDS = ("temp_c", "humidity", "pressure_hpa", "pressure_sl_hpa", "gas_ohms",
-          "wind_ms", "gust_ms", "cpu_temp_c", "throttled")
+          "wind_ms", "gust_ms", "cpu_temp_c", "throttled", "battery_v", "battery_pct")
 
 # Range name -> (seconds covered, bucket size in seconds)
 RANGES = {
@@ -47,6 +52,11 @@ def connect(path: Path, readonly: bool = False) -> sqlite3.Connection:
         conn.execute("PRAGMA journal_mode=WAL")
         conn.execute("PRAGMA synchronous=NORMAL")
         conn.executescript(SCHEMA)
+        have = {r[1] for r in conn.execute("PRAGMA table_info(readings)")}
+        for col, kind in MIGRATIONS.items():
+            if col not in have:
+                conn.execute(f"ALTER TABLE readings ADD COLUMN {col} {kind}")
+        conn.commit()
     conn.row_factory = sqlite3.Row
     return conn
 
@@ -113,10 +123,10 @@ def history(conn: sqlite3.Connection, range_name: str, now: int | None = None) -
         "AVG(temp_c) AS temp_c, MIN(temp_c) AS temp_min, MAX(temp_c) AS temp_max, "
         "AVG(humidity) AS humidity, AVG(pressure_sl_hpa) AS pressure_sl_hpa, "
         "AVG(wind_ms) AS wind_ms, MAX(gust_ms) AS gust_ms, AVG(gas_ohms) AS gas_ohms, "
-        "AVG(cpu_temp_c) AS cpu_temp_c "
+        "AVG(cpu_temp_c) AS cpu_temp_c, AVG(battery_v) AS battery_v, AVG(battery_pct) AS battery_pct "
         "FROM readings WHERE ts >= ? GROUP BY t ORDER BY t", (since,)).fetchall()
     keys = ("t", "temp_c", "temp_min", "temp_max", "humidity", "pressure_sl_hpa",
-            "wind_ms", "gust_ms", "gas_ohms", "cpu_temp_c")
+            "wind_ms", "gust_ms", "gas_ohms", "cpu_temp_c", "battery_v", "battery_pct")
     out = {k: [] for k in keys}
     for r in rows:
         for k in keys:

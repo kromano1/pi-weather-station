@@ -1,0 +1,22 @@
+# Lite node firmware
+
+MicroPython for the Raspberry Pi Pico 2 W in the [Lite station](../docs/LITE.md): read a BME688, send the reading to the station's MQTT broker over TLS, sleep.
+
+| File | What it does |
+|---|---|
+| [firmware/main.py](firmware/main.py) | Wake, read the sensor and battery, connect, send (with any readings that couldn't be sent earlier), deep-sleep |
+| [firmware/bme688.py](firmware/bme688.py) | Minimal BME688 driver: one forced-mode reading, Bosch's compensation formulas |
+| [firmware/mqtt_lite.py](firmware/mqtt_lite.py) | Minimal MQTT 3.1.1 publisher: TLS with certificate and hostname checks, QoS 1 |
+| [firmware/config_example.py](firmware/config_example.py) | Settings. Copy to `config.py` |
+| `ca.py` | Made on the station with `sudo weatherctl lite-ca > ca.py` |
+
+Each message is JSON on `<MQTT_TOPIC>/lite`, for example:
+
+```json
+{"temp_c": 3.42, "humidity": 81.2, "pressure_hpa": 1009.6, "gas_ohms": 91240.5,
+ "battery_v": 2.97, "battery_pct": 52, "rssi": -63, "age": 0}
+```
+
+`age` is how many seconds ago the reading was taken; it's above 0 for readings that were queued while the station couldn't be reached. On the station, `weather-lite` checks the ranges, stores the reading and republishes it on the normal topics.
+
+The driver and MQTT client also run on ordinary Python; [tests/test_lite.py](../tests/test_lite.py) checks the BME688 maths against Bosch's integer reference and the MQTT packets against a test broker.

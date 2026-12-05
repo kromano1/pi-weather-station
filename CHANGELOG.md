@@ -1,0 +1,26 @@
+# Changelog
+
+## 1.3.0
+
+**Lite station:** an optional battery or solar build without wind sensors ([docs/LITE.md](docs/LITE.md)).
+
+- Pico 2 W + BME688 node firmware (MicroPython): wakes every 5 minutes, sends over MQTT with TLS, deep-sleeps, and queues readings it can't send.
+- `install.sh` asks where the sensors are; a Lite station runs the new `weather-lite` receiver and gives the node its own send-only broker login. Its settings come from `weatherctl lite` and `weatherctl lite-ca`.
+- Battery voltage and percentage are stored and shown on the dashboard, the indoor display, Home Assistant, Prometheus and the exports. The wind and Pi-health cards are hidden for a Lite station, and Home Assistant only gets the sensors that station has.
+- Printed lite-pod and lite-base; the Lite build reuses 4 shield louvers and the cap.
+
+**Downloads:** releases now include STL zips for each build and a Lite firmware zip, built by `make-release.sh` and published by a GitHub workflow when a version tag is pushed.
+
+**Printed parts:** one generator (`make_fusion.py`) writes both Fusion scripts, and `render.py` renders every picture without Fusion. All part pictures are re-rendered in one style.
+
+## 1.2.0
+
+Forecasts: barometer forecast, National Weather Service forecast and warnings, rain or snow. Then 3D-printed parts (v2, hardware-light) and the assembly guide.
+
+## 1.1.0
+
+Customizable dashboard; NAS and weather-network exports.
+
+## 1.0.0
+
+Sensors, secured dashboard, indoor display and installer.

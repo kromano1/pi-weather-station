@@ -1,0 +1,162 @@
+# Lite station
+
+A smaller, cheaper build for anyone who doesn't need wind or rain: one **BME688** (temperature, humidity, pressure and gas) on a **Raspberry Pi Pico 2 W**, running from **two AA batteries or a small solar panel**. No mains power or network cable goes outside.
+
+The Pico wakes every 5 minutes, takes a reading, sends it over Wi-Fi to the station computer indoors and goes back to sleep. The station computer (any Raspberry Pi, or a Debian/Ubuntu VM) runs the normal station software, so you get the same **dashboard, history, forecasts, indoor display, Home Assistant and exports** as the full build. Wind is simply left out.
+
+![Lite station](images/print/lite-assembled.jpg)
+
+| | Full station | Lite station |
+|---|---|---|
+| Outdoors | Pi 4, PoE HAT, ADS1115, anemometer, BME688 | Pico 2 W, BME688, batteries or solar |
+| Measures | Temperature, humidity, pressure, gas, **wind and gusts** | Temperature, humidity, pressure, gas |
+| Power outside | PoE (network cable) | 2 × AA lithium, or a solar panel and 18650 cell |
+| Readings | Every 60 s | Every 5 min (adjustable) |
+| Indoors | Nothing extra | A station computer: a Pi or a VM (see [Install](#3-install-the-station-software)) |
+| Parts cost | See [HARDWARE.md](HARDWARE.md) | **about $50** |
+
+![Dashboard for a Lite station](images/lite-dashboard.jpg)
+
+The dashboard hides the wind cards and replaces the Pi's CPU temperature with the node's battery level.
+
+## 1. Parts
+
+Prices are approximate (US, late 2026). Choose **battery** or **solar**.
+
+### Both versions
+
+| Part | Price | Notes |
+|---|---|---|
+| Raspberry Pi Pico 2 W | $7 | With headers is easiest |
+| Adafruit BME688 (#5046) | $19.95 | Same sensor as the full build |
+| STEMMA QT to female-socket cable, 150 mm | ~$1 | Plugs onto the Pico's header pins. Or solder 4 wires |
+| Printed parts | ~250 g PETG/ASA | lite-base, lite-pod, 4 × shield-louver, 1 × shield-cap: all in `lite-station-stl.zip` on the [Releases page](https://github.com/kromano1/pi-weather-station/releases/latest), or in [hardware/3d-print](../hardware/3d-print/README.md#lite-station) |
+| 2 screws, or 2 long zip ties | — | #8 / 4 mm screws into a wall, fence board or 6×6 post (the ears are 120 mm apart); zip ties (or hose clamps) round a 4×4 post or a pole |
+
+### Battery version: about $54
+
+| Part | Price | Notes |
+|---|---|---|
+| 2 × AA holder with leads | ~$2 | |
+| Energizer Ultimate Lithium AA, 8-pack | ~$24 | Lithium, not alkaline: works to −40 °C and holds voltage in the cold |
+| 1N5817 Schottky diode | <$1 | Optional. Protects the batteries if USB is plugged in with them fitted |
+
+### Solar version: about $50
+
+| Part | Price | Notes |
+|---|---|---|
+| Harbor Freight 75-lumen solar spotlight (57681) | $14.97 | Take out its **solar panel** and **18650 cell** (3.7 V, 2000 mAh) |
+| Adafruit bq25185 USB/DC/solar charger | ~$7 | Charges the 18650 from a ~5 V panel; its output powers the Pico |
+| 2 × 100 kΩ resistors | — | Battery voltage divider (see wiring) |
+| 18650 holder | ~$2 | If the cell from the light has no leads you can reuse |
+
+The Harbor Freight panel's wattage isn't published; it's roughly 1–2 W. That is plenty: the node uses about **0.15 Wh a day**, and even a dull December day in New England gives several times that. If you'd rather buy a panel, any 5–6 V panel of 1 W or more works with the bq25185 (Adafruit's 6 V panels need their bq24074 charger instead, ~$15).
+
+### How long it runs
+
+These are estimates. Your Wi-Fi signal and interval change them, so watch the battery card for the first couple of weeks.
+
+| Power | Estimate |
+|---|---|
+| 2 × lithium AA, readings every 5 min | about 7 weeks (an 8-pack lasts about 7 months) |
+| 2 × lithium AA, every 10 min (`INTERVAL = 600`) | longer, but not double: the sleep current sets a floor |
+| Solar + 2000 mAh 18650 | indefinitely with a sunny spot; the full cell alone lasts about a month of total darkness |
+
+## 2. Wiring
+
+![Lite pod](images/print/lite-pod.jpg)
+
+**Sensor (both versions).** The BME688 sits in the shield and its cable drops through the hole in the lite-base into the pod.
+
+| BME688 (STEMMA QT wire) | Pico 2 W pin |
+|---|---|
+| VIN (red) | 3V3 OUT, pin 36 |
+| GND (black) | GND, pin 38 |
+| SDA (blue) | GP4, pin 6 |
+| SCL (yellow) | GP5, pin 7 |
+
+**Battery version.**
+
+| From | To |
+|---|---|
+| AA holder + (through the 1N5817, stripe towards the Pico) | VSYS, pin 39 |
+| AA holder − | GND, pin 38 |
+
+Without the diode, **take the batteries out before plugging in USB**: the USB supply would otherwise push current into the non-rechargeable cells. With the diode, set `BATTERY_OFFSET = 0.25` in config.py to make up for its voltage drop.
+
+**Solar version.**
+
+| From | To |
+|---|---|
+| Solar panel + / − | bq25185 DC input + / − |
+| 18650 cell | bq25185 battery connector |
+| bq25185 output + | Pico VSYS, pin 39 |
+| bq25185 output − | Pico GND, pin 38 |
+| 18650 + → 100 kΩ → GP26 (pin 31) → 100 kΩ → AGND (pin 33) | battery voltage divider |
+
+The divider reads the cell itself. The charger's output can read above the battery voltage while the panel is charging, so the Pico's own VSYS reading would always look full. Set `BATTERY_PIN = 26` in config.py.
+
+Lead the panel's wire into the pod through the 7 mm hole in its floor. Mount the panel on its own stake or bracket, facing south and tilted about 45° for winter sun, and not above the shield: shading the shield is fine, but a panel right on top of it warms it.
+
+## 3. Install the station software
+
+Run the installer on the computer that will receive the readings, as for a full station:
+
+```bash
+sudo ./install.sh
+```
+
+1. Choose **Station**.
+2. At **"Where are the sensors?"**, choose **Lite node**.
+3. Answer the rest as usual.
+
+A Lite station always runs the built-in MQTT broker with TLS, because that's how the node delivers its readings. The node gets its own login, which can only send readings and can't read anything.
+
+Then get the node's settings:
+
+```bash
+sudo weatherctl lite         # the MQTT lines for config.py, including the node's password
+sudo weatherctl lite-ca > ca.py
+```
+
+`weatherctl status` shows the `weather-lite` receiver, and `weatherctl logs lite` shows readings as they arrive.
+
+## 4. Flash the Pico
+
+1. Hold **BOOTSEL**, plug the Pico 2 W into USB and copy the **MicroPython** firmware for the Pico 2 W (`RPI_PICO2_W`, version 1.24 or newer) from [micropython.org](https://micropython.org/download/RPI_PICO2_W/) onto the drive that appears.
+2. Get the firmware: `lite-firmware.zip` from the [Releases page](https://github.com/kromano1/pi-weather-station/releases/latest), or the [lite/firmware](../lite/firmware) folder. Copy `config_example.py` to `config.py` and fill in:
+   - your Wi-Fi network: 2.4 GHz only
+   - the lines from `weatherctl lite`
+   - `BATTERY = "aa2"` for two AAs, or `"liion"` for solar
+3. Put a **jumper from GP22 (pin 29) to GND** while you work on it (maintenance mode: the node doesn't run or sleep, so USB stays connected).
+4. Copy the five files onto the Pico, with Thonny or mpremote:
+   ```bash
+   cd lite-firmware-1.3.0          # or lite/firmware in the repo
+   mpremote cp main.py bme688.py mqtt_lite.py config.py ca.py :
+   ```
+5. To test with the USB console, set `DEBUG = True` in config.py, remove the jumper and press reset. It prints each reading and stays awake. A reading should appear on the dashboard within a few seconds.
+6. Set `DEBUG = False` (DEBUG keeps the Pico awake and empties the batteries), copy config.py again, remove the jumper and connect the battery.
+
+If the node can't reach Wi-Fi or the station, it keeps its readings (up to a day's worth) and sends them with their original times once it can.
+
+## 5. Print and assemble
+
+Print **lite-base**, **lite-pod**, **4 × shield-louver** and **1 × shield-cap** (the louvers and cap are the same parts as the full station's). Use white PETG or ASA for the shield and any colour for the pod. Settings are in [hardware/3d-print](../hardware/3d-print/README.md).
+
+![Exploded view](images/print/lite-exploded.jpg)
+
+1. **Mount the pod.** Hold its back plate against a wall, fence or post, with the shield side facing out into open air. On anything at least 140 mm wide, drive two screws through the ears (they sit outside the pod so a screwdriver can reach them). On a 4×4 post or a pole, thread two long zip ties or hose clamps through the tunnels behind the pod and pull them tight. Mount it about 1.5 m up, away from walls that get sun, and over grass rather than paving if you can.
+2. **Fit the electronics.** Strap the battery holder to the pod's floor through the two slots (velcro or a zip tie). Then put in the Pico and, for the solar build, the charger, using double-sided foam tape.
+3. **Fit the sensor.** Feed the BME688 cable down through the hole in the lite-base. Slide the sensor board into the rails, edge first.
+4. **Close it.** Press the lite-base's sockets onto the pod's four pegs. Stack the four louvers, then press the cap on top.
+
+To change batteries, pull the shield straight up off the pod: the louvers, base and sensor come off together.
+
+![Back of the Lite station](images/print/lite-assembled-back.jpg)
+
+## Notes
+
+- **Gas reading.** The node sends the raw gas resistance, like the full station. Bosch's BSEC air-quality library doesn't run on MicroPython, so there is no IAQ score.
+- **Self-heating.** The BME688's gas heater runs for 150 ms each reading. At 5-minute intervals this has no measurable effect on temperature. Set `GAS = False` to turn it off anyway.
+- **Indoor display.** It works unchanged. With a Lite station it skips the WIND and GUST pages, shows **BATT** instead, and waits 15 minutes before showing OLD.
+- **Battery percentage.** The node works it out from its voltage using a curve for its battery type. Lithium AAs hold an almost flat voltage until near the end, so their percentage is only a rough guide until it starts to fall.

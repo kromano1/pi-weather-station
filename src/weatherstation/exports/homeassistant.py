@@ -21,6 +21,8 @@ SENSORS = (
     ("gust_ms", "Wind gust", "m/s", "wind_speed", "measurement", "mdi:weather-windy"),
     ("gas_ohms", "Gas resistance", "Ω", None, "measurement", "mdi:air-filter"),
     ("cpu_temp_c", "CPU temperature", "°C", "temperature", "measurement", "mdi:chip"),
+    ("battery_v", "Battery voltage (Lite node)", "V", "voltage", "measurement", "mdi:flash"),
+    ("battery_pct", "Battery (Lite node)", "%", "battery", "measurement", "mdi:battery"),
 )
 # Sensors read from <topic>/forecast: (key, name, template, unit, icon)
 FORECAST_SENSORS = (
@@ -42,8 +44,12 @@ def node_id(hostname: str) -> str:
     return re.sub(r"[^a-z0-9_]", "_", hostname.lower())[:40] or "weather"
 
 
+LITE_ONLY = {"battery_v", "battery_pct"}            # a Lite node's battery
+FULL_ONLY = {"wind_ms", "gust_ms", "cpu_temp_c", "throttled"}   # anemometer and Pi health
+
+
 def discovery_messages(state_topic: str, prefix: str, hostname: str,
-                       station_name: str) -> list[tuple[str, str]]:
+                       station_name: str, lite: bool = False) -> list[tuple[str, str]]:
     if not PREFIX_RE.match(prefix) or "+" in prefix or "#" in prefix:
         raise ValueError("bad discovery prefix")
     node = node_id(hostname)
@@ -51,11 +57,13 @@ def discovery_messages(state_topic: str, prefix: str, hostname: str,
         "identifiers": [f"pi_weather_{node}"],
         "name": station_name,
         "manufacturer": "pi-weather-station",
-        "model": "Raspberry Pi weather station",
+        "model": "Pico 2 W Lite weather station" if lite else "Raspberry Pi weather station",
         "sw_version": __version__,
     }
     out = []
     for field, name, unit, dev_class, state_class, icon in SENSORS:
+        if field in (FULL_ONLY if lite else LITE_ONLY):
+            continue
         cfg = {
             "name": name,
             "unique_id": f"pi_weather_{node}_{field}",

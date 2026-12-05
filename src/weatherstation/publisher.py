@@ -26,7 +26,9 @@ def _finite(v):
     return v if isinstance(v, (int, float)) and math.isfinite(v) else None
 
 
-def build_record(env: dict, speeds: list[float], altitude_m: float) -> dict:
+def build_record(env: dict, speeds: list[float], altitude_m: float, host_health: bool = True) -> dict:
+    """One stored reading. host_health=False leaves out this computer's CPU temperature and
+    throttling, for readings that come from somewhere else (the Lite node)."""
     t = _finite(env.get("temp_c"))
     p = _finite(env.get("pressure_hpa"))
     rec = {
@@ -37,9 +39,12 @@ def build_record(env: dict, speeds: list[float], altitude_m: float) -> dict:
         "gas_ohms": _finite(env.get("gas_ohms")),
         "wind_ms": sum(speeds) / len(speeds) if speeds else None,
         "gust_ms": max(speeds) if speeds else None,
-        "cpu_temp_c": cpu_temp_c(),
-        "throttled": throttled_flags(),
+        "cpu_temp_c": cpu_temp_c() if host_health else None,
+        "throttled": throttled_flags() if host_health else None,
     }
+    for key in ("battery_v", "battery_pct"):     # Lite node only
+        if key in env:
+            rec[key] = _finite(env.get(key))
     return {k: (round(v, 2) if isinstance(v, float) else v) for k, v in rec.items()}
 
 
@@ -53,6 +58,38 @@ def forecast_summary(conn, ts: int, rec: dict, state_dir: Path) -> dict:
     except (OSError, ValueError):
         nws = None
     return forecast.summary(local, nws if isinstance(nws, dict) and nws.get("enabled") else None)
+
+
+def discovery_messages_for(cfg) -> list:
+    """Home Assistant MQTT discovery messages, if HA_DISCOVERY=1."""
+    if os.environ.get("HA_DISCOVERY", "0").strip() != "1":
+        return []
+    from .exports.homeassistant import discovery_messages
+    try:
+        return discovery_messages(
+            cfg.mqtt.topic, os.environ.get("HA_DISCOVERY_PREFIX", "homeassistant").strip(),
+            socket.gethostname(), os.environ.get("STATION_NAME", "Weather station").strip(),
+            lite=os.environ.get("SENSOR_SOURCE", "local").strip() == "lite")
+    except ValueError as e:
+        log.error("Home Assistant discovery disabled: %s", e)
+        return []
+
+
+def store_and_publish(conn, client, cfg, ts: int, rec: dict) -> None:
+    """Write one reading to SQLite and, with MQTT on, publish it and the forecast summary."""
+    try:
+        db.insert(conn, ts, rec)
+    except Exception:  # keep running if the disk hiccups
+        log.exception("database write failed")
+    if client is None:
+        return
+    client.publish(cfg.mqtt.topic, json.dumps({"ts": ts, **rec}), qos=1, retain=True)
+    try:
+        fc = forecast_summary(conn, ts, rec, cfg.db_path.parent)
+        client.publish(f"{cfg.mqtt.topic}/forecast", json.dumps(fc, separators=(",", ":")),
+                       qos=1, retain=True)
+    except Exception:  # a forecast problem must never stop the readings
+        log.exception("forecast summary failed")
 
 
 def main() -> None:
@@ -72,15 +109,7 @@ def main() -> None:
         client = make_client(cfg.mqtt, "station")
         status_topic = f"{cfg.mqtt.topic}/status"
         client.will_set(status_topic, "offline", qos=1, retain=True)
-        discovery = []
-        if os.environ.get("HA_DISCOVERY", "0").strip() == "1":
-            from .exports.homeassistant import discovery_messages
-            try:
-                discovery = discovery_messages(
-                    cfg.mqtt.topic, os.environ.get("HA_DISCOVERY_PREFIX", "homeassistant").strip(),
-                    socket.gethostname(), os.environ.get("STATION_NAME", "Weather station").strip())
-            except ValueError as e:
-                log.error("Home Assistant discovery disabled: %s", e)
+        discovery = discovery_messages_for(cfg)
 
         def on_connect(c, _userdata, _flags, rc, _props):
             if rc.is_failure:
@@ -127,19 +156,7 @@ def main() -> None:
 
         ts = int(time.time())
         rec = build_record(env, speeds, cfg.altitude_m)
-        try:
-            db.insert(conn, ts, rec)
-        except Exception:  # keep running if the disk hiccups
-            log.exception("database write failed")
-
-        if client is not None:
-            client.publish(cfg.mqtt.topic, json.dumps({"ts": ts, **rec}), qos=1, retain=True)
-            try:
-                fc = forecast_summary(conn, ts, rec, cfg.db_path.parent)
-                client.publish(f"{cfg.mqtt.topic}/forecast", json.dumps(fc, separators=(",", ":")),
-                               qos=1, retain=True)
-            except Exception:  # a forecast problem must never stop the readings
-                log.exception("forecast summary failed")
+        store_and_publish(conn, client, cfg, ts, rec)
 
         if time.monotonic() - last_prune > 86400:
             removed = db.prune(conn, cfg.retention_days)

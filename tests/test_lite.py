@@ -1,0 +1,271 @@
+"""Lite build: the station-side receiver and the Pico firmware's pure-Python parts."""
+import json
+import socket
+import sqlite3
+import struct
+import sys
+import threading
+from pathlib import Path
+
+import pytest
+
+from weatherstation import db
+from weatherstation.display import pages, sanitize
+from weatherstation.lite import parse_reading
+from weatherstation.publisher import build_record
+
+FIRMWARE = Path(__file__).resolve().parents[1] / "lite" / "firmware"
+sys.path.insert(0, str(FIRMWARE))
+import bme688  # noqa: E402
+import mqtt_lite  # noqa: E402
+
+
+# ---- receiver -----------------------------------------------------------------
+
+def test_parse_reading_accepts_a_normal_message():
+    ts, env = parse_reading(json.dumps({"temp_c": 12.5, "humidity": 55, "pressure_hpa": 1011.2,
+                                        "gas_ohms": 85000, "battery_v": 3.9, "age": 0,
+                                        "rssi": -60}).encode(), 1000)
+    assert ts == 1000
+    assert env == {"temp_c": 12.5, "humidity": 55.0, "pressure_hpa": 1011.2,
+                   "gas_ohms": 85000.0, "battery_v": 3.9}
+
+
+def test_parse_reading_backdates_queued_readings():
+    ts, _ = parse_reading(b'{"temp_c": 1, "age": 600}', 10_000)
+    assert ts == 9_400
+
+
+@pytest.mark.parametrize("payload", [
+    b"not json", b"[]", b'"x"', b"{}",
+    b'{"temp_c": 500}',                     # out of range
+    b'{"temp_c": NaN}',
+    b'{"temp_c": true}',
+    b'{"battery_v": 3.9}',                  # battery alone isn't a weather reading
+    b'{"temp_c": 1, "pad": "' + b"x" * 2000 + b'"}',   # too big
+])
+def test_parse_reading_rejects_bad_messages(payload):
+    assert parse_reading(payload, 1000) is None
+
+
+def test_parse_reading_drops_bad_fields_and_ages():
+    ts, env = parse_reading(b'{"temp_c": 5, "humidity": 150, "battery_v": "3.9", "age": -5}', 100)
+    assert env == {"temp_c": 5.0} and ts == 100
+    ts, _ = parse_reading(b'{"temp_c": 5, "age": 99999999}', 100)
+    assert ts == 100
+
+
+def test_lite_record_has_no_host_health_and_keeps_battery():
+    rec = build_record({"temp_c": 10.0, "humidity": 50.0, "pressure_hpa": 1000.0,
+                        "battery_v": 3.8}, [], 30, host_health=False)
+    assert rec["cpu_temp_c"] is None and rec["throttled"] is None
+    assert rec["wind_ms"] is None and rec["gust_ms"] is None
+    assert rec["battery_v"] == 3.8
+    assert rec["pressure_sl_hpa"] is not None
+
+
+def test_db_adds_battery_column_to_an_old_database(tmp_path):
+    path = tmp_path / "old.db"
+    old = sqlite3.connect(path)
+    old.execute("CREATE TABLE readings (ts INTEGER PRIMARY KEY, temp_c REAL, humidity REAL,"
+                " pressure_hpa REAL, pressure_sl_hpa REAL, gas_ohms REAL, wind_ms REAL,"
+                " gust_ms REAL, cpu_temp_c REAL, throttled INTEGER)")
+    old.execute("INSERT INTO readings (ts, temp_c) VALUES (1, 5)")
+    old.commit()
+    old.close()
+    conn = db.connect(path)
+    db.insert(conn, 2, {"temp_c": 6, "battery_v": 3.7})
+    rows = conn.execute("SELECT ts, temp_c, battery_v FROM readings ORDER BY ts").fetchall()
+    assert [tuple(r) for r in rows] == [(1, 5.0, None), (2, 6.0, 3.7)]
+    db.connect(path).close()     # second open: nothing left to migrate
+
+
+def test_display_hides_wind_and_shows_battery_for_a_lite_node():
+    d = sanitize(json.dumps({"temp_c": 10, "humidity": 50, "pressure_sl_hpa": 1013,
+                             "battery_v": 3.85}).encode())
+    labels = [p[0] for p in pages(d, False, None)]
+    assert "WIND" not in labels and "GUST" not in labels
+    assert ("BATT", "3.9V", False) in pages(d, False, None)
+    full = sanitize(b'{"temp_c": 10, "wind_ms": 2, "gust_ms": 3}')
+    assert "WIND" in [p[0] for p in pages(full, False, None)]
+
+
+# ---- firmware: BME688 compensation ----------------------------------------------
+
+class FakeBME688Bus:
+    """Register map of a BME688 with known calibration and one fixed measurement."""
+
+    def __init__(self, t_adc=520000, p_adc=330000, h_adc=25000):
+        r = self.regs = bytearray(256)
+        r[0xD0], r[0xF0] = 0x61, 0x01
+
+        def put16(lo, val):
+            val &= 0xFFFF
+            r[lo], r[lo + 1] = val & 0xFF, val >> 8
+        put16(0xE9, 26200); put16(0x8A, 26400); r[0x8C] = 3                      # T1-T3
+        put16(0x8E, 36300); put16(0x90, -10340); r[0x92] = 88                     # P1-P3
+        put16(0x94, 6600); put16(0x96, -150); r[0x99] = 30; r[0x98] = 37          # P4-P7
+        put16(0x9C, -1620); put16(0x9E, -3500); r[0xA0] = 30                      # P8-P10
+        h1, h2 = 780, 1010
+        r[0xE3] = h1 >> 4; r[0xE2] = (h1 & 0x0F) | ((h2 & 0x0F) << 4); r[0xE1] = h2 >> 4
+        r[0xE4], r[0xE5], r[0xE6], r[0xE7], r[0xE8] = 0, 45, 20, 120, (-100) & 0xFF
+        r[0xED] = 50; put16(0xEB, -10000); r[0xEE] = 18
+        r[0x02], r[0x00] = 1 << 4, 30
+        self.adc = (t_adc, p_adc, h_adc)
+
+    def _fill(self):
+        t, p, h = self.adc
+        r = self.regs
+        r[0x1D] = 0x80
+        r[0x1F], r[0x20], r[0x21] = p >> 12 & 0xFF, p >> 4 & 0xFF, (p & 0xF) << 4
+        r[0x22], r[0x23], r[0x24] = t >> 12 & 0xFF, t >> 4 & 0xFF, (t & 0xF) << 4
+        r[0x25], r[0x26] = h >> 8, h & 0xFF
+        r[0x2C], r[0x2D] = 0x80, 0x40 | 0x20 | 0x10 | 5      # gas adc 513, range 5, valid + heat stable
+
+    def readfrom_mem(self, addr, reg, n):
+        if reg == 0x1D:
+            self._fill()
+        return bytes(self.regs[reg:reg + n])
+
+    def writeto_mem(self, addr, reg, data):
+        if reg not in (0xE0, 0x74):
+            self.regs[reg] = data[0]
+
+
+def bosch_integer_reference(t_adc, h_adc):
+    """Temperature and humidity from Bosch's integer BME68x-Sensor-API code."""
+    t1, t2, t3 = 26200, 26400, 3
+    h1, h2, h3, h4, h5, h6, h7 = 780, 1010, 0, 45, 20, 120, -100
+    var1 = (t_adc >> 3) - (t1 << 1)
+    var2 = (var1 * t2) >> 11
+    var3 = ((((var1 >> 1) * (var1 >> 1)) >> 12) * (t3 << 4)) >> 14
+    temp = ((var2 + var3) * 5 + 128) >> 8
+    var1 = h_adc - (h1 * 16) - (((temp * h3) // 100) >> 1)
+    var2 = (h2 * (((temp * h4) // 100) + (((temp * ((temp * h5) // 100)) >> 6) // 100)
+                  + (1 << 14))) >> 10
+    var3 = var1 * var2
+    var4 = ((h6 << 7) + ((temp * h7) // 100)) >> 4
+    var5 = ((var3 >> 14) * (var3 >> 14)) >> 10
+    var6 = (var4 * var5) >> 1
+    hum = ((((var3 + var6) >> 10) * 1000) >> 12) / 1000
+    return temp / 100, max(0.0, min(100.0, hum))   # Bosch clamps to 0-100 too
+
+
+@pytest.mark.parametrize("t_adc,h_adc", [(520000, 25000), (470000, 20000), (560000, 30000), (500000, 22000)])
+def test_bme688_matches_bosch_reference(t_adc, h_adc):
+    r = bme688.BME688(FakeBME688Bus(t_adc=t_adc, h_adc=h_adc)).read()
+    temp, hum = bosch_integer_reference(t_adc, h_adc)
+    assert r["temp_c"] == pytest.approx(temp, abs=0.02)
+    assert r["humidity"] == pytest.approx(hum, abs=0.1)
+    assert 300 < r["pressure_hpa"] < 1100
+    assert r["gas_ohms"] == pytest.approx(1e6 * (262144 >> 5) / ((513 - 512) * 3 + 4096))
+
+
+def test_bme688_rejects_wrong_chip():
+    bus = FakeBME688Bus()
+    bus.regs[0xD0] = 0x60      # BME280
+    with pytest.raises(OSError):
+        bme688.BME688(bus)
+
+
+def test_heater_duration_encoding():
+    assert bme688.BME688.heater_duration(150) == 0x65    # 37 x 4 ms (Bosch example: 100 ms -> 0x59)
+    assert bme688.BME688.heater_duration(100) == 0x59
+    assert bme688.BME688.heater_duration(5000) == 0xFF
+
+
+# ---- firmware: MQTT client --------------------------------------------------------
+
+def _fake_broker(results, refuse=False):
+    srv = socket.socket()
+    srv.bind(("127.0.0.1", 0))
+    srv.listen(1)
+
+    def read_packet(c):
+        hdr = c.recv(1)
+        if not hdr:
+            return None, None
+        n, mult = 0, 1
+        while True:
+            b = c.recv(1)[0]
+            n += (b & 0x7F) * mult
+            mult *= 128
+            if not b & 0x80:
+                break
+        body = b""
+        while len(body) < n:
+            body += c.recv(n - len(body))
+        return hdr[0], body
+
+    def run():
+        c, _ = srv.accept()
+        typ, body = read_packet(c)
+        results.append(("connect", body))
+        c.sendall(bytes([0x20, 2, 0, 5 if refuse else 0]))
+        while True:
+            typ, body = read_packet(c)
+            if typ is None or typ == 0xE0:
+                break
+            tl = struct.unpack("!H", body[:2])[0]
+            topic = body[2:2 + tl].decode()
+            pid = body[2 + tl:4 + tl]
+            results.append(("publish", typ, topic, body[4 + tl:]))
+            c.sendall(b"\x40\x02" + pid)
+        c.close()
+        srv.close()
+    threading.Thread(target=run, daemon=True).start()
+    return srv.getsockname()[1]
+
+
+def test_mqtt_client_publishes_qos1_with_login():
+    got = []
+    port = _fake_broker(got)
+    c = mqtt_lite.Client("node", "127.0.0.1", port, "lite", "secret")
+    c.connect()
+    big = json.dumps({"temp_c": 1.5, "pad": "x" * 300})     # >127 bytes: two-byte length
+    c.publish("weather/outdoor/lite", big)
+    c.publish("weather/outdoor/lite", b"{}")
+    c.disconnect()
+    for _ in range(50):
+        if len(got) == 3:
+            break
+        threading.Event().wait(0.02)
+    connect = got[0][1]
+    assert connect[:6] == b"\x00\x04MQTT" and connect[6] == 4 and connect[7] == 0xC2
+    assert b"lite" in connect and b"secret" in connect
+    assert got[1] == ("publish", 0x32, "weather/outdoor/lite", big.encode())
+    assert got[2][3] == b"{}"
+
+
+def test_mqtt_client_reports_refused_login():
+    port = _fake_broker([], refuse=True)
+    c = mqtt_lite.Client("node", "127.0.0.1", port, "lite", "wrong")
+    with pytest.raises(mqtt_lite.MQTTError, match="refused"):
+        c.connect()
+
+
+def test_pem_to_der_round_trip():
+    import base64
+    der = bytes(range(200))
+    pem = "-----BEGIN CERTIFICATE-----\n" + "\n".join(
+        base64.b64encode(der).decode()[i:i + 64] for i in range(0, 268, 64)) + "\n-----END CERTIFICATE-----\n"
+    assert mqtt_lite.pem_to_der(pem) == der
+
+
+def test_battery_percent_flows_through_and_shows_on_the_display():
+    ts, env = parse_reading(b'{"temp_c": 4, "battery_v": 2.97, "battery_pct": 50}', 100)
+    assert env["battery_pct"] == 50.0
+    rec = build_record(env, [], 0, host_health=False)
+    assert rec["battery_pct"] == 50.0
+    d = sanitize(json.dumps(rec).encode())
+    assert ("BATT", "50%", False) in pages(d, False, None)
+    assert parse_reading(b'{"temp_c": 4, "battery_pct": 150}', 100)[1] == {"temp_c": 4.0}
+
+
+def test_home_assistant_discovery_matches_the_station_type():
+    from weatherstation.exports import homeassistant as ha
+    full = {t.split("/")[-2] for t, _ in ha.discovery_messages("w", "homeassistant", "pi", "n")}
+    lite = {t.split("/")[-2] for t, _ in ha.discovery_messages("w", "homeassistant", "pi", "n", lite=True)}
+    assert "wind_ms" in full and "battery_pct" not in full
+    assert "wind_ms" not in lite and "cpu_temp_c" not in lite
+    assert {"battery_v", "battery_pct", "temp_c"} <= lite

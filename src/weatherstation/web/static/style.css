@@ -336,3 +336,6 @@ input:focus-visible, select:focus-visible, button:focus-visible, a:focus-visible
 .nws-alert summary .until { margin-left: auto; color: var(--muted); font-size: .84rem; white-space: nowrap; }
 .nws-alert .hl { font-weight: 600; margin: .2rem 0 .5rem; }
 .nws-alert .body { white-space: pre-line; margin: 0 0 .6rem; font-size: .92rem; }
+
+/* Lite station: no wind or Pi health */
+.lite-hidden { display: none !important; }

@@ -85,9 +85,9 @@
   </article>
   {% elif id == 'health' %}
   <article class="card meter" data-card="health">
-    <header><h3>{{ icon('chip') }} Station health</h3><span class="chip" id="c-health-word">–</span></header>
+    <header><h3>{{ icon('chip') }} <span id="c-health-title">Station health</span></h3><span class="chip" id="c-health-word">–</span></header>
     <div class="dial ring"><svg id="g-cpu" viewBox="0 0 120 120" aria-hidden="true"></svg>
-      <p class="dial-value"><span id="c-cpu">–</span><small>°C</small></p></div>
+      <p class="dial-value"><span id="c-cpu">–</span><small id="c-cpu-unit">°C</small></p></div>
     <p class="sub" id="c-throttle">–</p>
   </article>
   {% endif %}

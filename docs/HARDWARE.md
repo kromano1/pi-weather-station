@@ -1,5 +1,7 @@
 # Hardware
 
+This is the full station. For the battery or solar Pico 2 W build without wind sensors, see **[LITE.md](LITE.md)**.
+
 ![Main parts](images/parts.png)
 
 ## Parts (one station)

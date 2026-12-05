@@ -16,7 +16,9 @@ conf() { sed -n "s/^$1=//p" "$CONF" 2>/dev/null || true; }
 
 units() {
   case $(role) in
-    station) echo weather-publisher weather-web weather-uploader weather-forecast ;;
+    station)
+      if [[ $(conf SENSOR_SOURCE) == lite ]]; then echo weather-lite weather-web weather-uploader weather-forecast
+      else echo weather-publisher weather-web weather-uploader weather-forecast; fi ;;
     display) echo weather-display ;;
     *) die "Not installed (no $CONF)." ;;
   esac
@@ -33,6 +35,8 @@ Usage: sudo weatherctl COMMAND
   backup [FILE]       Copy the database safely while running (station)
   exports [status|test]  Set up NAS, Weather Underground, Windy, InfluxDB, ... (station)
   forecast            Set the location for the NWS forecast and warnings (station)
+  lite                Show the settings for the Lite node's config.py (Lite station)
+  lite-ca             Print ca.py (the broker's CA) to copy onto the Lite node
   renew-cert          Issue a new HTTPS/MQTT server certificate from the local CA
   show-ca             Print the local CA certificate to import into browsers
   reconfigure         Re-run the installer prompts; data is kept
@@ -65,6 +69,7 @@ cmd_logs() {
   local which=${1-} args=()
   case $which in
     publisher) args=(-u weather-publisher) ;;
+    lite) args=(-u weather-lite) ;;
     web) args=(-u weather-web) ;;
     display) args=(-u weather-display) ;;
     uploader|exports) args=(-u weather-uploader) ;;
@@ -72,7 +77,7 @@ cmd_logs() {
     nas) args=(-u weather-nas-export -u mnt-weathernas.mount) ;;
     broker) args=(-u mosquitto) ;;
     "") for u in $(units); do args+=(-u "$u"); done ;;
-    *) die "Unknown service '$which' (publisher, web, uploader, forecast, nas, display, broker)." ;;
+    *) die "Unknown service '$which' (publisher, lite, web, uploader, forecast, nas, display, broker)." ;;
   esac
   exec journalctl -f -n 50 "${args[@]}"
 }
@@ -136,6 +141,29 @@ cmd_show_ca() {
   cat "$TLS_DIR/ca.crt"
 }
 
+cmd_lite() {
+  [[ $(role) == station && $(conf SENSOR_SOURCE) == lite ]] || die "This station isn't set up for a Lite node (sudo weatherctl reconfigure)."
+  [[ -s /etc/weather/lite_password ]] || die "No Lite login yet. Run: sudo weatherctl reconfigure"
+  local ip; ip=$(hostname -I 2>/dev/null | awk '{print $1}')
+  ip=${ip:-"<this computer's IP>"}
+  cat <<EOF
+# Settings for the Lite node's config.py (keep the password private)
+MQTT_HOST = "$ip"
+MQTT_PORT = 8883
+MQTT_USER = "lite"
+MQTT_PASSWORD = "$(cat /etc/weather/lite_password)"
+MQTT_TOPIC = "$(conf MQTT_TOPIC)/lite"
+EOF
+  echo "# Also copy ca.py onto the node:  sudo weatherctl lite-ca > ca.py" >&2
+}
+
+cmd_lite_ca() {
+  [[ -f $TLS_DIR/ca.crt ]] || die "No local CA certificate (using your own certificate? put its CA in ca.py by hand)."
+  printf '# CA certificate of the weather station broker (public, not secret)\nCA = """\n'
+  cat "$TLS_DIR/ca.crt"
+  printf '"""\n'
+}
+
 cmd_exports() { exec "$APP_DIR/installer/exports.sh" "$@"; }
 
 cmd_reconfigure() { exec "$APP_DIR/installer/install.sh" --reconfigure; }
@@ -145,7 +173,7 @@ cmd_uninstall() {
   [[ ${1-} == --purge ]] && purge=y
   read -r -p "Remove Pi Weather Station$([[ $purge == y ]] && echo ', including all data and settings')? [y/N]: " ans
   [[ ${ans,,} == y ]] || { echo "Cancelled."; exit 0; }
-  for u in weather-publisher weather-web weather-uploader weather-forecast weather-display weather-nas-export.timer \
+  for u in weather-publisher weather-lite weather-web weather-uploader weather-forecast weather-display weather-nas-export.timer \
            weather-nas-export mnt-weathernas.automount mnt-weathernas.mount; do
     systemctl disable --now "$u" 2>/dev/null || true
     if [[ $u == *.* ]]; then rm -f "/etc/systemd/system/$u"; else rm -f "/etc/systemd/system/$u.service"; fi
@@ -181,6 +209,8 @@ main() {
     renew-cert) need_root renew-cert; cmd_renew_cert "$@" ;;
     exports) need_root exports; cmd_exports "$@" ;;
     forecast) need_root forecast; cmd_exports forecast ;;
+    lite) need_root lite; cmd_lite ;;
+    lite-ca) cmd_lite_ca ;;
     show-ca) cmd_show_ca ;;
     reconfigure) need_root reconfigure; cmd_reconfigure ;;
     uninstall) need_root uninstall; cmd_uninstall "$@" ;;

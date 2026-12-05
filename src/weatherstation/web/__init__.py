@@ -50,6 +50,8 @@ METRICS = {
     "gas_ohms": ("weather_gas_resistance_ohms", "BME688 gas resistance (higher is cleaner air)."),
     "cpu_temp_c": ("weather_cpu_temperature_celsius", "Raspberry Pi CPU temperature."),
     "throttled": ("weather_throttled_flags", "Raspberry Pi get_throttled flags."),
+    "battery_v": ("weather_battery_volts", "Lite node battery voltage."),
+    "battery_pct": ("weather_battery_percent", "Lite node battery charge estimate."),
 }
 
 

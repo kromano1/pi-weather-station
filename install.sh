@@ -7,6 +7,8 @@
 # Roles:
 #   station  Outdoor Pi 4: sensors, local database, HTTPS dashboard,
 #            optional local MQTT broker (mosquitto) with TLS.
+#            Or, for the Lite build, any Pi/Debian machine indoors that
+#            receives readings from a Pico 2 W sensor node over MQTT.
 #   display  Indoor Pi Zero 2 W with a Rainbow HAT: shows the readings.
 set -Eeuo pipefail
 umask 022
@@ -128,22 +130,37 @@ ask_common() {
 }
 
 ask_station() {
+  bold "Sensors"
+  choose SOURCE_CHOICE "Where are the sensors?" "$([[ $(old SENSOR_SOURCE local) == lite ]] && echo 2 || echo 1)" \
+    "On this Pi (full station: BME688 + anemometer)" \
+    "On a Lite node (Pico 2 W + BME688 over Wi-Fi; this computer runs the dashboard)"
+  SENSOR_SOURCE=$([[ $SOURCE_CHOICE == 2 ]] && echo lite || echo local)
+
   bold "Station"
   ask STATION_NAME "Station name (shown on the dashboard)" "$(old STATION_NAME "$(hostname) weather")" "$RE_NAME" \
     "Letters, digits, spaces and . _ ( ) - only, up to 60."
   ask ALTITUDE_M "Altitude above sea level in metres (for sea-level pressure)" "$(old ALTITUDE_M 0)" "$RE_NUM"
-  while true; do
-    ask PUBLISH_INTERVAL "Seconds between readings (10-3600)" "$(old PUBLISH_INTERVAL 60)" "$RE_INT"
-    (( 10#$PUBLISH_INTERVAL >= 10 && 10#$PUBLISH_INTERVAL <= 3600 )) && break
-    echo "    Must be between 10 and 3600."
-  done
+  if [[ $SENSOR_SOURCE == lite ]]; then
+    PUBLISH_INTERVAL=300   # set on the node itself (INTERVAL in its config.py)
+  else
+    while true; do
+      ask PUBLISH_INTERVAL "Seconds between readings (10-3600)" "$(old PUBLISH_INTERVAL 60)" "$RE_INT"
+      (( 10#$PUBLISH_INTERVAL >= 10 && 10#$PUBLISH_INTERVAL <= 3600 )) && break
+      echo "    Must be between 10 and 3600."
+    done
+  fi
   ask RETENTION_DAYS "Days of history to keep" "$(old RETENTION_DAYS 730)" "$RE_INT"
 
   bold "MQTT (feeds the indoor display)"
-  choose MQTT_MODE "How should readings be published?" "1" \
-    "Install a secured MQTT broker on this Pi (recommended if you don't have one)" \
-    "Use an existing MQTT broker" \
-    "Don't publish (dashboard only)"
+  if [[ $SENSOR_SOURCE == lite ]]; then
+    info "The Lite node sends its readings to a secured MQTT broker installed on this computer."
+    MQTT_MODE=1
+  else
+    choose MQTT_MODE "How should readings be published?" "1" \
+      "Install a secured MQTT broker on this Pi (recommended if you don't have one)" \
+      "Use an existing MQTT broker" \
+      "Don't publish (dashboard only)"
+  fi
   MQTT_TOPIC=$(old MQTT_TOPIC weather/outdoor)
   ask MQTT_TOPIC "MQTT topic" "$MQTT_TOPIC" "$RE_TOPIC" "Letters, digits, _ - and / only."
   MQTT_PASSWORD=""
@@ -195,8 +212,11 @@ ask_station() {
     ask LAN_CIDRS "Networks allowed to reach the dashboard/MQTT (comma-separated)" "${cidr:-192.168.1.0/24}" "$RE_CIDR"
   fi
 
-  bold "Cooling (outdoor box)"
-  ask_yn COOLING "Cap the CPU at 1.0 GHz and turn off Bluetooth (and Wi-Fi if on Ethernet)? Needs a reboot." y
+  COOLING=n
+  if [[ $SENSOR_SOURCE == local ]]; then
+    bold "Cooling (outdoor box)"
+    ask_yn COOLING "Cap the CPU at 1.0 GHz and turn off Bluetooth (and Wi-Fi if on Ethernet)? Needs a reboot." y
+  fi
 }
 
 ask_mqtt_client() {
@@ -308,6 +328,7 @@ write_config() {
     echo "MQTT_TOPIC=$MQTT_TOPIC"
     if [[ $ROLE == station ]]; then
       echo "MQTT_MODE=$MQTT_MODE"
+      echo "SENSOR_SOURCE=$SENSOR_SOURCE"
       echo "STATION_NAME=$STATION_NAME"
       echo "ALTITUDE_M=$ALTITUDE_M"
       echo "PUBLISH_INTERVAL=$PUBLISH_INTERVAL"
@@ -384,16 +405,27 @@ setup_broker() {
   bold "Configuring the MQTT broker"
   local regen=y
   if [[ -s /etc/mosquitto/weather.passwd && -s $CONF_DIR/mqtt_password ]]; then
-    ask_yn regen "Create new MQTT passwords? (the display will need the new one)" n
+    if [[ ${SENSOR_SOURCE:-local} == lite && ! -s $CONF_DIR/lite_password ]]; then
+      info "Adding a login for the Lite node, so all MQTT passwords are renewed."
+    else
+      ask_yn regen "Create new MQTT passwords? (the display and Lite node will need the new ones)" n
+    fi
   fi
   if [[ $regen == y ]]; then
-    local st_pw dp_pw
+    local st_pw dp_pw lt_pw
     st_pw=$(openssl rand -base64 24 | tr -d '/+=')
     dp_pw=$(openssl rand -base64 24 | tr -d '/+=')
     MQTT_PASSWORD=$st_pw
     DISPLAY_MQTT_PASSWORD=$dp_pw
     ( umask 077
-      printf 'station:%s\ndisplay:%s\n' "$st_pw" "$dp_pw" > /etc/mosquitto/weather.passwd )
+      printf 'station:%s\ndisplay:%s\n' "$st_pw" "$dp_pw" > /etc/mosquitto/weather.passwd
+      if [[ ${SENSOR_SOURCE:-local} == lite ]]; then
+        lt_pw=$(openssl rand -base64 24 | tr -d '/+=')
+        printf 'lite:%s\n' "$lt_pw" >> /etc/mosquitto/weather.passwd
+        printf '%s' "$lt_pw" > "$CONF_DIR/lite_password"
+      else
+        rm -f "$CONF_DIR/lite_password"
+      fi )
     mosquitto_passwd -U /etc/mosquitto/weather.passwd   # hash in place
   fi
   cat > /etc/mosquitto/weather.acl <<EOF
@@ -402,6 +434,11 @@ topic write ${MQTT_TOPIC}
 topic write ${MQTT_TOPIC}/status
 topic write ${MQTT_TOPIC}/forecast
 topic write homeassistant/#
+topic read ${MQTT_TOPIC}/lite
+
+# The Lite sensor node may only send raw readings (unused without one).
+user lite
+topic write ${MQTT_TOPIC}/lite
 
 user display
 topic read ${MQTT_TOPIC}
@@ -464,7 +501,18 @@ setup_cooling() {
 install_units() {
   bold "Starting services"
   local u units=()
-  if [[ $ROLE == station ]]; then units=(weather-publisher weather-web weather-uploader weather-forecast); else units=(weather-display); fi
+  if [[ $ROLE == station ]]; then
+    units=("$([[ ${SENSOR_SOURCE:-local} == lite ]] && echo weather-lite || echo weather-publisher)" \
+           weather-web weather-uploader weather-forecast)
+    # Switching between the full and Lite builds: stop the one no longer used.
+    local other; other=$([[ ${SENSOR_SOURCE:-local} == lite ]] && echo weather-publisher || echo weather-lite)
+    if [[ -f /etc/systemd/system/$other.service ]]; then
+      systemctl disable --now "$other" >/dev/null 2>&1 || true
+      rm -f "/etc/systemd/system/$other.service"
+    fi
+  else
+    units=(weather-display)
+  fi
   for u in "${units[@]}"; do
     install -m 0644 "$SRC_DIR/systemd/$u.service" "/etc/systemd/system/$u.service"
   done
@@ -506,6 +554,13 @@ summary() {
       info "Username:  display"
       if [[ -n ${DISPLAY_MQTT_PASSWORD:-} ]]; then info "Password:  $DISPLAY_MQTT_PASSWORD"
       else info "Password:  unchanged"; fi
+      if [[ ${SENSOR_SOURCE:-local} == lite ]]; then
+        echo
+        bold "Lite node"
+        info "Put these in the node's config.py (see lite/README.md):"
+        info "  sudo weatherctl lite      prints the settings, including the password"
+        info "  sudo weatherctl lite-ca   prints ca.py to copy onto the node"
+      fi
     fi
   fi
   info "Manage it with: sudo weatherctl status | logs | passwd | backup | exports | reconfigure"
@@ -529,7 +584,7 @@ main() {
   local role_def=1
   [[ $(old ROLE) == display || $MODEL == *Zero* ]] && role_def=2
   choose ROLE_CHOICE "What is this Pi?" "$role_def" \
-    "Outdoor station (sensors + web dashboard)" \
+    "Station: sensors (or a Lite node) + web dashboard" \
     "Indoor display (Rainbow HAT)"
   ROLE=$([[ $ROLE_CHOICE == 2 ]] && echo display || echo station)
 
@@ -554,7 +609,7 @@ main() {
   [[ $GO == y ]] || die "Cancelled."
 
   apt_install
-  enable_i2c
+  [[ $ROLE == station && ${SENSOR_SOURCE:-local} == lite ]] || enable_i2c
   create_user
   install_app
   if [[ $ROLE == station ]]; then

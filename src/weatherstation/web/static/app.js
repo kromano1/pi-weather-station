@@ -184,7 +184,7 @@
       list.push(["hot", "flame", "Heat alert: " + fmt(t(L.temp_c), 1) + tUnit()]);
     if (alertCfg.gust != null && L.gust_ms != null && L.gust_ms >= alertCfg.gust)
       list.push(["wind", "wind", "High gusts: " + fmt(w(L.gust_ms), 1) + " " + wUnit()]);
-    if (age > 600) list.push(["stale", "clock", "No new reading for " + Math.round(age / 60) + " minutes. Check the station."]);
+    if (age > staleAfter(L)) list.push(["stale", "clock", "No new reading for " + Math.round(age / 60) + " minutes. Check the station."]);
     if (throttleNow(L.throttled)) list.push(["throttle", "chip", "The station is throttling (" + throttleText(L.throttled).replace("Now: ", "") + ")"]);
     list.forEach(function (a) {
       var div = document.createElement("div");
@@ -201,14 +201,19 @@
     box.hidden = list.length === 0;
   }
 
+  // A Lite node sends every ~5 minutes, so allow two missed readings before "stale".
+  function staleAfter(L) {
+    return L && L.cpu_temp_c == null && L.battery_v != null ? 900 : 600;
+  }
+
   function renderLatest(data) {
     var st = $("status"), stText = $("status-text");
     if (!data.latest) { stText.textContent = "No readings yet"; return; }
     var L = data.latest, T = data.today || {}, age = data.age_seconds;
     state.latest = data;
     stText.textContent = "Updated " + (age < 90 ? age + " s" : Math.round(age / 60) + " min") + " ago";
-    st.classList.toggle("bad", age > 600);
-    st.classList.toggle("live", age <= 600);
+    st.classList.toggle("bad", age > staleAfter(L));
+    st.classList.toggle("live", age <= staleAfter(L));
 
     // hero
     var sky = updateSky(), night = sky === "night";
@@ -258,7 +263,28 @@
     setText("c-gas", L.gas_ohms == null ? "–" : fmt(L.gas_ohms / 1000, 0));
     renderAir();
 
-    // health
+    // A Lite node has no anemometer and no Pi to report on: hide those cards and charts.
+    var lite = L.cpu_temp_c == null && L.battery_v != null;
+    document.querySelectorAll('[data-card="wind"], [data-chart="wind"], [data-chart="cpu"]').forEach(function (el) {
+      el.classList.toggle("lite-hidden", lite);
+    });
+
+    // health: a Lite node reports its battery instead of a CPU temperature
+    if (lite) {
+      // The node sends a percentage worked out for its battery type (Li-ion or AA lithium);
+      // older firmware sent only volts, read as a single Li-ion cell.
+      var bv = L.battery_v,
+          pct = L.battery_pct != null ? L.battery_pct : Math.max(0, Math.min(100, (bv - 3.3) / 0.9 * 100)),
+          lvl = pct < 15 ? "bad" : pct < 35 ? "warn" : "good";
+      ring("g-cpu", pct / 100, lvl);
+      setText("c-health-title", "Lite node battery");
+      setText("c-cpu", fmt(pct, 0));
+      setText("c-cpu-unit", "%");
+      setText("c-throttle", fmt(bv, 2) + " V · " + (pct < 15 ? "Low: replace or charge soon" : pct >= 95 ? "Full" : "On battery"));
+      setChip("c-health-word", pct < 15 ? "Low" : pct < 35 ? "Getting low" : "Good", lvl);
+      renderAlerts(L, age);
+      return;
+    }
     var cpu = L.cpu_temp_c;
     ring("g-cpu", cpu == null ? null : (cpu - 30) / 55, cpu == null ? "" : cpu >= 75 ? "bad" : cpu >= 62 ? "warn" : "good");
     setText("c-cpu", fmt(cpu, 0));

@@ -7,6 +7,7 @@ A self-hosted weather station for the Raspberry Pi:
 - **Forecasts:** a barometer forecast from the station's own pressure trend, the **National Weather Service** forecast and official warnings (US), and whether it will fall as **rain, a mix or snow**. Shown on the dashboard, the indoor display (with an alarm for warnings) and in Home Assistant.
 - **Customizable look:** themes, 8 accent colours, sky or gradient backgrounds, card and chart order, units, chart styles and alerts, saved on the station.
 - **Exports:** daily CSV files and backups to a **NAS** (NFS or SMB), uploads to **Weather Underground, PWSweather, Windy, WOW, CWOP and openSenseMap**, and **InfluxDB, Prometheus, Home Assistant, Uptime Kuma** or a signed webhook.
+- **Lite station (optional):** no wind sensor? A **Pico 2 W + BME688** on two AA batteries or a small solar panel (about $50) sends its readings over Wi-Fi to the same software, so you still get the dashboard, forecasts, display and exports. See **[docs/LITE.md](docs/LITE.md)**.
 - **One installer** with prompts sets up either role, including an optional MQTT broker with TLS, certificates, firewall and hardened systemd services.
 
 ![Dashboard](docs/images/dashboard.png)
@@ -17,8 +18,22 @@ A self-hosted weather station for the Raspberry Pi:
 
 <sub>Screenshots use synthetic test data.</sub>
 
+## Choose your build
+
+| | **Full station** | **Lite station** |
+|---|---|---|
+| | ![Full station](docs/images/print/assembled-shield.jpg) | ![Lite station](docs/images/print/lite-assembled.jpg) |
+| Measures | Temperature, humidity, pressure, gas, **wind and gusts** | Temperature, humidity, pressure, gas |
+| Outdoors | Raspberry Pi 4 in a box on a pole, one PoE network cable | Pico 2 W on 2 AA batteries or a small solar panel, Wi-Fi |
+| Indoors | Nothing else needed | Any Pi or Linux VM runs the station software |
+| Build guide | [docs/HARDWARE.md](docs/HARDWARE.md), [docs/ASSEMBLY.md](docs/ASSEMBLY.md) | [docs/LITE.md](docs/LITE.md) |
+| Downloads ([Releases](https://github.com/kromano1/pi-weather-station/releases/latest)) | `full-station-stl` zip | `lite-station-stl` and `lite-firmware` zips |
+
+Both use the same software, dashboard, forecasts, indoor display and exports.
+
 ## Contents
 
+- [Choose your build](#choose-your-build)
 - [Hardware](#hardware)
 - [Install](#install)
 - [Managing it](#managing-it)
@@ -38,6 +53,8 @@ Full parts list, wiring, enclosure and mounting: [docs/HARDWARE.md](docs/HARDWAR
 
 ![Assembled station](docs/images/print/assembled.jpg)
 
+Only want temperature, humidity and pressure? Build the **[Lite station](docs/LITE.md)** instead: a battery or solar Pico 2 W node, no cable outside.
+
 | Part | Notes |
 |---|---|
 | Raspberry Pi 4 + Waveshare PoE HAT (C) | One Cat6 cable for power and data; the HAT's 12 V header powers the anemometer |
@@ -53,12 +70,12 @@ Full parts list, wiring, enclosure and mounting: [docs/HARDWARE.md](docs/HARDWAR
 
 Requirements: Raspberry Pi OS (Bookworm or newer), Lite recommended, with network access during installation.
 
-1. Download the latest release `.tar.gz` and its `.sha256` file from the Releases page onto the Pi, then verify it:
+1. Download the latest release `.tar.gz` and its `.sha256` file from the [Releases page](https://github.com/kromano1/pi-weather-station/releases/latest) onto the Pi, then verify it:
 
    ```bash
-   sha256sum -c pi-weather-station-1.2.0.tar.gz.sha256
-   tar xzf pi-weather-station-1.2.0.tar.gz
-   cd pi-weather-station-1.2.0
+   sha256sum -c pi-weather-station-1.3.0.tar.gz.sha256
+   tar xzf pi-weather-station-1.3.0.tar.gz
+   cd pi-weather-station-1.3.0
    sudo ./install.sh
    ```
 
@@ -192,10 +209,12 @@ Anemometer calibration (Adafruit #1733 defaults) can be changed in `weather.conf
 python3 -m venv .venv && . .venv/bin/activate
 pip install -r requirements/dev.txt
 python -m pytest -q
-./make-release.sh        # builds dist/pi-weather-station-<version>.tar.gz + .sha256
+./make-release.sh        # builds dist/: software tarball, STL and firmware zips, checksums
 ```
 
 The sensor code talks to I2C through a small `smbus2` adapter, so the tests run without hardware.
+
+To publish a release, bump `VERSION` (and `pyproject.toml`), add a `CHANGELOG.md` entry, then push a tag such as `v1.3.0`. The Release workflow runs the tests, builds the files with `make-release.sh` and attaches them to a GitHub release.
 
 ## Similar projects
 

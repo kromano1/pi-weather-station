@@ -287,7 +287,7 @@ class OpenSenseMap(Target):
 
 # ---- Home lab ---------------------------------------------------------------
 FIELD_NAMES = ("temp_c", "humidity", "pressure_hpa", "pressure_sl_hpa", "gas_ohms",
-               "wind_ms", "gust_ms", "cpu_temp_c")
+               "wind_ms", "gust_ms", "cpu_temp_c", "battery_v", "battery_pct")
 
 
 def _escape_tag(value: str) -> str:

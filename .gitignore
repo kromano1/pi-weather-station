@@ -13,3 +13,8 @@ auth.json
 secret_key
 *.key
 *.pem
+
+# Lite node secrets (Wi-Fi and MQTT passwords, CA)
+lite/firmware/config.py
+lite/firmware/ca.py
+lite/firmware/queue.json

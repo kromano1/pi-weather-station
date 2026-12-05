@@ -1,0 +1,73 @@
+# Pi Weather Station printed parts: Lite build (Pico 2 W + BME688, battery or solar).
+# Runs after parts_v2.py (uses its helpers and shield parts). Same rules: sizes in mm,
+# every part in PRINT orientation, bed = XZ plane at y = 0, +Y up.
+#
+# The Lite station is the full build's radiation shield (4 louvers + cap) on a
+# lite-base, which plugs into the lite-pod: a cup for the Pico, charger and
+# battery with a wall plate behind it. The plate takes two screws (wall, fence
+# board, 6x6 post) or zip ties / hose clamps round a 4x4 post or a pole.
+
+POD_R = 52.0                  # outside radius (the shield above is 54: a 2 mm drip edge)
+POD_WALL = 2.4
+POD_FLOOR = 2.4
+POD_IN_H = 40.0               # inside height: 18650 or 3xAA holder, Pico 2 W, charger board
+POD_H = POD_FLOOR + POD_IN_H
+PLATE_Z = (-72.0, -66.0)      # wall plate: 12 mm air gap behind the shield (louvers reach z = -54)
+PLATE_HALF_W = 68.0           # screw ears clear the pod and shield, so a driver reaches them (120 mm apart:
+                              # walls and fences; 4x4 posts and poles use the zip-tie tunnels)
+EAR_X = 60.0
+
+
+def lite_base():
+    """Shield floor for the Lite build: same posts, pegs and BME688 rails as shield-base,
+    no arm. Sockets underneath (in the posts) take the pod's pegs; the cable hole drops
+    straight into the pod."""
+    b = yc(0, 0, 0, 3, 54)
+    for x, z in B4:
+        b = U(b, yc(x, z, 0, 15, 5))
+        b = U(b, yc(x, z, 15, 15 + PEG_H, PEG_R))
+    for sx in (-1, 1):
+        b = U(b, bx(min(sx * 7.6, sx * 12.6), max(sx * 7.6, sx * 12.6), 0, 47, -4, 4))
+    for sx in (-1, 1):
+        lo, hi = (7.0, 9.1) if sx > 0 else (-9.1, -7.0)
+        b = D(b, bx(lo, hi, 21, 48, -1.0, 1.0))
+    b = D(b, yc(0, 0, -1, 4, 4.5))                       # cable hole under the board
+    for x, z in B4:
+        b = socket(b, x, z, 0, False)
+    return b
+
+
+def lite_pod():
+    """Electronics cup, floor on the bed. Four wall columns carry pegs into the lite-base;
+    the wall plate behind has two screw ears and two zip-tie tunnels."""
+    zp0, zp1 = PLATE_Z
+    b = yc(0, 0, 0, POD_H, POD_R)
+    b = U(b, bx(-PLATE_HALF_W, PLATE_HALF_W, 0, POD_H, zp0, zp1))          # wall plate
+    b = U(b, bx(-16, 16, 0, POD_H, zp1 - 1, -POD_R + 6))                   # stand-off block
+    for sx in (-1, 1):                                                      # 45-degree gussets
+        g = box((sx * 16, POD_H / 2.0, zp1), (14 * SQ2, POD_H, 14 * SQ2), (1, 0, 1), (0, 1, 0))
+        b = U(b, I(g, bx(-40, 40, 0, POD_H, zp1 - 1, -40)))
+    b = D(b, yc(0, 0, POD_FLOOR, POD_H + 1, POD_R - POD_WALL))              # cavity
+    for x, z in B4:
+        b = U(b, yc(x, z, 0, POD_H, 5))
+        b = U(b, yc(x, z, POD_H, POD_H + PEG_H, PEG_R))
+    # floor: solar/USB lead hole, drain hole, two strap slots for the battery holder
+    b = D(b, yc(0, 30, -1, POD_FLOOR + 1, 3.5))
+    b = D(b, yc(-25, 30, -1, POD_FLOOR + 1, 1.5))
+    for sx in (-1, 1):
+        b = D(b, bx(sx * 22 - 1.5, sx * 22 + 1.5, -1, POD_FLOOR + 1, -12, 12))
+    # zip-tie tunnels through the stand-off block (diamond section: prints without support)
+    for y in (POD_H * 0.25, POD_H * 0.75):
+        b = D(b, diamond_x(y, (zp1 - 1 + (-POD_R + 6)) / 2.0, -20, 20, 3.5))
+    # screw ears: 4.5 mm holes with a 9 mm counterbore, for #8 / 4 mm wood or masonry screws
+    for sx in (-1, 1):
+        for y in (POD_H * 0.3, POD_H * 0.7):
+            b = D(b, cyl((sx * EAR_X, y, zp0 - 1), (sx * EAR_X, y, zp1 + 1), 2.25))
+            b = D(b, cyl((sx * EAR_X, y, zp1 - 2.5), (sx * EAR_X, y, zp1 + 1), 4.5))
+    return b
+
+
+LITE_PARTS = [
+    ('lite-base', lite_base, 1),
+    ('lite-pod', lite_pod, 1),
+]

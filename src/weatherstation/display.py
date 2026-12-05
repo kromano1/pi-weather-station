@@ -5,7 +5,8 @@ display. The 7 LEDs show outdoor temperature as a colour.
 
 Buttons: A pins the current reading, B toggles °F/°C, C cycles brightness
 (normal, dim, off). The buzzer sounds for high gusts or frost outside quiet
-hours. Data older than STALE_SECONDS shows "OLD" and a red LED.
+hours. Data older than STALE_SECONDS (at least 15 minutes for a Lite node)
+shows "OLD" and a red LED.
 
 Forecast (from <topic>/forecast): a "FCST" page shows what's coming in the
 next 12 hours (RAIN, SNOW, MIX, ICE, STRM, DRY, or the barometer's FAIR/CHNG),
@@ -28,12 +29,15 @@ from .config import ConfigError, DisplayConfig
 
 log = logging.getLogger("weather-display")
 
+LITE_STALE_SECONDS = 900
 BRIGHTNESS = (0.1, 0.03, 0.0)
 PAGE_SECONDS = 4
 # Accepted range for each field; anything else is dropped as invalid.
 LIMITS = {
     "temp_c": (-80, 70), "humidity": (0, 100), "pressure_sl_hpa": (800, 1100),
     "wind_ms": (0, 120), "gust_ms": (0, 120),
+    "battery_v": (0, 6),          # only sent by a Lite node
+    "battery_pct": (0, 100),
 }
 
 
@@ -149,10 +153,15 @@ def pages(d: dict, fahrenheit: bool, inside_c: float | None, fc: dict | None = N
     out = [("TEMP", f"{t:.0f}{unit}"[-4:], False)]
     if d["humidity"] is not None:
         out.append(("HUM", f"{d['humidity']:.0f}H", False))
-    out.append(("WIND", fmt_num(wind), True))
-    out.append(("GUST", fmt_num(gust), True))
+    lite = d.get("battery_v") is not None   # a Lite node has no wind sensor
+    if not lite:
+        out.append(("WIND", fmt_num(wind), True))
+        out.append(("GUST", fmt_num(gust), True))
     if d["pressure_sl_hpa"] is not None:
         out.append(("PRES", f"{d['pressure_sl_hpa']:.0f}", False))
+    if lite:
+        pct = d.get("battery_pct")
+        out.append(("BATT", f"{pct:.0f}%"[-4:] if pct is not None else f"{d['battery_v']:.1f}V", False))
     if inside_c is not None:
         it = c_to_f(inside_c) if fahrenheit else inside_c
         out.append(("IN T", f"{it:.0f}{unit}"[-4:], False))
@@ -303,7 +312,10 @@ class Display:
         while True:
             with self.lock:
                 d = self.data
-                stale = d is not None and time.time() - self.rx > self.cfg.stale_seconds
+                limit = self.cfg.stale_seconds
+                if d is not None and d.get("battery_v") is not None:
+                    limit = max(limit, LITE_STALE_SECONDS)   # Lite node reports every ~5 min
+                stale = d is not None and time.time() - self.rx > limit
                 fahrenheit, pinned = self.fahrenheit, self.pinned
                 bright = BRIGHTNESS[self.bright]
                 fc = self.forecast
