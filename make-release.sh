@@ -46,6 +46,7 @@ Lite station prints (sizes in mm, files in print orientation, no supports):
   lite-base            x1
   shield-louver        x4
   shield-cap           x1
+  solar-mount          x1  (solar build only: holds the Harbor Freight 57681 panel)
 White PETG or ASA for the shield parts. Build guide: docs/LITE.md
 EOF
 zip_set "full-station-stl-$version.zip" "full-station-stl-$version" \
@@ -53,7 +54,8 @@ zip_set "full-station-stl-$version.zip" "full-station-stl-$version" \
   "$S/mast-wedge.stl" "$S/anemometer-adapter.stl" "$S/display-tray.stl" \
   hardware/3d-print/fusion/weather-station-parts.f3d "$notes/full/PRINT.txt"
 zip_set "lite-station-stl-$version.zip" "lite-station-stl-$version" \
-  "$S/lite-base.stl" "$S/lite-pod.stl" "$S/shield-louver.stl" "$S/shield-cap.stl" "$notes/lite/PRINT.txt"
+  "$S/lite-base.stl" "$S/lite-pod.stl" "$S/shield-louver.stl" "$S/shield-cap.stl" "$S/solar-mount.stl" \
+  "$notes/lite/PRINT.txt"
 zip_set "lite-firmware-$version.zip" "lite-firmware-$version" \
   lite/firmware/main.py lite/firmware/bme688.py lite/firmware/mqtt_lite.py \
   lite/firmware/config_example.py lite/README.md

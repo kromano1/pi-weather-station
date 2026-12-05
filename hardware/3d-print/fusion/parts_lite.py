@@ -67,7 +67,48 @@ def lite_pod():
     return b
 
 
+# Solar panel mount for the Harbor Freight 57681 panel (7 x 5 x 1 in). The panel's
+# back has an 18 mm (inside) split socket with a wing-nut clamp and a key tab, which
+# normally slides onto its ground stake. This part is a stake on an arm: screw or
+# zip-tie the plate to the post above the station, slide the socket onto the spigot,
+# tighten the wing nut. The panel's own hinge sets the tilt; the four key grooves set
+# which way it faces, in 90-degree steps.
+SPIGOT_D = 17.5               # socket is 18 mm inside: 0.25 mm clearance all round
+SPIGOT_H = 45.0
+KEY_W, KEY_D = 6.0, 3.0       # grooves for the socket's key tab (file the tab if it's wider)
+ARM_L = 75.0                  # post face to spigot centre: room for the panel to swing clear
+PLATE_H = 110.0
+
+
+def solar_mount():
+    """Printed as used: arm flat on the bed, plate rising at the back, spigot rising at
+    the front. No supports."""
+    zc = ARM_L
+    b = bx(-30, 30, 0, PLATE_H, -6, 0)                                    # plate (back at z = -6)
+    b = U(b, bx(-15, 15, 0, 10, -6, zc))                                  # arm
+    b = U(b, yc(0, zc, 0, 10, 15))                                        # rounded arm end
+    g = box((0, 10, 0), (12, 40 * SQ2, 40 * SQ2), (0, 1, 1), (0, 1, -1))  # 45-degree gusset
+    b = U(b, I(g, bx(-6, 6, 10, 50, 0, 40)))
+    r = SPIGOT_D / 2.0
+    b = U(b, yc(0, zc, 10, 10 + SPIGOT_H - 2, r))                         # spigot
+    b = U(b, yc(0, zc, 10 + SPIGOT_H - 2, 10 + SPIGOT_H, r, r - 1.5))     # chamfered tip
+    for dx, dz in ((1, 0), (-1, 0), (0, 1), (0, -1)):                     # key grooves
+        cx, cz = dx * (r - KEY_D / 2.0 + 0.5), zc + dz * (r - KEY_D / 2.0 + 0.5)
+        hx, hz = (KEY_D + 1) / 2.0 if dx else KEY_W / 2.0, (KEY_D + 1) / 2.0 if dz else KEY_W / 2.0
+        b = D(b, bx(cx - hx, cx + hx, 14, 10 + SPIGOT_H + 1, cz - hz, cz + hz))
+    # two screws (#8 / 4 mm, counterbored) above the gusset, where a driver can reach
+    for y in (68.0, 98.0):
+        b = D(b, cyl((0, y, -7), (0, y, 1), 2.25))
+        b = D(b, cyl((0, y, -2.5), (0, y, 1), 4.5))
+    # zip-tie or hose-clamp holes either side, for a 4x4 post or a pole
+    for sx in (-1, 1):
+        for y in (60.0, 95.0):
+            b = D(b, diamond_z(sx * 21, y, -7, 1, 4.0))
+    return b
+
+
 LITE_PARTS = [
     ('lite-base', lite_base, 1),
     ('lite-pod', lite_pod, 1),
+    ('solar-mount', solar_mount, 1),
 ]

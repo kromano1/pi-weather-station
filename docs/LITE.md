@@ -38,7 +38,7 @@ Prices are approximate (US, late 2026). Choose **battery** or **solar**.
 | Adafruit BME688 (#5046) | $19.95 | Same sensor as the full build |
 | STEMMA QT to female-socket cable, 150 mm | ~$1 | Plugs onto the Pico's header pins. Or solder 4 wires |
 | Raspberry Pi Zero 2 W + Pimoroni Rainbow HAT | — | Indoors: the same display as the full build, which also runs the station software. Print the `display-tray` for it (in the full-station zip) |
-| Printed parts | ~250 g PETG/ASA | lite-base, lite-pod, 4 × shield-louver, 1 × shield-cap: all in `lite-station-stl.zip` on the [Releases page](https://github.com/kromano1/pi-weather-station/releases/latest), or in [hardware/3d-print](../hardware/3d-print/README.md#lite-station) |
+| Printed parts | ~250 g PETG/ASA (+90 g for the solar mount) | lite-base, lite-pod, 4 × shield-louver, 1 × shield-cap, and for the solar build the solar-mount: all in `lite-station-stl.zip` on the [Releases page](https://github.com/kromano1/pi-weather-station/releases/latest), or in [hardware/3d-print](../hardware/3d-print/README.md#lite-station) |
 | 2 screws, or 2 long zip ties | — | #8 / 4 mm screws into a wall, fence board or 6×6 post (the ears are 120 mm apart); zip ties (or hose clamps) round a 4×4 post or a pole |
 
 ### Battery version: about $54
@@ -53,7 +53,7 @@ Prices are approximate (US, late 2026). Choose **battery** or **solar**.
 
 | Part | Price | Notes |
 |---|---|---|
-| Harbor Freight 75-lumen solar spotlight (57681) | $14.97 | Take out its **solar panel** and **18650 cell** (3.7 V, 2000 mAh) |
+| Harbor Freight 75-lumen solar spotlight (57681) | $14.97 | Use its **solar panel** (7 × 5 × 1 in) and the **18650 cell** (3.7 V, 2000 mAh) inside the panel's box. The lamp isn't needed |
 | Adafruit bq25185 USB/DC/solar charger | ~$7 | Charges the 18650 from a ~5 V panel; its output powers the Pico |
 | 2 × 100 kΩ resistors | — | Battery voltage divider (see wiring) |
 | 18650 holder | ~$2 | If the cell from the light has no leads you can reuse |
@@ -108,7 +108,23 @@ Without the diode, **take the batteries out before plugging in USB**: the USB su
 
 The divider reads the cell itself. The charger's output can read above the battery voltage while the panel is charging, so the Pico's own VSYS reading would always look full. Set `BATTERY_PIN = 26` in config.py.
 
-Lead the panel's wire into the pod through the 7 mm hole in its floor. Mount the panel on its own stake or bracket, facing south and tilted about 45° for winter sun, and not above the shield: shading the shield is fine, but a panel right on top of it warms it.
+**The 57681's panel box holds the battery.** The 18650 and the light's own controller are inside the panel's box, the part with the on/off switch and the "Contains Li-Ion battery" label. Undo the screws on its back.
+1. Take out the 18650 for the charger.
+2. Disconnect the solar cells' two wires from the light's circuit board, and connect them to the charger's input. Check which wire is + with a meter in sunlight: around 5–6 V.
+3. Leave the light's circuit board out. It only switches the lamp on at dusk, so it can't power the Pico.
+
+Lead the wires into the pod through the 7 mm hole in its floor.
+
+**Mounting the panel.** Print the **solar-mount**: a stake on an arm, which takes the panel's own socket. Fix the mount to the same post as the station, at least 30 cm above the cap: two #8 screws, or zip ties or hose clamps through the side holes on a 4×4 or a pole.
+1. Slide the panel's socket down onto the spigot, so the tab inside the socket drops into one of the four grooves. The groove you pick sets which way the panel faces: point it south, and away from the post.
+2. Tighten the wing nut.
+3. Tilt the panel to about 45° with its hinge, for winter sun.
+
+Keep the panel off to the side rather than straight over the shield. Shade on the shield is fine, but a panel right above it heats the air the sensor measures.
+
+![Lite station with the solar panel](images/print/lite-solar.jpg)
+
+The spigot is 17.5 mm across, for the socket's 18 mm. If the fit is loose, the wing nut takes up the slack. If the tab is wider than the 6 mm grooves, file it down.
 
 ## 3. Install the software on the Pi Zero 2 W
 

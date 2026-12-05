@@ -9,7 +9,7 @@
 - Battery voltage and percentage are stored and shown on the dashboard, the indoor display, Home Assistant, Prometheus and the exports. The wind and Pi-health cards are hidden for a Lite station, and Home Assistant only gets the sensors that station has.
 - The installer's **"Lite station, all on this Pi"** choice runs everything indoors on the Pi Zero 2 W with the Rainbow HAT: broker, publisher, dashboard, forecast and display. No second computer.
 - Low-battery mode for the solar build: below 3.30 V the node stops using Wi-Fi and logs hourly, sending the log once the cell recovers (3.50 V).
-- Printed lite-pod and lite-base; the Lite build reuses 4 shield louvers and the cap.
+- Printed lite-pod and lite-base; the Lite build reuses 4 shield louvers and the cap. For the solar build, a solar-mount holds the Harbor Freight 57681 panel by its own 18 mm socket.
 
 **Downloads:** releases now include STL zips for each build and a Lite firmware zip, built by `make-release.sh` and published by a GitHub workflow (push a version tag, or run it from the Actions tab).
 

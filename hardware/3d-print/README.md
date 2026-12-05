@@ -36,16 +36,17 @@ The STLs are in print orientation, flat on the bed, in millimetres. The Fusion d
 
 ## Lite station
 
-The [Lite build](../../docs/LITE.md) (Pico 2 W + BME688, battery or solar) uses **4 × shield-louver** and **1 × shield-cap** from above, plus two parts of its own:
+The [Lite build](../../docs/LITE.md) (Pico 2 W + BME688, battery or solar) uses **4 × shield-louver** and **1 × shield-cap** from above, plus parts of its own:
 
 | STL | Print | Size (mm) | What it is |
 |---|---|---|---|
 | [lite-base.stl](stl/lite-base.stl) | 1 | 108 × 108 × 47 | Shield floor with BME688 rails. Sockets underneath plug onto the pod |
+| [solar-mount.stl](stl/solar-mount.stl) | 1 (solar build) | 60 × 110 × 96 | Stake on an arm for the Harbor Freight 57681 panel's 18 mm socket. Four key grooves set the panel's direction; two screws or zip ties hold it to the post |
 | [lite-pod.stl](stl/lite-pod.stl) | 1 | 136 × 124 × 46 | Cup for the Pico, charger and battery, with a wall plate: two screw ears (120 mm apart, for walls and fences) and two zip-tie tunnels (posts and poles) |
 
-| Lite base | Lite pod | Assembled |
-|---|---|---|
-| ![](../../docs/images/print/lite-base.jpg) | ![](../../docs/images/print/lite-pod-back.jpg) | ![](../../docs/images/print/lite-assembled.jpg) |
+| Lite base | Lite pod | Solar mount | Assembled |
+|---|---|---|---|
+| ![](../../docs/images/print/lite-base.jpg) | ![](../../docs/images/print/lite-pod-back.jpg) | ![](../../docs/images/print/solar-mount.jpg) | ![](../../docs/images/print/lite-assembled.jpg) |
 
 The pod can be any colour. It sits under the shield and holds nothing that is measured. Both parts print without supports.
 

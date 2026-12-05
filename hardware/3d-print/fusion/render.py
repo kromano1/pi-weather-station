@@ -22,7 +22,8 @@ C = {
     'shield-base': (0.93, 0.66, 0.30), 'box-bracket': (0.92, 0.62, 0.52),
     'mast-wedge': (0.72, 0.50, 0.85), 'anemometer-adapter': (0.93, 0.66, 0.30),
     'display-tray': (0.55, 0.75, 0.55), 'lite-base': (0.93, 0.66, 0.30),
-    'lite-pod': (0.55, 0.60, 0.70), 'stand-in': (0.70, 0.80, 0.55),
+    'lite-pod': (0.55, 0.60, 0.70), 'solar-mount': (0.92, 0.62, 0.52),
+    'panel': (0.20, 0.24, 0.32), 'stand-in': (0.70, 0.80, 0.55),
 }
 
 
@@ -44,6 +45,7 @@ def jobs():
               'anemometer-adapter', 'display-tray', 'lite-base'):
         J[p] = ([(p, I4)], dict(az=-40, el=35))
     J['lite-pod'] = ([('lite-pod', I4)], dict(az=-30, el=40))
+    J['solar-mount'] = ([('solar-mount', I4)], dict(az=-40, el=30))
     J['lite-pod-back'] = ([('lite-pod', I4)], dict(az=150, el=25))
     # all full-station parts on a grid, print orientation
     row = []
@@ -73,6 +75,11 @@ def jobs():
     lite.append(('shield-cap', T(y + 23, True)))
     J['lite-assembled'] = (lite + [('wall', I4)], dict(az=-50, el=15, w=1000, h=1300))
     J['lite-assembled-back'] = (lite, dict(az=140, el=15, w=1000, h=1300))
+    # Lite station with the solar panel on the same post, above and to the side
+    sm = np.eye(4)
+    sm[1, 3], sm[2, 3] = 360.0, -66.0          # mount plate back flush with the pod's (z = -72)
+    J['lite-solar'] = (lite + [('solar-mount', sm), ('panel', I4), ('tall-post', I4)],
+                       dict(az=-35, el=18, w=1000, h=1500))
     ex = [('lite-pod', I4), ('lite-base', T(85))]
     y = 85 + 15 + 40
     for _ in range(4):
@@ -115,6 +122,11 @@ def build_meshes(names):
             out[n] = be.cyl((0, -500, -26.2), (0, 700, -26.2), 19.2)
         elif n == 'box':
             out[n] = be.box((0, 0, 45), (160, 160, 90))
+        elif n == 'panel':                      # Harbor Freight 57681 panel, 7 x 5 x 1 in, tilted 45 deg
+            s2 = 0.5 ** 0.5
+            out[n] = be.box((63, 360 + 55 + 40, 9 + 20), (178, 127, 25), (1, 0, 0), (0, s2, -s2))
+        elif n == 'tall-post':                  # a 4x4 post behind the station and the panel
+            out[n] = be.box((0, 170, -82), (89, 700, 20))
         elif n == 'wall':                       # a fence board behind the Lite pod
             out[n] = be.box((0, 40, -82), (160, 400, 20))
         else:
