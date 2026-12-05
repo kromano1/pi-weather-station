@@ -14,7 +14,7 @@ Build steps: **[docs/ASSEMBLY.md](../../docs/ASSEMBLY.md)**.
 
 ## Files
 
-Each build's prints are also in one zip on the [Releases page](https://github.com/kromano1/pi-weather-station/releases/latest): `full-station-stl` or `lite-station-stl`, with a PRINT.txt of how many of each.
+Each build's prints are also in one zip on the [Releases page](https://github.com/kromano1/pi-weather-station/releases/latest): `full-station-stl` or `lite-station-stl`, with a PRINT.txt of how many of each and the ready-made plates.
 
 | STL | Print | Size (mm) | What it is |
 |---|---|---|---|
@@ -25,6 +25,17 @@ Each build's prints are also in one zip on the [Releases page](https://github.co
 | [mast-wedge.stl](stl/mast-wedge.stl) | **3** | 50 × 22 × 10 | Locks a pole ring (two for the bracket, one for the shield) |
 | [anemometer-adapter.stl](stl/anemometer-adapter.stl) | 1 | Ø100 × 46 | Push-fit sleeve over the top of the pole, slotted plate for the anemometer |
 | [display-tray.stl](stl/display-tray.stl) | 1 | 71 × 62 × 23 | Indoor Pi Zero 2 W + Rainbow HAT. The HAT is the lid |
+
+**Ready-made plates** for a 256 × 256 mm bed (Bambu X1, P1, A1), with the parts already arranged. Open one in the slicer and print:
+
+| Plate | Filament | Parts |
+|---|---|---|
+| [full-plate-1-louvers-white.3mf](plates/full-plate-1-louvers-white.3mf) | White | 4 × shield-louver |
+| [full-plate-2-louvers-base-white.3mf](plates/full-plate-2-louvers-base-white.3mf) | White | 2 × shield-louver, shield-base |
+| [full-plate-3-cap-adapter-white.3mf](plates/full-plate-3-cap-adapter-white.3mf) | White | shield-cap, anemometer-adapter |
+| [full-plate-4-mounts-black.3mf](plates/full-plate-4-mounts-black.3mf) | Any colour (e.g. black) | box-bracket, 3 × mast-wedge, display-tray |
+
+The anemometer adapter can be any colour too; it's on a white plate only because it fits there.
 
 The STLs open in print orientation (Z up, flat on the bed, centred), in millimetres, so there is nothing to rotate in the slicer and no supports are needed. The Fusion design is [fusion/weather-station-parts.f3d](fusion/weather-station-parts.f3d).
 
@@ -49,6 +60,14 @@ The [Lite build](../../docs/LITE.md) (Pico 2 W + BME688, battery or solar) print
 | Louver (×4) | Lite base | Lite pod | Solar mount | Assembled |
 |---|---|---|---|---|
 | ![](../../docs/images/print/shield-louver.jpg) | ![](../../docs/images/print/lite-base.jpg) | ![](../../docs/images/print/lite-pod-back.jpg) | ![](../../docs/images/print/solar-mount.jpg) | ![](../../docs/images/print/lite-assembled.jpg) |
+
+**Ready-made plates** for a 256 × 256 mm bed (Bambu X1, P1, A1), with the parts already arranged. Open one in the slicer and print:
+
+| Plate | Filament | Parts |
+|---|---|---|
+| [lite-plate-1-louvers-white.3mf](plates/lite-plate-1-louvers-white.3mf) | White | 4 × shield-louver |
+| [lite-plate-2-cap-base-white.3mf](plates/lite-plate-2-cap-base-white.3mf) | White | shield-cap, lite-base |
+| [lite-plate-3-pod-mount-black.3mf](plates/lite-plate-3-pod-mount-black.3mf) | Any colour (black to match the panel) | lite-pod, solar-mount (leave the mount off for the battery build) |
 
 Print the louvers, cap and lite-base in white PETG or ASA. The pod and solar mount can be any colour: they hold nothing that is measured. Every part prints without supports.
 
@@ -95,5 +114,6 @@ The parts are code, so every size is a number you can change. Edit the part file
 | [fusion/make_fusion.py](fusion/make_fusion.py) | Writes the two Fusion scripts from the part files: `python3 make_fusion.py` |
 | [fusion/build_parts.py](fusion/build_parts.py), [fusion/build_lite_parts.py](fusion/build_lite_parts.py) | The Fusion scripts (generated: don't edit the part code in them). Run one in a new Fusion design, with the instructions at the top of the file |
 | [fusion/build_check.py](fusion/build_check.py) | Builds every part without Fusion (`pip install trimesh manifold3d`), writes STLs and reports volume, watertightness and any overhang over 45° |
+| [fusion/make_plates.py](fusion/make_plates.py) | Arranges the STLs into the ready-made plates in [plates](plates) and checks each fits a 256 mm bed |
 | [fusion/render.py](fusion/render.py) | Makes every picture in `docs/images/print` without Fusion (`pip install pyrender pillow` too) |
 | [fusion/export_parts.py](fusion/export_parts.py) | Run in Fusion after `build_parts.py`: saves the `.f3d` |
