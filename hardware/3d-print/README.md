@@ -26,7 +26,7 @@ Each build's prints are also in one zip on the [Releases page](https://github.co
 | [anemometer-adapter.stl](stl/anemometer-adapter.stl) | 1 | Ø100 × 46 | Push-fit sleeve over the top of the pole, slotted plate for the anemometer |
 | [display-tray.stl](stl/display-tray.stl) | 1 | 71 × 62 × 23 | Indoor Pi Zero 2 W + Rainbow HAT. The HAT is the lid |
 
-The STLs are in print orientation, flat on the bed, in millimetres. The Fusion design is [fusion/weather-station-parts.f3d](fusion/weather-station-parts.f3d).
+The STLs open in print orientation (Z up, flat on the bed, centred), in millimetres, so there is nothing to rotate in the slicer and no supports are needed. The Fusion design is [fusion/weather-station-parts.f3d](fusion/weather-station-parts.f3d).
 
 | Louver | Cap | Shield base |
 |---|---|---|

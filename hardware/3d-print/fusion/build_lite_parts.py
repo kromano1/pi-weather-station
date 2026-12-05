@@ -155,6 +155,9 @@ def socket(b, x, z, y_mouth, opens_up):
     else:
         y0, y1, ry0, ry1 = y_mouth - 1, y_mouth + SOCK_D, y_mouth + 0.6, y_mouth + SOCK_D
     b = D(b, yc(x, z, y0, y1, SOCK_R))
+    if not opens_up:
+        # Pointed (45-degree) ceiling instead of a flat one, so it prints without bridging.
+        b = D(b, yc(x, z, y1 - 0.01, y1 + SOCK_R - 0.2, SOCK_R, 0.2))
     for ang in (90, 210, 330):
         ca, sa = math.cos(math.radians(ang)), math.sin(math.radians(ang))
         rib = box((x + 3.25 * ca, (ry0 + ry1) / 2.0, z + 3.25 * sa), (0.8, ry1 - ry0, 0.8), (ca, 0, sa), (0, 1, 0))
@@ -338,6 +341,13 @@ PARTS = [
 # battery with a wall plate behind it. The plate takes two screws (wall, fence
 # board, 6x6 post) or zip ties / hose clamps round a 4x4 post or a pole.
 
+def teardrop_z(x, y, z0, z1, r):
+    """Hole along Z for a part printed with +Y up: a circle with a 45-degree pointed
+    top instead of a round roof, so it prints without support or bridging."""
+    tip = box((x, y, (z0 + z1) / 2.0), (2 * r, 2 * r, z1 - z0), (1, 1, 0), (-1, 1, 0))   # half-diagonal r*sqrt2
+    return U(cyl((x, y, z0), (x, y, z1), r), I(tip, bx(x - r, x + r, y, y + r * SQ2 + 0.01, z0, z1)))
+
+
 POD_R = 52.0                  # outside radius (the shield above is 54: a 2 mm drip edge)
 POD_WALL = 2.4
 POD_FLOOR = 2.4
@@ -393,8 +403,8 @@ def lite_pod():
     # screw ears: 4.5 mm holes with a 9 mm counterbore, for #8 / 4 mm wood or masonry screws
     for sx in (-1, 1):
         for y in (POD_H * 0.3, POD_H * 0.7):
-            b = D(b, cyl((sx * EAR_X, y, zp0 - 1), (sx * EAR_X, y, zp1 + 1), 2.25))
-            b = D(b, cyl((sx * EAR_X, y, zp1 - 2.5), (sx * EAR_X, y, zp1 + 1), 4.5))
+            b = D(b, teardrop_z(sx * EAR_X, y, zp0 - 1, zp1 + 1, 2.25))
+            b = D(b, teardrop_z(sx * EAR_X, y, zp1 - 2.5, zp1 + 1, 4.5))
     return b
 
 
@@ -429,8 +439,8 @@ def solar_mount():
         b = D(b, bx(cx - hx, cx + hx, 14, 10 + SPIGOT_H + 1, cz - hz, cz + hz))
     # two screws (#8 / 4 mm, counterbored) above the gusset, where a driver can reach
     for y in (68.0, 98.0):
-        b = D(b, cyl((0, y, -7), (0, y, 1), 2.25))
-        b = D(b, cyl((0, y, -2.5), (0, y, 1), 4.5))
+        b = D(b, teardrop_z(0, y, -7, 1, 2.25))
+        b = D(b, teardrop_z(0, y, -2.5, 1, 4.5))
     # zip-tie or hose-clamp holes either side, for a 4x4 post or a pole
     for sx in (-1, 1):
         for y in (60.0, 95.0):

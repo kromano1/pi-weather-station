@@ -93,6 +93,9 @@ def socket(b, x, z, y_mouth, opens_up):
     else:
         y0, y1, ry0, ry1 = y_mouth - 1, y_mouth + SOCK_D, y_mouth + 0.6, y_mouth + SOCK_D
     b = D(b, yc(x, z, y0, y1, SOCK_R))
+    if not opens_up:
+        # Pointed (45-degree) ceiling instead of a flat one, so it prints without bridging.
+        b = D(b, yc(x, z, y1 - 0.01, y1 + SOCK_R - 0.2, SOCK_R, 0.2))
     for ang in (90, 210, 330):
         ca, sa = math.cos(math.radians(ang)), math.sin(math.radians(ang))
         rib = box((x + 3.25 * ca, (ry0 + ry1) / 2.0, z + 3.25 * sa), (0.8, ry1 - ry0, 0.8), (ca, 0, sa), (0, 1, 0))
