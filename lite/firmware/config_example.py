@@ -29,6 +29,12 @@ BATTERY_PIN = 29          # 29 = read VSYS (AA build). Solar build: 26, with two
                           # from the cell's + to GP26 to GND (see the guide)
 BATTERY_DIVIDER = 2.0     # only for pins 26-28: (top + bottom) / bottom
 TEMP_OFFSET = 0.0         # degrees C added to the temperature, if you calibrate against a reference
+# Low-battery mode (solar build): below LOW_BATTERY_V, stop using Wi-Fi and log a
+# reading every LOW_BATTERY_SLEEP seconds; back to normal at RESUME_BATTERY_V.
+# Defaults: 3.30 / 3.50 V for "liion", off for "aa2". None turns it off.
+# LOW_BATTERY_V = 3.30
+# RESUME_BATTERY_V = 3.50
+# LOW_BATTERY_SLEEP = 3600
 BATTERY_OFFSET = 0.0      # volts added to the battery reading, to match a multimeter
 
 DEBUG = False             # True: print to the USB console and stay awake between readings

@@ -18,3 +18,4 @@ secret_key
 lite/firmware/config.py
 lite/firmware/ca.py
 lite/firmware/queue.json
+lite/firmware/state.json

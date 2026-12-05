@@ -19,7 +19,8 @@ from bme688 import BME688
 from mqtt_lite import Client, pem_to_der
 
 QUEUE_FILE = "queue.json"
-MAX_QUEUE = 288                     # a day at 5-minute readings
+STATE_FILE = "state.json"           # low-battery mode and how long the last sleep was
+MAX_QUEUE = 288                     # a day at 5-minute readings (12 days in low-battery mode)
 AWAKE_LIMIT_MS = 45000              # give up and sleep if a wake takes longer than this
 
 
@@ -28,6 +29,17 @@ def cfg(name, default):
 
 
 INTERVAL = max(60, int(cfg("INTERVAL", 300)))
+
+# Low-battery mode (Li-ion only by default). Below LOW_BATTERY_V the node stops using
+# Wi-Fi, the biggest part of its power use, and wakes only every LOW_BATTERY_SLEEP
+# seconds to log a reading. It goes back to normal once the cell is back up to
+# RESUME_BATTERY_V, and sends what it logged. This slows the drain on a cell with no
+# protection circuit during a long dark spell; deep sleep itself still draws a little.
+_LOW_DEFAULTS = {"liion": (3.30, 3.50), "aa2": (None, None)}
+_low_def = _LOW_DEFAULTS.get(cfg("BATTERY", "liion"), (None, None))
+LOW_BATTERY_V = cfg("LOW_BATTERY_V", _low_def[0])
+RESUME_BATTERY_V = cfg("RESUME_BATTERY_V", _low_def[1] if _low_def[1] else (LOW_BATTERY_V or 0) + 0.2)
+LOW_BATTERY_SLEEP = max(INTERVAL, int(cfg("LOW_BATTERY_SLEEP", 3600)))
 DEBUG = cfg("DEBUG", False)
 
 
@@ -114,6 +126,30 @@ def save_queue(q):
         json.dump(q[-MAX_QUEUE:], f)
 
 
+def load_state():
+    try:
+        with open(STATE_FILE) as f:
+            s = json.load(f)
+        return s if isinstance(s, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def save_state(state):
+    try:
+        with open(STATE_FILE, "w") as f:
+            json.dump(state, f)
+    except OSError as e:
+        log("state not saved", e)
+
+
+def low_battery(v, was_low):
+    """Hysteresis: go low below LOW_BATTERY_V, stay low until RESUME_BATTERY_V."""
+    if LOW_BATTERY_V is None or v is None:
+        return False
+    return v < (RESUME_BATTERY_V if was_low else LOW_BATTERY_V)
+
+
 def wifi_up(start):
     wlan = network.WLAN(network.STA_IF)
     wlan.active(True)
@@ -175,7 +211,10 @@ def send(readings, rssi):
 
 
 def run_once():
+    """One wake. Returns how many seconds to sleep before the next one."""
     start = time.ticks_ms()
+    state = load_state()
+    slept = state.get("slept", INTERVAL)
     reading = {}
     try:
         reading.update(read_sensor())
@@ -191,12 +230,24 @@ def run_once():
     reading["age"] = 0
 
     queue = load_queue()
-    # Everything already queued is now one interval older.
+    # Everything already queued is now one sleep older.
     for q in queue:
-        q["age"] = q.get("age", 0) + INTERVAL
+        q["age"] = q.get("age", 0) + slept
     batch = queue + ([reading] if "temp_c" in reading else [])
+
+    low = low_battery(v, state.get("low", False))
+    if low != state.get("low", False):
+        log("low-battery mode", "on" if low else "off", v)
+    if low:
+        # Log the reading, skip Wi-Fi, sleep long. Sent once the cell recovers.
+        save_queue(batch)
+        if state != {"low": True, "slept": LOW_BATTERY_SLEEP}:
+            save_state({"low": True, "slept": LOW_BATTERY_SLEEP})
+        return LOW_BATTERY_SLEEP
+    if state != {"low": False, "slept": INTERVAL}:
+        save_state({"low": False, "slept": INTERVAL})
     if not batch:
-        return
+        return INTERVAL
 
     wlan = None
     sent = 0
@@ -216,11 +267,12 @@ def run_once():
             wifi_down(wlan)
     save_queue(batch[sent:])
     log("sent", sent, "queued", len(batch) - sent)
+    return INTERVAL
 
 
-def sleep_ms_until_next(start):
+def sleep_ms_until_next(start, seconds):
     used = time.ticks_diff(time.ticks_ms(), start)
-    return max(5000, INTERVAL * 1000 - used)
+    return max(5000, seconds * 1000 - used)
 
 
 def maintenance_mode():
@@ -238,15 +290,16 @@ def main():
     start = time.ticks_ms()
     # (No LED: on the Pico 2 W it's driven by the wireless chip, which must stay off
     # until the battery has been measured.)
+    seconds = INTERVAL
     try:
-        run_once()
+        seconds = run_once()
     except Exception as e:  # never stay awake because of a bug: sleep and try again
         log("error", e)
     if DEBUG:
         # Stay connected to the USB console while testing.
-        time.sleep_ms(sleep_ms_until_next(start))
+        time.sleep_ms(sleep_ms_until_next(start, seconds))
         machine.reset()
-    machine.deepsleep(sleep_ms_until_next(start))
+    machine.deepsleep(sleep_ms_until_next(start, seconds))
 
 
 main()

@@ -60,6 +60,10 @@ Prices are approximate (US, late 2026). Choose **battery** or **solar**.
 
 The Harbor Freight panel's wattage isn't published; it's roughly 1–2 W. That is plenty: the node uses about **0.15 Wh a day**, and even a dull December day in New England gives several times that. If you'd rather buy a panel, any 5–6 V panel of 1 W or more works with the bq25185 (Adafruit's 6 V panels need their bq24074 charger instead, ~$15).
 
+**Cheaper donor: Harbor Freight 40-lumen spotlight (57704), $8.99.** Its manual lists a 3.7 V 1400 mAh lithium cell, but not its size, so check it before buying a holder. Its panel is built into the light head, so it has to be cut out of the housing. Its panel and battery are both smaller than the 57681's, which leaves less margin through a dark winter. The 57681 is worth the extra $6: it has the bigger panel, already a separate piece; the bigger cell, a standard 18650 that's easy to replace; and more room for a New England December.
+
+**Any cell will do if it's 3.7 V Li-ion or LiPo** (4.2 V when full). Don't use LiFePO4, which is sold in the same sizes: it's a 3.2 V chemistry and this charger would overcharge it.
+
 ### How long it runs
 
 These are estimates. Your Wi-Fi signal and interval change them, so watch the battery card for the first couple of weeks.
@@ -178,4 +182,5 @@ To change batteries, pull the shield straight up off the pod: the louvers, base 
 - **Gas reading.** The node sends the raw gas resistance, like the full station. Bosch's BSEC air-quality library doesn't run on MicroPython, so there is no IAQ score.
 - **Self-heating.** The BME688's gas heater runs for 150 ms each reading. At 5-minute intervals this has no measurable effect on temperature. Set `GAS = False` to turn it off anyway.
 - **Rainbow HAT display.** It's the same display program as the full build. On a Lite station it skips the WIND and GUST pages, shows **BATT** instead, and waits 15 minutes before showing OLD.
+- **Low-battery mode (solar build).** Cells taken from cheap lights usually have no protection circuit, and running a Li-ion cell flat damages it. Below 3.30 V the node therefore stops using Wi-Fi, the biggest part of its power use, and only logs a reading once an hour. When the cell is back above 3.50 V it returns to normal and sends what it logged, with the right times. The dashboard shows no new readings meanwhile, which is the sign to check the panel. This slows the drain but can't stop it completely (deep sleep still draws a little). Change the levels with `LOW_BATTERY_V`, `RESUME_BATTERY_V` and `LOW_BATTERY_SLEEP` in config.py. It's off for AA batteries, which can't be damaged that way.
 - **Battery percentage.** The node works it out from its voltage using a curve for its battery type. Lithium AAs hold an almost flat voltage until near the end, so their percentage is only a rough guide until it starts to fall.
