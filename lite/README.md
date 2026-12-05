@@ -17,6 +17,6 @@ Each message is JSON on `<MQTT_TOPIC>/lite`, for example:
  "battery_v": 2.97, "battery_pct": 52, "rssi": -63, "age": 0}
 ```
 
-`age` is how many seconds ago the reading was taken; it's above 0 for readings that were queued while the station couldn't be reached. On the station, `weather-lite` checks the ranges, stores the reading and republishes it on the normal topics.
+`age` is how many seconds ago the reading was taken; it's above 0 for readings that were queued while the station couldn't be reached. On the station, `weather-publisher` (the same service as the full build, with `SENSOR_SOURCE=lite`) checks the ranges, stores the reading and republishes it on the normal topics.
 
 The driver and MQTT client also run on ordinary Python; [tests/test_lite.py](../tests/test_lite.py) checks the BME688 maths against Bosch's integer reference and the MQTT packets against a test broker.

@@ -10,6 +10,7 @@ import json
 import logging
 import math
 import os
+import queue
 import signal
 import socket
 import time
@@ -93,15 +94,28 @@ def store_and_publish(conn, client, cfg, ts: int, rec: dict) -> None:
 
 
 def main() -> None:
+    """The station's one publisher service. SENSOR_SOURCE says where readings come from:
+    "local" (default): the BME688 and anemometer on this Pi, read every PUBLISH_INTERVAL.
+    "lite": a Lite node (Pico 2 W + BME688) that publishes to MQTT_TOPIC/lite.
+    Either way each reading is stored, published and fed to the forecast the same way."""
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     try:
         cfg = StationConfig.from_env()
     except ConfigError as e:
         log.error("configuration error: %s", e)
         raise SystemExit(2)
+    source = os.environ.get("SENSOR_SOURCE", "local").strip() or "local"
+    if source not in ("local", "lite"):
+        log.error("configuration error: SENSOR_SOURCE must be local or lite, not %r", source)
+        raise SystemExit(2)
+    if source == "lite" and not cfg.mqtt.enabled:
+        log.error("configuration error: SENSOR_SOURCE=lite needs MQTT_HOST "
+                  "(the broker the Lite node publishes to)")
+        raise SystemExit(2)
 
-    sensors = Sensors(cfg.bme_address, cfg.ads_address, cfg.ads_channel)
     conn = db.connect(cfg.db_path)
+    lite_topic = f"{cfg.mqtt.topic}/lite"
+    lite_inbox: queue.Queue[bytes] = queue.Queue(maxsize=1000)
 
     client = None
     if cfg.mqtt.enabled:
@@ -115,11 +129,23 @@ def main() -> None:
             if rc.is_failure:
                 log.warning("MQTT connect refused: %s", rc)
                 return
+            if source == "lite":
+                c.subscribe(lite_topic, qos=1)
+                log.info("waiting for Lite node readings on %s", lite_topic)
             c.publish(status_topic, "online", qos=1, retain=True)
             for topic, payload in discovery:
                 c.publish(topic, payload, qos=1, retain=True)
 
+        def on_message(_c, _userdata, msg):
+            # MQTT runs in its own thread; the database belongs to the main loop.
+            if msg.topic == lite_topic:
+                try:
+                    lite_inbox.put_nowait(bytes(msg.payload))
+                except queue.Full:
+                    log.warning("Lite readings are arriving faster than they can be stored")
+
         client.on_connect = on_connect
+        client.on_message = on_message
         client.connect_async(cfg.mqtt.host, cfg.mqtt.port, keepalive=60)
         client.loop_start()
     else:
@@ -134,30 +160,49 @@ def main() -> None:
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)
 
+    if source == "local":
+        sensors = Sensors(cfg.bme_address, cfg.ads_address, cfg.ads_channel)
+
+        def readings():
+            """Yield (ts, record) every PUBLISH_INTERVAL from the sensors on this Pi."""
+            while running:
+                speeds: list[float] = []
+                end = time.monotonic() + cfg.interval
+                while running and time.monotonic() < end:
+                    try:
+                        speeds.append(volts_to_ms(sensors.wind_voltage(), cfg.v_min,
+                                                  cfg.v_max, cfg.wind_max_ms))
+                    except OSError as e:
+                        log.warning("ADS1115 read failed: %s", e)
+                    time.sleep(cfg.wind_sample)
+                if not running:
+                    return
+                try:
+                    env = sensors.environment()
+                except OSError as e:
+                    log.warning("BME688 read failed: %s", e)
+                    env = {}
+                yield int(time.time()), build_record(env, speeds, cfg.altitude_m)
+    else:
+        from .lite import parse_reading
+
+        def readings():
+            """Yield (ts, record) for each reading the Lite node sends."""
+            while running:
+                try:
+                    payload = lite_inbox.get(timeout=1.0)
+                except queue.Empty:
+                    continue
+                parsed = parse_reading(payload, int(time.time()))
+                if parsed is None:
+                    log.warning("ignored a malformed Lite reading (%d bytes)", len(payload))
+                    continue
+                ts, env = parsed
+                yield ts, build_record(env, [], cfg.altitude_m, host_health=False)
+
     last_prune = 0.0
-    while running:
-        speeds: list[float] = []
-        end = time.monotonic() + cfg.interval
-        while running and time.monotonic() < end:
-            try:
-                speeds.append(volts_to_ms(sensors.wind_voltage(), cfg.v_min,
-                                          cfg.v_max, cfg.wind_max_ms))
-            except OSError as e:
-                log.warning("ADS1115 read failed: %s", e)
-            time.sleep(cfg.wind_sample)
-        if not running:
-            break
-
-        try:
-            env = sensors.environment()
-        except OSError as e:
-            log.warning("BME688 read failed: %s", e)
-            env = {}
-
-        ts = int(time.time())
-        rec = build_record(env, speeds, cfg.altitude_m)
+    for ts, rec in readings():
         store_and_publish(conn, client, cfg, ts, rec)
-
         if time.monotonic() - last_prune > 86400:
             removed = db.prune(conn, cfg.retention_days)
             if removed:

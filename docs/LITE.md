@@ -119,7 +119,7 @@ sudo weatherctl lite         # the MQTT lines for config.py, including the node'
 sudo weatherctl lite-ca > ca.py
 ```
 
-`weatherctl status` shows the `weather-lite` receiver, and `weatherctl logs lite` shows readings as they arrive.
+It runs the same services as a full station. `weather-publisher` receives the node's readings instead of reading sensors on the Pi, so `weatherctl status` and `weatherctl logs publisher` work the same way.
 
 ## 4. Flash the Pico
 

@@ -502,13 +502,14 @@ install_units() {
   bold "Starting services"
   local u units=()
   if [[ $ROLE == station ]]; then
-    units=("$([[ ${SENSOR_SOURCE:-local} == lite ]] && echo weather-lite || echo weather-publisher)" \
-           weather-web weather-uploader weather-forecast)
-    # Switching between the full and Lite builds: stop the one no longer used.
-    local other; other=$([[ ${SENSOR_SOURCE:-local} == lite ]] && echo weather-publisher || echo weather-lite)
-    if [[ -f /etc/systemd/system/$other.service ]]; then
-      systemctl disable --now "$other" >/dev/null 2>&1 || true
-      rm -f "/etc/systemd/system/$other.service"
+    # Same services for the full and Lite builds: weather-publisher reads SENSOR_SOURCE.
+    units=(weather-publisher weather-web weather-uploader weather-forecast)
+    # The service file asks for the i2c group; a Lite station on a VM may not have it.
+    getent group i2c >/dev/null || groupadd --system i2c
+    # Early Lite installs had a separate receiver service.
+    if [[ -f /etc/systemd/system/weather-lite.service ]]; then
+      systemctl disable --now weather-lite >/dev/null 2>&1 || true
+      rm -f /etc/systemd/system/weather-lite.service
     fi
   else
     units=(weather-display)

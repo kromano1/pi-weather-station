@@ -17,8 +17,7 @@ conf() { sed -n "s/^$1=//p" "$CONF" 2>/dev/null || true; }
 units() {
   case $(role) in
     station)
-      if [[ $(conf SENSOR_SOURCE) == lite ]]; then echo weather-lite weather-web weather-uploader weather-forecast
-      else echo weather-publisher weather-web weather-uploader weather-forecast; fi ;;
+      echo weather-publisher weather-web weather-uploader weather-forecast ;;
     display) echo weather-display ;;
     *) die "Not installed (no $CONF)." ;;
   esac
@@ -69,7 +68,7 @@ cmd_logs() {
   local which=${1-} args=()
   case $which in
     publisher) args=(-u weather-publisher) ;;
-    lite) args=(-u weather-lite) ;;
+    lite) args=(-u weather-publisher) ;;   # the publisher receives the Lite node's readings
     web) args=(-u weather-web) ;;
     display) args=(-u weather-display) ;;
     uploader|exports) args=(-u weather-uploader) ;;

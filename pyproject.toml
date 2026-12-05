@@ -12,7 +12,6 @@ requires-python = ">=3.11"
 
 [project.scripts]
 weather-publisher = "weatherstation.publisher:main"
-weather-lite = "weatherstation.lite:main"
 weather-display = "weatherstation.display:main"
 weather-admin = "weatherstation.admin:main"
 weather-uploader = "weatherstation.exports.uploader:main"

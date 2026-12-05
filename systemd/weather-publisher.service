@@ -1,6 +1,6 @@
 [Unit]
-Description=Weather station sensor publisher (BME688 + anemometer)
-After=network-online.target time-sync.target
+Description=Weather station publisher (sensors on this Pi, or a Lite node over MQTT)
+After=network-online.target time-sync.target mosquitto.service
 Wants=network-online.target
 
 [Service]
