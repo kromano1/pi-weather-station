@@ -214,7 +214,7 @@ python -m pytest -q
 
 The sensor code talks to I2C through a small `smbus2` adapter, so the tests run without hardware.
 
-To publish a release, bump `VERSION` (and `pyproject.toml`), add a `CHANGELOG.md` entry, then push a tag such as `v1.3.0`. The Release workflow runs the tests, builds the files with `make-release.sh` and attaches them to a GitHub release.
+To publish a release, bump `VERSION` (and `pyproject.toml`), add a `CHANGELOG.md` entry, then either push a tag such as `v1.3.0` or open **Actions → Release → Run workflow** on GitHub. The Release workflow runs the tests, builds the files with `make-release.sh` and attaches them to a GitHub release.
 
 ## Similar projects
 

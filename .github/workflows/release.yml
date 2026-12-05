@@ -1,9 +1,12 @@
 name: Release
-# Push a tag like v1.3.0 (matching VERSION) to publish a GitHub release with the
-# software tarball, the STL zips for each build and the Lite firmware zip.
+# Publishes a GitHub release with the software tarball, the STL zips for each build
+# and the Lite firmware zip. Either push a tag like v1.3.0 (matching VERSION), or
+# run it from the Actions tab ("Run workflow"): it then tags the latest commit
+# v<VERSION> itself.
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
 permissions:
   contents: write
 jobs:
@@ -18,6 +21,7 @@ jobs:
           python-version: "3.11"
       - run: pip install -r requirements/dev.txt && python -m pytest -q
       - name: Check the tag matches VERSION
+        if: github.event_name == 'push'
         run: test "v$(cat VERSION)" = "$GITHUB_REF_NAME"
       - run: ./make-release.sh
       - name: Publish
@@ -26,6 +30,6 @@ jobs:
         run: |
           v=$(cat VERSION)
           notes=$(awk -v v="$v" '$0 ~ "^## " v {f=1; next} /^## /{f=0} f' CHANGELOG.md)
-          gh release create "$GITHUB_REF_NAME" dist/* --title "v$v" --notes "$notes
+          gh release create "v$v" dist/* --target "$GITHUB_SHA" --title "v$v" --notes "$notes
 
           **Downloads:** the \`.tar.gz\` is the software (see Install in the README). The STL zips hold every print for one build, with a PRINT.txt of how many to print. \`lite-firmware\` is the files for the Pico 2 W. Each file has a \`.sha256\` checksum."
