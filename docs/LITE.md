@@ -2,7 +2,14 @@
 
 A smaller, cheaper build for anyone who doesn't need wind or rain: one **BME688** (temperature, humidity, pressure and gas) on a **Raspberry Pi Pico 2 W**, running from **two AA batteries or a small solar panel**. No mains power or network cable goes outside.
 
-The Pico wakes every 5 minutes, takes a reading, sends it over Wi-Fi to the station computer indoors and goes back to sleep. The station computer (any Raspberry Pi, or a Debian/Ubuntu VM) runs the normal station software, so you get the same **dashboard, history, forecasts, indoor display, Home Assistant and exports** as the full build. Wind is simply left out.
+The Pico wakes every 5 minutes, takes a reading, sends it over Wi-Fi and goes back to sleep. Indoors, **the Pi Zero 2 W with the Rainbow HAT runs everything else**:
+- the station software
+- the dashboard
+- history and forecasts
+- the Rainbow HAT display itself
+- Home Assistant and the exports
+
+That's the same as the full build, with wind left out. There is no second computer.
 
 ![Lite station](images/print/lite-assembled.jpg)
 
@@ -12,7 +19,7 @@ The Pico wakes every 5 minutes, takes a reading, sends it over Wi-Fi to the stat
 | Measures | Temperature, humidity, pressure, gas, **wind and gusts** | Temperature, humidity, pressure, gas |
 | Power outside | PoE (network cable) | 2 × AA lithium, or a solar panel and 18650 cell |
 | Readings | Every 60 s | Every 5 min (adjustable) |
-| Indoors | Nothing extra | A station computer: a Pi or a VM (see [Install](#3-install-the-station-software)) |
+| Indoors | Pi Zero 2 W + Rainbow HAT display (optional) | Pi Zero 2 W + Rainbow HAT: the display **and** the station software |
 | Parts cost | See [HARDWARE.md](HARDWARE.md) | **about $50** |
 
 ![Dashboard for a Lite station](images/lite-dashboard.jpg)
@@ -30,6 +37,7 @@ Prices are approximate (US, late 2026). Choose **battery** or **solar**.
 | Raspberry Pi Pico 2 W | $7 | With headers is easiest |
 | Adafruit BME688 (#5046) | $19.95 | Same sensor as the full build |
 | STEMMA QT to female-socket cable, 150 mm | ~$1 | Plugs onto the Pico's header pins. Or solder 4 wires |
+| Raspberry Pi Zero 2 W + Pimoroni Rainbow HAT | — | Indoors: the same display as the full build, which also runs the station software. Print the `display-tray` for it (in the full-station zip) |
 | Printed parts | ~250 g PETG/ASA | lite-base, lite-pod, 4 × shield-louver, 1 × shield-cap: all in `lite-station-stl.zip` on the [Releases page](https://github.com/kromano1/pi-weather-station/releases/latest), or in [hardware/3d-print](../hardware/3d-print/README.md#lite-station) |
 | 2 screws, or 2 long zip ties | — | #8 / 4 mm screws into a wall, fence board or 6×6 post (the ears are 120 mm apart); zip ties (or hose clamps) round a 4×4 post or a pole |
 
@@ -98,17 +106,26 @@ The divider reads the cell itself. The charger's output can read above the batte
 
 Lead the panel's wire into the pod through the 7 mm hole in its floor. Mount the panel on its own stake or bracket, facing south and tilted about 45° for winter sun, and not above the shield: shading the shield is fine, but a panel right on top of it warms it.
 
-## 3. Install the station software
+## 3. Install the software on the Pi Zero 2 W
 
-Run the installer on the computer that will receive the readings, as for a full station:
+Set up the Pi Zero 2 W with Raspberry Pi OS Lite (64-bit) and the Rainbow HAT fitted, then run the installer on it:
 
 ```bash
 sudo ./install.sh
 ```
 
-1. Choose **Station**.
-2. At **"Where are the sensors?"**, choose **Lite node**.
-3. Answer the rest as usual.
+1. At **"What is this Pi?"**, choose **Lite station, all on this Pi**.
+2. Answer the rest as usual (there's no gust alarm to set: no wind sensor).
+
+That one Pi then runs:
+- the message broker the Pico sends to
+- the publisher, which stores the readings
+- the web dashboard and forecast
+- the Rainbow HAT display
+
+Together they use about 200 MB of the Zero 2 W's 512 MB. The dashboard opens a little slower than on a Pi 4, but it's the same dashboard.
+
+(If you'd rather run the station software on another Pi or a Linux VM, choose **Full station** there and answer **Lite node** at "Where are the sensors?". Then set up the Pi Zero as a normal **Indoor display**.)
 
 A Lite station always runs the built-in MQTT broker with TLS, because that's how the node delivers its readings. The node gets its own login, which can only send readings and can't read anything.
 
@@ -119,7 +136,9 @@ sudo weatherctl lite         # the MQTT lines for config.py, including the node'
 sudo weatherctl lite-ca > ca.py
 ```
 
-It runs the same services as a full station. `weather-publisher` receives the node's readings instead of reading sensors on the Pi, so `weatherctl status` and `weatherctl logs publisher` work the same way.
+It runs the same services as a full station, plus `weather-display`. `weather-publisher` receives the node's readings instead of reading sensors on the Pi. So `weatherctl status`, `weatherctl logs publisher` and `weatherctl logs display` work as usual.
+
+Keep the Pi Zero somewhere with good Wi-Fi. The Pico has to reach it, and you'll want the dashboard from other devices.
 
 ## 4. Flash the Pico
 
@@ -158,5 +177,5 @@ To change batteries, pull the shield straight up off the pod: the louvers, base 
 
 - **Gas reading.** The node sends the raw gas resistance, like the full station. Bosch's BSEC air-quality library doesn't run on MicroPython, so there is no IAQ score.
 - **Self-heating.** The BME688's gas heater runs for 150 ms each reading. At 5-minute intervals this has no measurable effect on temperature. Set `GAS = False` to turn it off anyway.
-- **Indoor display.** It works unchanged. With a Lite station it skips the WIND and GUST pages, shows **BATT** instead, and waits 15 minutes before showing OLD.
+- **Rainbow HAT display.** It's the same display program as the full build. On a Lite station it skips the WIND and GUST pages, shows **BATT** instead, and waits 15 minutes before showing OLD.
 - **Battery percentage.** The node works it out from its voltage using a curve for its battery type. Lithium AAs hold an almost flat voltage until near the end, so their percentage is only a rough guide until it starts to fall.

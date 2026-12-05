@@ -7,7 +7,7 @@ A self-hosted weather station for the Raspberry Pi:
 - **Forecasts:** a barometer forecast from the station's own pressure trend, the **National Weather Service** forecast and official warnings (US), and whether it will fall as **rain, a mix or snow**. Shown on the dashboard, the indoor display (with an alarm for warnings) and in Home Assistant.
 - **Customizable look:** themes, 8 accent colours, sky or gradient backgrounds, card and chart order, units, chart styles and alerts, saved on the station.
 - **Exports:** daily CSV files and backups to a **NAS** (NFS or SMB), uploads to **Weather Underground, PWSweather, Windy, WOW, CWOP and openSenseMap**, and **InfluxDB, Prometheus, Home Assistant, Uptime Kuma** or a signed webhook.
-- **Lite station (optional):** no wind sensor? A **Pico 2 W + BME688** on two AA batteries or a small solar panel (about $50) sends its readings over Wi-Fi to the same software, so you still get the dashboard, forecasts, display and exports. See **[docs/LITE.md](docs/LITE.md)**.
+- **Lite station (optional):** no wind sensor? A **Pico 2 W + BME688** on two AA batteries or a small solar panel (about $50) sends its readings over Wi-Fi to the indoor Pi Zero 2 W display. That Pi runs the station software too, so you still get the dashboard, forecasts, display and exports from just two small boards. See **[docs/LITE.md](docs/LITE.md)**.
 - **One installer** with prompts sets up either role, including an optional MQTT broker with TLS, certificates, firewall and hardened systemd services.
 
 ![Dashboard](docs/images/dashboard.png)
@@ -25,7 +25,7 @@ A self-hosted weather station for the Raspberry Pi:
 | | ![Full station](docs/images/print/assembled-shield.jpg) | ![Lite station](docs/images/print/lite-assembled.jpg) |
 | Measures | Temperature, humidity, pressure, gas, **wind and gusts** | Temperature, humidity, pressure, gas |
 | Outdoors | Raspberry Pi 4 in a box on a pole, one PoE network cable | Pico 2 W on 2 AA batteries or a small solar panel, Wi-Fi |
-| Indoors | Nothing else needed | Any Pi or Linux VM runs the station software |
+| Indoors | Pi Zero 2 W + Rainbow HAT display (optional) | Pi Zero 2 W + Rainbow HAT: the display **and** the station software, on one Pi |
 | Build guide | [docs/HARDWARE.md](docs/HARDWARE.md), [docs/ASSEMBLY.md](docs/ASSEMBLY.md) | [docs/LITE.md](docs/LITE.md) |
 | Downloads ([Releases](https://github.com/kromano1/pi-weather-station/releases/latest)) | `full-station-stl` zip | `lite-station-stl` and `lite-firmware` zips |
 
@@ -53,7 +53,7 @@ Full parts list, wiring, enclosure and mounting: [docs/HARDWARE.md](docs/HARDWAR
 
 ![Assembled station](docs/images/print/assembled.jpg)
 
-Only want temperature, humidity and pressure? Build the **[Lite station](docs/LITE.md)** instead: a battery or solar Pico 2 W node, no cable outside.
+Only want temperature, humidity and pressure? Build the **[Lite station](docs/LITE.md)** instead: a battery or solar Pico 2 W outside, and everything else on the Pi Zero 2 W display indoors.
 
 | Part | Notes |
 |---|---|
@@ -87,7 +87,9 @@ Requirements: Raspberry Pi OS (Bookworm or newer), Lite recommended, with networ
 
    **Indoor display** asks for alert thresholds, quiet hours, and the broker's address, CA file, username and password.
 
-3. Install the station first. If you chose its built-in broker, it prints the display's MQTT password once. Copy `/etc/weather/tls/ca.crt` from the station to the display Pi, then run the installer there.
+   **Lite station, all on this Pi** (Pi Zero 2 W + Rainbow HAT) asks the station questions and the display's alert settings. One Pi then receives the Lite node and runs the dashboard and the display. See [docs/LITE.md](docs/LITE.md).
+
+3. Full build: install the station first. If you chose its built-in broker, it prints the display's MQTT password once. Copy `/etc/weather/tls/ca.crt` from the station to the display Pi, then run the installer there.
 
 4. Open `https://<station>.local:8443`. To remove the browser warning, import the station's CA certificate (`sudo weatherctl show-ca`) into your computer's trust store, after checking the fingerprint the installer printed.
 

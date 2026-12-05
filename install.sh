@@ -131,10 +131,15 @@ ask_common() {
 
 ask_station() {
   bold "Sensors"
-  choose SOURCE_CHOICE "Where are the sensors?" "$([[ $(old SENSOR_SOURCE local) == lite ]] && echo 2 || echo 1)" \
-    "On this Pi (full station: BME688 + anemometer)" \
-    "On a Lite node (Pico 2 W + BME688 over Wi-Fi; this computer runs the dashboard)"
-  SENSOR_SOURCE=$([[ $SOURCE_CHOICE == 2 ]] && echo lite || echo local)
+  if [[ ${LOCAL_DISPLAY:-0} == 1 ]]; then
+    info "Readings come from the Lite node (Pico 2 W + BME688) over Wi-Fi."
+    SENSOR_SOURCE=lite
+  else
+    choose SOURCE_CHOICE "Where are the sensors?" "$([[ $(old SENSOR_SOURCE local) == lite ]] && echo 2 || echo 1)" \
+      "On this Pi (full station: BME688 + anemometer)" \
+      "On a Lite node (Pico 2 W + BME688 over Wi-Fi; this computer runs the dashboard)"
+    SENSOR_SOURCE=$([[ $SOURCE_CHOICE == 2 ]] && echo lite || echo local)
+  fi
 
   bold "Station"
   ask STATION_NAME "Station name (shown on the dashboard)" "$(old STATION_NAME "$(hostname) weather")" "$RE_NAME" \
@@ -151,7 +156,7 @@ ask_station() {
   fi
   ask RETENTION_DAYS "Days of history to keep" "$(old RETENTION_DAYS 730)" "$RE_INT"
 
-  bold "MQTT (feeds the indoor display)"
+  bold "MQTT (feeds the indoor display$([[ ${LOCAL_DISPLAY:-0} == 1 ]] && echo ' and receives the Lite node'))"
   if [[ $SENSOR_SOURCE == lite ]]; then
     info "The Lite node sends its readings to a secured MQTT broker installed on this computer."
     MQTT_MODE=1
@@ -238,12 +243,20 @@ ask_mqtt_client() {
   fi
 }
 
-ask_display() {
+ask_display_alerts() {
   bold "Display alerts"
-  ask GUST_ALERT_MPH "Beep when gusts reach (mph)" "$(old GUST_ALERT_MPH 40)" "$RE_NUM"
+  if [[ ${SENSOR_SOURCE:-local} == lite ]]; then
+    GUST_ALERT_MPH=$(old GUST_ALERT_MPH 40)   # no wind sensor on a Lite station
+  else
+    ask GUST_ALERT_MPH "Beep when gusts reach (mph)" "$(old GUST_ALERT_MPH 40)" "$RE_NUM"
+  fi
   ask FROST_ALERT_F "Beep at or below (°F)" "$(old FROST_ALERT_F 32)" "$RE_NUM"
   ask QUIET_START "Quiet hours start (0-23)" "$(old QUIET_START 22)" "$RE_HOUR"
   ask QUIET_END "Quiet hours end (0-23)" "$(old QUIET_END 7)" "$RE_HOUR"
+}
+
+ask_display() {
+  ask_display_alerts
   bold "MQTT broker (usually the outdoor station)"
   echo "  If the station runs the built-in broker, use its hostname, port 8883, TLS on,"
   echo "  the CA file copied from the station (/etc/weather/tls/ca.crt), and the"
@@ -262,7 +275,7 @@ apt_install() {
   export DEBIAN_FRONTEND=noninteractive
   apt-get update -qq
   apt-get install -y -qq python3-venv python3-pip openssl i2c-tools >/dev/null
-  if [[ $ROLE == display ]]; then
+  if [[ $ROLE == display || ${LOCAL_DISPLAY:-0} == 1 ]]; then
     apt-get install -y -qq python3-smbus >/dev/null
     apt-get install -y -qq python3-rpi.gpio >/dev/null 2>&1 \
       || apt-get install -y -qq python3-rpi-lgpio >/dev/null \
@@ -275,7 +288,7 @@ apt_install() {
 enable_i2c() {
   if command -v raspi-config >/dev/null; then
     raspi-config nonint do_i2c 0 || warn "Couldn't enable I2C automatically; use raspi-config."
-    [[ $ROLE == display ]] && { raspi-config nonint do_spi 0 || true; }
+    [[ $ROLE == display || ${LOCAL_DISPLAY:-0} == 1 ]] && { raspi-config nonint do_spi 0 || true; }
   else
     warn "raspi-config not found; make sure I2C is enabled."
   fi
@@ -304,11 +317,18 @@ install_app() {
   chown -R root:root "$APP_DIR"
   chmod -R go-w "$APP_DIR"
 
-  local req="$SRC_DIR/requirements/$ROLE.txt" site=()
-  [[ $ROLE == display ]] && site=(--system-site-packages)
+  local reqs=(-r "$SRC_DIR/requirements/$ROLE.txt") site=()
+  if [[ $ROLE == display || ${LOCAL_DISPLAY:-0} == 1 ]]; then
+    site=(--system-site-packages)    # smbus and RPi.GPIO come from apt
+    [[ $ROLE == station ]] && reqs+=(-r "$SRC_DIR/requirements/display.txt")
+    # A venv made earlier for a station alone can't see the apt packages: rebuild it.
+    if [[ -f $VENV/pyvenv.cfg ]] && ! grep -qi '^include-system-site-packages *= *true' "$VENV/pyvenv.cfg"; then
+      rm -rf "$VENV"
+    fi
+  fi
   if [[ ! -x $VENV/bin/python ]]; then python3 -m venv "${site[@]}" "$VENV"; fi
   "$VENV/bin/pip" install -q --disable-pip-version-check --no-cache-dir --upgrade pip
-  "$VENV/bin/pip" install -q --disable-pip-version-check --no-cache-dir -r "$req"
+  "$VENV/bin/pip" install -q --disable-pip-version-check --no-cache-dir "${reqs[@]}"
   "$VENV/bin/pip" install -q --disable-pip-version-check --no-cache-dir --no-deps "$APP_DIR/src"
   install -m 0755 "$SRC_DIR/weatherctl" /usr/local/sbin/weatherctl
 }
@@ -338,7 +358,9 @@ write_config() {
       echo "WEB_BIND=$WEB_BIND"
       echo "WEB_PORT=$WEB_PORT"
       echo "SESSION_HOURS=12"
-    else
+      echo "LOCAL_DISPLAY=${LOCAL_DISPLAY:-0}"
+    fi
+    if [[ $ROLE == display || ${LOCAL_DISPLAY:-0} == 1 ]]; then
       echo "GUST_ALERT_MPH=$GUST_ALERT_MPH"
       echo "FROST_ALERT_F=$FROST_ALERT_F"
       echo "QUIET_START=$QUIET_START"
@@ -435,6 +457,8 @@ topic write ${MQTT_TOPIC}/status
 topic write ${MQTT_TOPIC}/forecast
 topic write homeassistant/#
 topic read ${MQTT_TOPIC}/lite
+$([[ ${LOCAL_DISPLAY:-0} == 1 ]] && printf '%s\n' "# The Rainbow HAT display on this Pi reads with the station's login." \
+  "topic read ${MQTT_TOPIC}" "topic read ${MQTT_TOPIC}/status" "topic read ${MQTT_TOPIC}/forecast")
 
 # The Lite sensor node may only send raw readings (unused without one).
 user lite
@@ -504,6 +528,12 @@ install_units() {
   if [[ $ROLE == station ]]; then
     # Same services for the full and Lite builds: weather-publisher reads SENSOR_SOURCE.
     units=(weather-publisher weather-web weather-uploader weather-forecast)
+    if [[ ${LOCAL_DISPLAY:-0} == 1 ]]; then
+      units+=(weather-display)
+    elif [[ -f /etc/systemd/system/weather-display.service ]]; then
+      systemctl disable --now weather-display >/dev/null 2>&1 || true   # no longer drives a display
+      rm -f /etc/systemd/system/weather-display.service
+    fi
     # The service file asks for the i2c group; a Lite station on a VM may not have it.
     getent group i2c >/dev/null || groupadd --system i2c
     # Early Lite installs had a separate receiver service.
@@ -538,7 +568,7 @@ set_web_password() {
 
 summary() {
   echo
-  bold "Done. Pi Weather Station $APP_VERSION ($ROLE) is installed."
+  bold "Done. Pi Weather Station $APP_VERSION ($ROLE$([[ ${LOCAL_DISPLAY:-0} == 1 ]] && echo ' + display')) is installed."
   if [[ $ROLE == station ]]; then
     local ip; ip=$(hostname -I 2>/dev/null | awk '{print $1}')
     info "Dashboard:  https://$(hostname -s).local:$WEB_PORT  or  https://${ip:-<pi-ip>}:$WEB_PORT"
@@ -547,7 +577,10 @@ summary() {
       info "  $TLS_DIR/ca.crt   (fingerprint below)"
       openssl x509 -in "$TLS_DIR/ca.crt" -noout -fingerprint -sha256 | sed 's/^/    /'
     fi
-    if [[ ${MQTT_MODE:-} == 1 ]]; then
+    if [[ ${LOCAL_DISPLAY:-0} == 1 ]]; then
+      info "Rainbow HAT:  showing this station's readings (sudo weatherctl logs display)"
+    fi
+    if [[ ${MQTT_MODE:-} == 1 && ${LOCAL_DISPLAY:-0} == 0 ]]; then
       echo
       bold "Indoor display settings (shown once; store them in your password manager)"
       info "Broker:    $(hostname -s).local  port 8883, TLS on"
@@ -555,13 +588,13 @@ summary() {
       info "Username:  display"
       if [[ -n ${DISPLAY_MQTT_PASSWORD:-} ]]; then info "Password:  $DISPLAY_MQTT_PASSWORD"
       else info "Password:  unchanged"; fi
-      if [[ ${SENSOR_SOURCE:-local} == lite ]]; then
-        echo
-        bold "Lite node"
-        info "Put these in the node's config.py (see lite/README.md):"
-        info "  sudo weatherctl lite      prints the settings, including the password"
-        info "  sudo weatherctl lite-ca   prints ca.py to copy onto the node"
-      fi
+    fi
+    if [[ ${SENSOR_SOURCE:-local} == lite ]]; then
+      echo
+      bold "Lite node"
+      info "Put these in the node's config.py (see docs/LITE.md):"
+      info "  sudo weatherctl lite      prints the settings, including the password"
+      info "  sudo weatherctl lite-ca   prints ca.py to copy onto the node"
     fi
   fi
   info "Manage it with: sudo weatherctl status | logs | passwd | backup | exports | reconfigure"
@@ -583,14 +616,18 @@ main() {
   info "Detected: $MODEL"
   echo
   local role_def=1
-  [[ $(old ROLE) == display || $MODEL == *Zero* ]] && role_def=2
+  [[ $(old ROLE) == display || ( -z $(old ROLE) && $MODEL == *Zero* ) ]] && role_def=2
+  [[ $(old LOCAL_DISPLAY 0) == 1 ]] && role_def=3
   choose ROLE_CHOICE "What is this Pi?" "$role_def" \
-    "Station: sensors (or a Lite node) + web dashboard" \
-    "Indoor display (Rainbow HAT)"
+    "Full station: sensors on this Pi + web dashboard (or the dashboard for a Lite node)" \
+    "Indoor display (Rainbow HAT), showing a station's readings" \
+    "Lite station, all on this Pi: receives the Lite node, runs the dashboard and drives the Rainbow HAT"
   ROLE=$([[ $ROLE_CHOICE == 2 ]] && echo display || echo station)
+  LOCAL_DISPLAY=$([[ $ROLE_CHOICE == 3 ]] && echo 1 || echo 0)
 
   ask_common
   if [[ $ROLE == station ]]; then ask_station; else ask_display; fi
+  [[ $LOCAL_DISPLAY == 1 ]] && ask_display_alerts
   SETUP_EXPORTS=n SETUP_FORECAST=n
   if [[ $ROLE == station ]]; then
     echo
@@ -610,7 +647,8 @@ main() {
   [[ $GO == y ]] || die "Cancelled."
 
   apt_install
-  [[ $ROLE == station && ${SENSOR_SOURCE:-local} == lite ]] || enable_i2c
+  # I2C for the sensors (full station) or the Rainbow HAT (display); a Lite-only station needs neither.
+  [[ $ROLE == station && ${SENSOR_SOURCE:-local} == lite && $LOCAL_DISPLAY == 0 ]] || enable_i2c
   create_user
   install_app
   if [[ $ROLE == station ]]; then

@@ -7,6 +7,7 @@
 - Pico 2 W + BME688 node firmware (MicroPython): wakes every 5 minutes, sends over MQTT with TLS, deep-sleeps, and queues readings it can't send.
 - `install.sh` asks where the sensors are; a Lite station runs the same services as a full one (`weather-publisher` receives the node's readings instead of reading local sensors) and gives the node its own send-only broker login. Its settings come from `weatherctl lite` and `weatherctl lite-ca`.
 - Battery voltage and percentage are stored and shown on the dashboard, the indoor display, Home Assistant, Prometheus and the exports. The wind and Pi-health cards are hidden for a Lite station, and Home Assistant only gets the sensors that station has.
+- The installer's **"Lite station, all on this Pi"** choice runs everything indoors on the Pi Zero 2 W with the Rainbow HAT: broker, publisher, dashboard, forecast and display. No second computer.
 - Printed lite-pod and lite-base; the Lite build reuses 4 shield louvers and the cap.
 
 **Downloads:** releases now include STL zips for each build and a Lite firmware zip, built by `make-release.sh` and published by a GitHub workflow (push a version tag, or run it from the Actions tab).

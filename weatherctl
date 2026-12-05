@@ -17,7 +17,8 @@ conf() { sed -n "s/^$1=//p" "$CONF" 2>/dev/null || true; }
 units() {
   case $(role) in
     station)
-      echo weather-publisher weather-web weather-uploader weather-forecast ;;
+      echo weather-publisher weather-web weather-uploader weather-forecast
+      if [[ $(conf LOCAL_DISPLAY) == 1 ]]; then echo weather-display; fi ;;
     display) echo weather-display ;;
     *) die "Not installed (no $CONF)." ;;
   esac
