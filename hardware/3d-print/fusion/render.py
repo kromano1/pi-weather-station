@@ -23,6 +23,8 @@ C = {
     'mast-wedge': (0.72, 0.50, 0.85), 'anemometer-adapter': (0.93, 0.66, 0.30),
     'display-tray': (0.55, 0.75, 0.55), 'lite-base': (0.93, 0.66, 0.30),
     'lite-pod': (0.55, 0.60, 0.70), 'solar-mount': (0.92, 0.62, 0.52),
+    'lite-pod-pole': (0.55, 0.60, 0.70), 'solar-mount-pole': (0.92, 0.62, 0.52),
+    'pole': (0.62, 0.64, 0.66),
     'panel': (0.20, 0.24, 0.32), 'stake': (0.15, 0.15, 0.17), 'stand-in': (0.70, 0.80, 0.55),
 }
 
@@ -47,6 +49,8 @@ def jobs():
     J['lite-pod'] = ([('lite-pod', I4)], dict(az=-30, el=40))
     J['solar-mount'] = ([('solar-mount', I4)], dict(az=-40, el=30))
     J['lite-pod-back'] = ([('lite-pod', I4)], dict(az=150, el=25))
+    J['lite-pod-pole'] = ([('lite-pod-pole', I4)], dict(az=150, el=30))
+    J['solar-mount-pole'] = ([('solar-mount-pole', I4)], dict(az=-140, el=30))
     # all full-station parts on a grid, print orientation
     row = []
     grid = (('shield-louver', 0, 0), ('shield-cap', 135, 0), ('shield-base', 300, 0),
@@ -78,6 +82,8 @@ def jobs():
     # Lite station with the solar panel on the same post, above and to the side
     sm = np.eye(4)
     sm[1, 3], sm[2, 3] = 360.0, -66.0          # mount plate back flush with the pod's (z = -72)
+    J['lite-pole'] = ([('lite-pod-pole', I4)] + lite[1:] + [('solar-mount-pole', sm), ('stake', I4),
+                       ('panel', I4), ('pole', I4)], dict(az=-35, el=18, w=1000, h=1500))
     J['lite-solar'] = (lite + [('solar-mount', sm), ('stake', I4), ('panel', I4), ('tall-post', I4)],
                        dict(az=-35, el=18, w=1000, h=1500))
     ex = [('lite-pod', I4), ('lite-base', T(85))]
@@ -130,6 +136,8 @@ def build_meshes(names):
             out[n] = be.cyl((0, 360 + 16, ARM_L - 66), (0, 360 + 12 + 140, ARM_L - 66), 8.9)
         elif n == 'tall-post':                  # a 4x4 post behind the station and the panel
             out[n] = be.box((0, 170, -82), (89, 700, 20))
+        elif n == 'pole':                       # a 42 mm (1.25 in mast) pole in both V-blocks
+            out[n] = be.cyl((0, -150, -66 - 10 - 21 * 2 ** 0.5), (0, 800, -66 - 10 - 21 * 2 ** 0.5), 21)
         elif n == 'wall':                       # a fence board behind the Lite pod
             out[n] = be.box((0, 40, -82), (160, 400, 20))
         else:

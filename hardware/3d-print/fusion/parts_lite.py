@@ -45,15 +45,47 @@ def lite_base():
     return b
 
 
-def lite_pod():
+# Pole option (a second, alternative print of the pod and the solar mount): the flat plate
+# becomes a V-block that sits on a round pole, 25 to 50 mm across, held by two hose clamps
+# (1/2 in / 12.7 mm band) through slots across the block. Print the wall OR the pole version.
+POLE_DEPTH = 30.0             # block depth, front face to back
+V_DEPTH = 20.0                # 90-degree V: 40 mm across at the back, holds 25-50 mm poles
+BAND_W, BAND_T = 14.0, 3.5    # hose-clamp slot (fits a 12.7 mm band; zip ties too)
+
+
+def pole_block(b, half_w, y0, y1, zf):
+    """Add the block behind the front face zf (its back is at zf - POLE_DEPTH)."""
+    return U(b, bx(-half_w, half_w, y0, y1, zf - POLE_DEPTH, zf))
+
+
+def pole_cuts(b, half_w, y0, y1, zf, band_ys):
+    """V-groove up the back of the block (vertical faces: no overhang) and the clamp
+    slots across it, just in front of the groove so the band pulls the pole into the V."""
+    zb = zf - POLE_DEPTH
+    s = V_DEPTH * SQ2
+    b = D(b, box((0, (y0 + y1) / 2.0, zb), (s, y1 - y0 + 2, s), (1, 0, 1), (0, 1, 0)))
+    for y in band_ys:
+        b = D(b, bx(-half_w - 1, half_w + 1, y - BAND_W / 2, y + BAND_W / 2,
+                    zb + V_DEPTH + 2, zb + V_DEPTH + 2 + BAND_T))
+    return b
+
+
+POLE_POD_H = 56.0             # the pod's pole block rises above the ring (behind the shield)
+
+
+def lite_pod(pole=False):
     """Shield mount, ring on the bed. An open collar (no floor: the cable drops straight
     through to the box below) with four columns carrying pegs into the lite-base; the
-    wall plate behind has two screw ears and two zip-tie tunnels."""
+    wall plate behind has two screw ears and two zip-tie tunnels. pole=True: a V-block
+    for a round pole instead of the plate."""
     zp0, zp1 = PLATE_Z
     b = yc(0, 0, 0, POD_H, POD_R)
     b = D(b, yc(0, 0, -1, POD_H + 1, POD_R - POD_WALL))                     # thin ring
     b = U(b, D(yc(0, 0, 0, FLANGE_T, POD_R), yc(0, 0, -1, FLANGE_T + 1, POD_R - FLANGE_W)))
-    b = U(b, bx(-PLATE_HALF_W, PLATE_HALF_W, 0, POD_H, zp0, zp1))          # wall plate
+    if pole:
+        b = pole_block(b, 30, 0, POLE_POD_H, zp1)
+    else:
+        b = U(b, bx(-PLATE_HALF_W, PLATE_HALF_W, 0, POD_H, zp0, zp1))      # wall plate
     b = U(b, bx(-16, 16, 0, POD_H, zp1 - 1, -POD_R + 6))                   # stand-off block
     for sx in (-1, 1):                                                      # 45-degree gussets
         g = box((sx * 16, POD_H / 2.0, zp1), (14 * SQ2, POD_H, 14 * SQ2), (1, 0, 1), (0, 1, 0))
@@ -64,6 +96,8 @@ def lite_pod():
     # zip-tie tunnels through the stand-off block (diamond section: prints without support)
     for y in (POD_H * 0.25, POD_H * 0.75):
         b = D(b, diamond_x(y, (zp1 - 1 + (-POD_R + 6)) / 2.0, -20, 20, 3.5))
+    if pole:
+        return pole_cuts(b, 30, 0, POLE_POD_H, zp1, (12.0, POLE_POD_H - 12.0))
     # screw ears: 4.5 mm holes with a 9 mm counterbore, for #8 / 4 mm wood or masonry screws
     for sx in (-1, 1):
         for y in (POD_H * 0.3, POD_H * 0.7):
@@ -88,12 +122,19 @@ ARM_L = 135.0                 # wall face to socket centre: the 7 in panel swing
 PLATE_H = 110.0
 
 
-def solar_mount():
+POLE_SOLAR_H = 90.0
+
+
+def solar_mount(pole=False):
     """Printed as used: arm flat on the bed, plate rising at the back, socket rising at
-    the front (open at the top: the stake drops in). No supports."""
+    the front (open at the top: the stake drops in). No supports. pole=True: a V-block
+    for a round pole instead of the plate."""
     zc = ARM_L
     ro = SOCKET_ID / 2.0 + SOCKET_WALL
-    b = bx(-30, 30, 0, PLATE_H, -6, 0)                                    # plate (back at z = -6)
+    if pole:
+        b = pole_block(bx(-15, 15, 0, 12, -1, 0), 25, 0, POLE_SOLAR_H, 0)
+    else:
+        b = bx(-30, 30, 0, PLATE_H, -6, 0)                                # plate (back at z = -6)
     b = U(b, bx(-15, 15, 0, 12, -6, zc))                                  # arm, 12 mm thick
     b = U(b, yc(0, zc, 0, 12, 15))                                        # rounded arm end
     b = U(b, bx(-3, 3, 12, 24, 0, zc - ro + 1))                           # stiffening rib on the arm
@@ -104,6 +145,8 @@ def solar_mount():
     b = D(b, yc(0, zc, -1, 5, 2.0))                                       # drain hole
     # set screw through the socket's front wall, to lock the stake
     b = D(b, teardrop_z(0, 12 + SOCKET_H - 12, zc, zc + ro + 1, SET_SCREW_R))
+    if pole:
+        return pole_cuts(b, 25, 0, POLE_SOLAR_H, 0, (30.0, 75.0))
     # two screws (#8 / 4 mm, counterbored) above the gusset, where a driver can reach
     for y in (78.0, 100.0):
         b = D(b, teardrop_z(0, y, -7, 1, 2.25))
@@ -119,4 +162,7 @@ LITE_PARTS = [
     ('lite-base', lite_base, 1),
     ('lite-pod', lite_pod, 1),
     ('solar-mount', solar_mount, 1),
+    # pole option: print these instead of lite-pod / solar-mount
+    ('lite-pod-pole', lambda: lite_pod(True), 1),
+    ('solar-mount-pole', lambda: solar_mount(True), 1),
 ]

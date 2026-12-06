@@ -33,6 +33,8 @@ PLATES = {
                                    ('shield-louver', C - 56, C + 56, 0), ('shield-louver', C + 56, C + 56, 0)],
     'lite-plate-2-cap-base-white': [('shield-cap', C - 57, C, 0), ('lite-base', C + 57, C, 0)],
     'lite-plate-3-pod-mount-black': [('lite-pod', C - 30, C, 0), ('solar-mount', C + 85, C, 0)],
+    # pole option: print this plate instead of plate 3
+    'lite-plate-3-pole-pod-mount-black': [('lite-pod-pole', C - 45, C, 0), ('solar-mount-pole', C + 70, C, 0)],
 }
 
 

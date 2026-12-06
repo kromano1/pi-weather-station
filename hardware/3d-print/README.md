@@ -57,9 +57,20 @@ The [Lite build](../../docs/LITE.md) (Pico 2 W + BME688, battery or solar) print
 | [lite-pod.stl](stl/lite-pod.stl) | 1 | 136 × 124 × 28 | The shield's mount: an open ring (the electronics go in an IP65 box below it), with a wall plate: two screw ears (120 mm apart, for walls and fences) and two zip-tie tunnels (posts and poles) |
 | [solar-mount.stl](stl/solar-mount.stl) | 1 (solar build only) | 60 × 156 × 110 | Wall arm with a socket for the Harbor Freight 57681's own stake tube (18.4 mm bore, 45 mm deep, drain hole, #6 set screw); the panel goes on the stake's other end as it came. The socket is 135 mm out from the wall so the 7 in panel swings clear. Two screws or zip ties hold it to the post |
 
+**Pole option.** For a round pole (25 to 50 mm across: pipe, conduit, a TV mast), print these **instead of** lite-pod and solar-mount. The flat plate becomes a V-block that sits on the pole, held by two ½ in (12.7 mm) hose clamps through the slots across it:
+
+| File | Qty | Size (mm) | What it is |
+|---|---|---|---|
+| [lite-pod-pole.stl](stl/lite-pod-pole.stl) | 1 | 104 × 148 × 56 | lite-pod with a 56 mm tall V-block behind it instead of the wall plate |
+| [solar-mount-pole.stl](stl/solar-mount-pole.stl) | 1 (solar build only) | 50 × 180 × 90 | solar-mount with a 90 mm tall V-block instead of the wall plate; same socket, still 135 mm out |
+
 | Louver (×4) | Lite base | Lite pod | Solar mount | Assembled |
 |---|---|---|---|---|
 | ![](../../docs/images/print/shield-louver.jpg) | ![](../../docs/images/print/lite-base.jpg) | ![](../../docs/images/print/lite-pod-back.jpg) | ![](../../docs/images/print/solar-mount.jpg) | ![](../../docs/images/print/lite-assembled.jpg) |
+
+| Lite pod (pole) | Solar mount (pole) | On a pole |
+|---|---|---|
+| ![](../../docs/images/print/lite-pod-pole.jpg) | ![](../../docs/images/print/solar-mount-pole.jpg) | ![](../../docs/images/print/lite-pole.jpg) |
 
 **Ready-made plates** for a 256 × 256 mm bed (Bambu X1, P1, A1), with the parts already arranged. Open one in the slicer and print:
 
@@ -68,6 +79,7 @@ The [Lite build](../../docs/LITE.md) (Pico 2 W + BME688, battery or solar) print
 | [lite-plate-1-louvers-white.3mf](plates/lite-plate-1-louvers-white.3mf) | White | 4 × shield-louver |
 | [lite-plate-2-cap-base-white.3mf](plates/lite-plate-2-cap-base-white.3mf) | White | shield-cap, lite-base |
 | [lite-plate-3-pod-mount-black.3mf](plates/lite-plate-3-pod-mount-black.3mf) | Any colour (black to match the panel) | lite-pod, solar-mount (leave the mount off for the battery build) |
+| [lite-plate-3-pole-pod-mount-black.3mf](plates/lite-plate-3-pole-pod-mount-black.3mf) | Any colour | Pole option, instead of plate 3: lite-pod-pole, solar-mount-pole |
 
 Print the louvers, cap and lite-base in white PETG or ASA. The pod and solar mount can be any colour: they hold nothing that is measured. Every part prints without supports.
 
@@ -110,7 +122,7 @@ The parts are code, so every size is a number you can change. Edit the part file
 | File | What it is |
 |---|---|
 | [fusion/parts_v2.py](fusion/parts_v2.py) | Full-station parts (and the shield the Lite build shares). Change `MAST_D` for another pole, or the pad positions in `box_bracket()` for another box |
-| [fusion/parts_lite.py](fusion/parts_lite.py) | The two Lite parts |
+| [fusion/parts_lite.py](fusion/parts_lite.py) | The Lite parts, and their pole versions (`lite_pod(pole=True)`, `solar_mount(pole=True)`) |
 | [fusion/make_fusion.py](fusion/make_fusion.py) | Writes the two Fusion scripts from the part files: `python3 make_fusion.py` |
 | [fusion/build_parts.py](fusion/build_parts.py), [fusion/build_lite_parts.py](fusion/build_lite_parts.py) | The Fusion scripts (generated: don't edit the part code in them). Run one in a new Fusion design, with the instructions at the top of the file |
 | [fusion/build_check.py](fusion/build_check.py) | Builds every part without Fusion (`pip install trimesh manifold3d`), writes STLs and reports volume, watertightness and any overhang over 45° |
