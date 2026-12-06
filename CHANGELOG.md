@@ -2,7 +2,8 @@
 
 ## Unreleased
 
-- Lite guide: a simpler solar wiring (option A) that keeps the light's own charger board and powers the Pico straight from the 18650 holder, with no bq25185 or divider; notes on keeping the pod dry; and a sealed alternative, an IP65 junction box with cable glands.
+- Lite guide: a simpler solar wiring (option A) that keeps the light's own charger board and powers the Pico straight from the 18650 holder, with no bq25185 or divider; and the electronics now go in an IP65 junction box with cable glands.
+- Lighter lite-pod: now just the shield's mount, an open 2 mm ring with no floor (61 cm³ instead of 124 cm³, 28 mm tall instead of 46). Same pegs, screw ears and zip-tie tunnels.
 
 ## 1.3.0
 

@@ -20,7 +20,7 @@ That's the same as the full build, with wind left out. There is no second comput
 | Power outside | PoE (network cable) | 2 × AA lithium, or a solar panel and 18650 cell |
 | Readings | Every 60 s | Every 5 min (adjustable) |
 | Indoors | Pi Zero 2 W + Rainbow HAT display (optional) | Pi Zero 2 W + Rainbow HAT: the display **and** the station software |
-| Parts cost | See [HARDWARE.md](HARDWARE.md) | **about $50** |
+| Parts cost | See [HARDWARE.md](HARDWARE.md) | **about $54–66** |
 
 ![Dashboard for a Lite station](images/lite-dashboard.jpg)
 
@@ -36,12 +36,15 @@ Prices are approximate (US, late 2026). Choose **battery** or **solar**.
 |---|---|---|
 | Raspberry Pi Pico 2 W | $7 | With headers is easiest |
 | Adafruit BME688 (#5046) | $19.95 | Same sensor as the full build |
-| STEMMA QT to female-socket cable, 150 mm | ~$1 | Plugs onto the Pico's header pins. Or solder 4 wires |
 | Raspberry Pi Zero 2 W + Pimoroni Rainbow HAT | — | Indoors: the same display as the full build, which also runs the station software. Print the `display-tray` for it (in the full-station zip) |
-| Printed parts | ~250 g PETG/ASA (+90 g for the solar mount) | lite-base, lite-pod, 4 × shield-louver, 1 × shield-cap, and for the solar build the solar-mount: all in `lite-station-stl.zip` on the [Releases page](https://github.com/kromano1/pi-weather-station/releases/latest), or in [hardware/3d-print](../hardware/3d-print/README.md#lite-station) |
+| Printed parts | ~190 g PETG/ASA (+90 g for the solar mount) | lite-base, lite-pod, 4 × shield-louver, 1 × shield-cap, and for the solar build the solar-mount: all in `lite-station-stl.zip` on the [Releases page](https://github.com/kromano1/pi-weather-station/releases/latest), or in [hardware/3d-print](../hardware/3d-print/README.md#lite-station) |
+| IP65 ABS junction box, about 100 × 68 × 50 mm, with mounting ears | ~$8 for 2 | Holds the Pico (and the AA holder in the battery build). Any similar box works; plastic, not metal, so Wi-Fi gets through |
+| 2 × PG7 cable glands (3–6.5 mm cable) | ~$3 | Often included with the box. One for the sensor cable, one for the power lead |
+| STEMMA QT cable, 300 mm or longer | ~$1 | Runs from the sensor down to the box. Cut one end and solder it to the Pico, so it fits through the gland. This replaces the 150 mm cable |
+| Silica gel pack | — | Against condensation in the box |
 | 2 screws, or 2 long zip ties | — | #8 / 4 mm screws into a wall, fence board or 6×6 post (the ears are 120 mm apart); zip ties (or hose clamps) round a 4×4 post or a pole |
 
-### Battery version: about $54
+### Battery version: about $66
 
 | Part | Price | Notes |
 |---|---|---|
@@ -49,7 +52,7 @@ Prices are approximate (US, late 2026). Choose **battery** or **solar**.
 | Energizer Ultimate Lithium AA, 8-pack | ~$24 | Lithium, not alkaline: works to −40 °C and holds voltage in the cold |
 | 1N5817 Schottky diode | <$1 | Optional. Protects the batteries if USB is plugged in with them fitted |
 
-### Solar version: about $50 (about $43 with option A)
+### Solar version: about $63 (about $54 with option A)
 
 | Part | Price | Notes |
 |---|---|---|
@@ -58,7 +61,7 @@ Prices are approximate (US, late 2026). Choose **battery** or **solar**.
 | 2 × 100 kΩ resistors | — | Option B only. Battery voltage divider (see wiring) |
 | 18650 holder | ~$2 | Option B only, if the cell from the light has no leads you can reuse |
 
-With **option A** (keep the light's own charger, see wiring) you need none of these three: the solar build is then just the light, about $15.
+With **option A** (keep the light's own charger, see wiring) you need none of these three: the solar build is then just the light, about $15. In the solar build the 18650 stays in the panel's own box, so only the Pico goes in the IP65 box.
 
 The Harbor Freight panel's wattage isn't published; it's roughly 1–2 W. That is plenty: the node uses about **0.15 Wh a day**, and even a dull December day in New England gives several times that. If you'd rather buy a panel, any 5–6 V panel of 1 W or more works with the bq25185 (Adafruit's 6 V panels need their bq24074 charger instead, ~$15).
 
@@ -80,7 +83,7 @@ These are estimates. Your Wi-Fi signal and interval change them, so watch the ba
 
 ![Lite pod](images/print/lite-pod.jpg)
 
-**Sensor (both versions).** The BME688 sits in the shield and its cable drops through the hole in the lite-base into the pod.
+**Sensor (both versions).** The BME688 sits in the shield. Its cable drops through the hole in the lite-base, through the open pod, and into the box through a cable gland.
 
 | BME688 (STEMMA QT wire) | Pico 2 W pin |
 |---|---|
@@ -135,16 +138,11 @@ For option B:
 2. Disconnect the solar cells' two wires from the light's circuit board, and connect them to the charger's input. Check which wire is + with a meter in sunlight: around 5–6 V.
 3. Leave the light's circuit board out.
 
-Lead the wires into the pod through the 7 mm hole in its floor.
-
-**Keeping the Pico dry.** The pod isn't sealed: the shield's cap and louvers keep rain off it, and a drain hole in its floor lets out any water. Before deploying, seal the cable holes with hot glue or silicone (leave the drain hole open), give the BME688 cable a drip loop inside the shield, and coat the Pico with conformal coating or clear nail polish, keeping it off the BOOTSEL button, the USB port and the antenna.
-
-**Or use a waterproof box.** For a sealed alternative, put the Pico in a small IP65 ABS junction box, about 100 × 68 × 50 mm with mounting ears, on the post below the shield. Add:
-- 2 × PG7 cable glands (3–6.5 mm cable), one for the BME688 cable and one for the battery lead, in the bottom face so water runs off the cables
-- a STEMMA QT cable of 300 mm or more, since the box sits further from the shield than the pod; cut one end and solder it to the Pico to pass it through the gland
-- a silica gel pack, against condensation
-
-Wi-Fi works through a plastic lid, not a metal one. The lite-pod still mounts the shield, so print it and mount the box just below it.
+**The box.** The Pico (and, for the battery build, the AA holder) goes in the IP65 box, mounted on the post just below the pod. The lite-pod is only the shield's mount: an open ring with no floor, so the sensor cable drops straight through to the box.
+- Drill the cable glands into the **bottom** face of the box, so water runs off the cables instead of into the box: one for the sensor cable, one for the power lead (the panel's cable in the solar build).
+- Leave a drip loop in each cable below the box, so water drips off before it reaches the gland.
+- Put a silica gel pack in the box: a sealed box still traps moist air, which condenses on cold nights.
+- Fix the Pico to the box's floor with double-sided foam tape, antenna end (away from the USB port) towards the lid.
 
 **Mounting the panel.** Print the **solar-mount**: a stake on an arm, which takes the panel's own socket. Fix the mount to the same post as the station, at least 30 cm above the cap: two #8 screws, or zip ties or hose clamps through the side holes on a 4×4 or a pole.
 1. Slide the panel's socket down onto the spigot, so the tab inside the socket drops into one of the four grooves. The groove you pick sets which way the panel faces: point it south, and away from the post.
@@ -211,16 +209,16 @@ If the node can't reach Wi-Fi or the station, it keeps its readings (up to a day
 
 ## 5. Print and assemble
 
-Print **4 × shield-louver**, **1 × shield-cap**, **lite-base** and **lite-pod**, plus the **solar-mount** for the solar build (the louvers and cap are the same parts as the full station's). Use white PETG or ASA for the shield and any colour for the pod. Settings are in [hardware/3d-print](../hardware/3d-print/README.md).
+Print **4 × shield-louver**, **1 × shield-cap**, **lite-base** and **lite-pod**, plus the **solar-mount** for the solar build (the louvers and cap are the same parts as the full station's). Use white PETG or ASA for the shield and any colour for the pod. The pod is just the shield's mount: the electronics go in the box. Settings are in [hardware/3d-print](../hardware/3d-print/README.md).
 
 ![Exploded view](images/print/lite-exploded.jpg)
 
 1. **Mount the pod.** Hold its back plate against a wall, fence or post, with the shield side facing out into open air. On anything at least 140 mm wide, drive two screws through the ears (they sit outside the pod so a screwdriver can reach them). On a 4×4 post or a pole, thread two long zip ties or hose clamps through the tunnels behind the pod and pull them tight. Mount it about 1.5 m up, away from walls that get sun, and over grass rather than paving if you can.
-2. **Fit the electronics.** Strap the battery holder to the pod's floor through the two slots (velcro or a zip tie). Then put in the Pico and, for the solar build, the charger, using double-sided foam tape.
-3. **Fit the sensor.** Feed the BME688 cable down through the hole in the lite-base. Slide the sensor board into the rails, edge first.
+2. **Mount the box** on the same post or wall just below the pod, cable glands facing down, by its own ears. Fit the Pico (and the AA holder in the battery build) inside, with foam tape.
+3. **Fit the sensor.** Feed the BME688 cable down through the hole in the lite-base, through the pod and into the box through its gland. Slide the sensor board into the rails, edge first.
 4. **Close it.** Press the lite-base's sockets onto the pod's four pegs. Stack the four louvers, then press the cap on top.
 
-To change batteries, pull the shield straight up off the pod: the louvers, base and sensor come off together.
+To change batteries, open the box. To service the sensor, pull the shield straight up off the pod: the louvers, base and sensor come off together.
 
 ![Back of the Lite station](images/print/lite-assembled-back.jpg)
 

@@ -67,8 +67,8 @@ def jobs():
     J['assembled-behind'] = (full, dict(target=(0, -40, -60), extent=520, eye=(-1, 0.45, -1)))
 
     # Lite station
-    lite = [('lite-pod', I4), ('lite-base', T(42.4))]
-    y = 57.4
+    lite = [('lite-pod', I4), ('lite-base', T(24.0))]
+    y = 39.0
     for _ in range(4):
         lite.append(('shield-louver', T(y)))
         y += 21
