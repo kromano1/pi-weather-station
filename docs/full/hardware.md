@@ -1,8 +1,10 @@
-# Hardware
+# Parts and wiring
 
-This is the full station. For the battery or solar Pico 2 W build without wind sensors, see **[LITE.md](LITE.md)**.
+<sub>[Docs](../README.md) › [Full station](README.md) › Parts and wiring</sub>
 
-![Main parts](images/parts.png)
+This is the full station. For the battery or solar Pico 2 W build without wind sensors, see **[Lite station guide](../lite/README.md)**.
+
+![Main parts](../images/parts.png)
 
 ## Parts (one station)
 
@@ -33,17 +35,17 @@ This is the full station. For the battery or solar Pico 2 W build without wind s
 | Amphenol VENT-PS1YBK-N8001 (M12, ePTFE) | Pressure equalisation, low on a side wall |
 | 1.5–2 mm aluminium plate, ~135 × 135 mm | Mounting plate and heat spreader, screwed to the floor bosses |
 | M2.5 nylon standoffs, #4/M3 self-tappers, VHB tape, tie mounts, Velcro, desiccant | |
-| Radiation shield, box bracket, wedges and anemometer adapter | 3D-printed: [hardware/3d-print](../hardware/3d-print/README.md) |
-| 1-1/4" EMT pole, 4 × M4 self-tapping screws (box), 4 × M5 bolts (anemometer) | Full list in [ASSEMBLY.md](ASSEMBLY.md#hardware) |
+| Radiation shield, box bracket, wedges and anemometer adapter | 3D-printed: [hardware/3d-print](../../hardware/3d-print/README.md) |
+| 1-1/4" EMT pole, 4 × M4 self-tapping screws (box), 4 × M5 bolts (anemometer) | Full list in [assembly guide](assembly.md#hardware) |
 | Outdoor Cat6, RJ45 plugs, PoE surge protector | |
 
 ## Wiring
 
-![System wiring](images/system.png)
+![System wiring](../images/system.png)
 
 Pin by pin:
 
-![Full station wiring, pin by pin](images/wiring-full.png)
+![Full station wiring, pin by pin](../images/wiring-full.png)
 
 | From | To | Via |
 |---|---|---|
@@ -59,7 +61,7 @@ Check the polarity marking on the PoE HAT (C)'s 12 V header before connecting th
 
 ## Enclosure
 
-![Enclosure layout](images/enclosure.png)
+![Enclosure layout](../images/enclosure.png)
 
 - All cable entries on the bottom face: 15.2 mm hole for the V3210, ~12.5 mm for the PG7s. Vent low on a side wall.
 - Feed the Cat6 through its gland before crimping the plug.
@@ -69,9 +71,9 @@ Check the polarity marking on the PoE HAT (C)'s 12 V header before connecting th
 
 ## Mounting and cooling
 
-Step-by-step assembly with the printed parts: [ASSEMBLY.md](ASSEMBLY.md).
+Step-by-step assembly with the printed parts: [assembly guide](assembly.md).
 
-![Mast layout](images/mast.png)
+![Mast layout](../images/mast.png)
 
 - Anemometer at the top of the mast, clear of the roofline.
 - Radiation shield on the pole just below and behind the box; the printed parts put the sensor about 34 cm of cable from the box, so the 400 mm cable reaches.

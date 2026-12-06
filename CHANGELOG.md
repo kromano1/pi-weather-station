@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Repository reorganized to be easier to find your way around. The README is now a short start page; guides are in `docs/`: `docs/full/` (parts and wiring, assembly), `docs/lite/`, `docs/software/` (install, dashboard, display, forecast, exports, security) and `docs/development.md`, with a map at `docs/README.md`. STLs are in `stl/shared`, `stl/full` and `stl/lite`, and plates in `plates/full` and `plates/lite`. The Pico firmware moved from `lite/firmware` to `firmware/pico`. The Lite STL zip now also has the pole parts and the display tray. Nothing changed in the installer or on an installed station.
 - Lite node: works with a BME680, BME280 or BMP280 as well as the BME688. It finds the sensor at 0x77 or 0x76 and tells which chip it is; readings a chip doesn't make (gas on the BME280, humidity too on the BMP280) are left out. The BME680's gas reading now works (it used the BME688's formula only). New file `bme280.py` to copy onto the Pico; `BME688_ADDRESS` in an older config.py still works (`SENSOR_ADDRESS` is the new name).
 - Solar mount: a socket for the light's own stake tube (the panel goes on the stake as it came, turned back over the mount). The socket leans out from the wall at 45° with its foot in the wall plate on a 45° brace, so the stake carries the panel about 105 mm out, about 12 mm clear of the wall with the panel flat. The part is 53 mm deep instead of 156 and uses half the filament. Drain hole and set screw.
 - Lite pole option: lite-pod-pole and solar-mount-pole, V-block versions of the pod and solar mount for a 25–50 mm round pole, held by ½ in hose clamps. Print them instead of the wall parts (plate lite-plate-3-pole-pod-mount-black).
@@ -16,7 +17,7 @@
 
 ## 1.3.0
 
-**Lite station:** an optional battery or solar build without wind sensors ([docs/LITE.md](docs/LITE.md)).
+**Lite station:** an optional battery or solar build without wind sensors ([docs/LITE.md](docs/lite/README.md)).
 
 - Pico 2 W + BME688 node firmware (MicroPython): wakes every 5 minutes, sends over MQTT with TLS, deep-sleeps, and queues readings it can't send.
 - `install.sh` asks where the sensors are; a Lite station runs the same services as a full one (`weather-publisher` receives the node's readings instead of reading local sensors) and gives the node its own send-only broker login. Its settings come from `weatherctl lite` and `weatherctl lite-ca`.

@@ -1,5 +1,6 @@
 """Arrange the STLs into ready-to-print plates (3MF) for a 256 x 256 mm bed
 (Bambu X1, P1, A1). Run from this folder after build_check.py has written ../stl:
+plates go to ../plates/full or ../plates/lite by name.
 
     python3 make_plates.py
 
@@ -15,6 +16,13 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 STL = os.path.join(HERE, '..', 'stl')
 OUT = os.path.join(HERE, '..', 'plates')
 BED, MARGIN, GAP = 256.0, 10.0, 3.0
+
+def stl_folder(name):
+    """Which stl/ subfolder a part lives in: shared (both builds), lite or full."""
+    if name in ('shield-louver', 'shield-cap', 'display-tray'):
+        return 'shared'
+    return 'lite' if name.startswith(('lite-', 'solar-')) else 'full'
+
 C = BED / 2
 
 # name: [(part, x, y, rotation degrees)], x/y = centre of the part's outline on the bed
@@ -39,7 +47,7 @@ PLATES = {
 
 
 def place(part, x, y, rot):
-    m = trimesh.load(os.path.join(STL, part + '.stl'))
+    m = trimesh.load(os.path.join(STL, stl_folder(part), part + '.stl'))
     if rot:
         m.apply_transform(trimesh.transformations.rotation_matrix(np.radians(rot), (0, 0, 1)))
     lo, hi = m.bounds
@@ -63,7 +71,8 @@ def main():
         sc = trimesh.Scene()
         for i, (p, m) in enumerate(meshes):
             sc.add_geometry(m, node_name=f'{p}-{i + 1}', geom_name=f'{p}-{i + 1}')
-        sc.export(os.path.join(OUT, name + '.3mf'))
+        os.makedirs(os.path.join(OUT, name.split('-')[0]), exist_ok=True)
+        sc.export(os.path.join(OUT, name.split('-')[0], name + '.3mf'))
         print(f"{'ok ' if good else 'BAD'} {name:34} x {lo[0]:5.1f}-{hi[0]:5.1f}  y {lo[1]:5.1f}-{hi[1]:5.1f}  "
               f"min gap {gap:5.1f} mm  ({len(meshes)} parts)")
     sys.exit(0 if ok else 1)

@@ -1,5 +1,7 @@
 # 3D-printed parts
 
+<sub>[Docs](../../docs/README.md) › 3D-printed parts</sub>
+
 Everything that holds the station together, designed in Autodesk Fusion for a Bambu Lab P1S (256 × 256 mm bed) or any printer that size. The parts **print without supports** and **go together with almost no hardware**:
 - The shield louvers press-fit onto each other with pegs.
 - The sensor slides into rails.
@@ -10,30 +12,42 @@ The only screws are four for the electronics box and four for the anemometer.
 
 ![All parts](../../docs/images/print/all-parts.jpg)
 
-Build steps: **[docs/ASSEMBLY.md](../../docs/ASSEMBLY.md)**.
+## What's in this folder
 
-## Files
+| Folder | What's in it |
+|---|---|
+| [stl/shared](stl/shared) | Parts both builds use: shield louver, shield cap, display tray |
+| [stl/full](stl/full) | Full station only: shield base, box bracket, wedges, anemometer adapter |
+| [stl/lite](stl/lite) | Lite station only: lite base, pod and solar mount, and their pole versions |
+| [plates/full](plates/full), [plates/lite](plates/lite) | Ready-made print plates (3MF) for a 256 × 256 mm bed |
+| [fusion](fusion) | The Fusion design and the scripts that build it |
+
+Jump to: [Full station](#full-station) · [Lite station](#lite-station) · [Print settings](#print-settings) · [Fit](#fit)
+
+## Full station
+
+Build steps: **[Assembly guide](../../docs/full/assembly.md)**.
 
 Each build's prints are also in one zip on the [Releases page](https://github.com/kromano1/pi-weather-station/releases/latest): `full-station-stl` or `lite-station-stl`, with a PRINT.txt of how many of each and the ready-made plates.
 
 | STL | Print | Size (mm) | What it is |
 |---|---|---|---|
-| [shield-louver.stl](stl/shield-louver.stl) | **6** | 108 × 108 × 25 | Radiation shield louver, 45° skirt, pegs on top, sockets underneath |
-| [shield-cap.stl](stl/shield-cap.stl) | 1 | 108 × 108 × 23 | Shield roof. Prints upside down (bowl up) |
-| [shield-base.stl](stl/shield-base.stl) | 1 | 172 × 108 × 47 | Shield floor with BME688 rails, cable hole and groove, arm and pole ring |
-| [box-bracket.stl](stl/box-bracket.stl) | 1 | 158 × 158 × 57 | Screws to the back of the electronics box. Two pole rings |
-| [mast-wedge.stl](stl/mast-wedge.stl) | **3** | 50 × 22 × 10 | Locks a pole ring (two for the bracket, one for the shield) |
-| [anemometer-adapter.stl](stl/anemometer-adapter.stl) | 1 | Ø100 × 46 | Push-fit sleeve over the top of the pole, slotted plate for the anemometer |
-| [display-tray.stl](stl/display-tray.stl) | 1 | 71 × 62 × 23 | Indoor Pi Zero 2 W + Rainbow HAT. The HAT is the lid |
+| [shield-louver.stl](stl/shared/shield-louver.stl) | **6** | 108 × 108 × 25 | Radiation shield louver, 45° skirt, pegs on top, sockets underneath |
+| [shield-cap.stl](stl/shared/shield-cap.stl) | 1 | 108 × 108 × 23 | Shield roof. Prints upside down (bowl up) |
+| [shield-base.stl](stl/full/shield-base.stl) | 1 | 172 × 108 × 47 | Shield floor with BME688 rails, cable hole and groove, arm and pole ring |
+| [box-bracket.stl](stl/full/box-bracket.stl) | 1 | 158 × 158 × 57 | Screws to the back of the electronics box. Two pole rings |
+| [mast-wedge.stl](stl/full/mast-wedge.stl) | **3** | 50 × 22 × 10 | Locks a pole ring (two for the bracket, one for the shield) |
+| [anemometer-adapter.stl](stl/full/anemometer-adapter.stl) | 1 | Ø100 × 46 | Push-fit sleeve over the top of the pole, slotted plate for the anemometer |
+| [display-tray.stl](stl/shared/display-tray.stl) | 1 | 71 × 62 × 23 | Indoor Pi Zero 2 W + Rainbow HAT. The HAT is the lid |
 
 **Ready-made plates** for a 256 × 256 mm bed (Bambu X1, P1, A1), with the parts already arranged. Open one in the slicer and print:
 
 | Plate | Filament | Parts |
 |---|---|---|
-| [full-plate-1-louvers-white.3mf](plates/full-plate-1-louvers-white.3mf) | White | 4 × shield-louver |
-| [full-plate-2-louvers-base-white.3mf](plates/full-plate-2-louvers-base-white.3mf) | White | 2 × shield-louver, shield-base |
-| [full-plate-3-cap-adapter-white.3mf](plates/full-plate-3-cap-adapter-white.3mf) | White | shield-cap, anemometer-adapter |
-| [full-plate-4-mounts-black.3mf](plates/full-plate-4-mounts-black.3mf) | Any colour (e.g. black) | box-bracket, 3 × mast-wedge, display-tray |
+| [full-plate-1-louvers-white.3mf](plates/full/full-plate-1-louvers-white.3mf) | White | 4 × shield-louver |
+| [full-plate-2-louvers-base-white.3mf](plates/full/full-plate-2-louvers-base-white.3mf) | White | 2 × shield-louver, shield-base |
+| [full-plate-3-cap-adapter-white.3mf](plates/full/full-plate-3-cap-adapter-white.3mf) | White | shield-cap, anemometer-adapter |
+| [full-plate-4-mounts-black.3mf](plates/full/full-plate-4-mounts-black.3mf) | Any colour (e.g. black) | box-bracket, 3 × mast-wedge, display-tray |
 
 The anemometer adapter can be any colour too; it's on a white plate only because it fits there.
 
@@ -47,22 +61,22 @@ The STLs open in print orientation (Z up, flat on the bed, centred), in millimet
 
 ## Lite station
 
-The [Lite build](../../docs/LITE.md) (Pico 2 W + BME688, battery or solar) prints these. All of them are also in `lite-station-stl.zip` on the [Releases page](https://github.com/kromano1/pi-weather-station/releases/latest).
+The [Lite build](../../docs/lite/README.md) (Pico 2 W + BME688, battery or solar) prints these. All of them are also in `lite-station-stl.zip` on the [Releases page](https://github.com/kromano1/pi-weather-station/releases/latest).
 
 | STL | Print | Size (mm) | What it is |
 |---|---|---|---|
-| [shield-louver.stl](stl/shield-louver.stl) | **4** | 108 × 108 × 25 | Radiation shield louver, the same part as the full station (which uses 6) |
-| [shield-cap.stl](stl/shield-cap.stl) | 1 | 108 × 108 × 23 | Shield roof, the same as the full station. Prints upside down (bowl up) |
-| [lite-base.stl](stl/lite-base.stl) | 1 | 108 × 108 × 47 | Shield floor with BME688 rails. Sockets underneath plug onto the pod |
-| [lite-pod.stl](stl/lite-pod.stl) | 1 | 136 × 124 × 28 | The shield's mount: an open ring (the electronics go in an IP65 box below it), with a wall plate: two screw ears (120 mm apart, for walls and fences) and two zip-tie tunnels (posts and poles) |
-| [solar-mount.stl](stl/solar-mount.stl) | 1 (solar build only) | 60 × 53 × 110 | Wall plate with a socket for the Harbor Freight 57681's own stake tube (18.4 mm bore, 45 mm deep, drain hole, #6 set screw), leaning out at 45° from the plate on a brace; the panel goes on the stake's other end as it came, turned back over the mount. The lean puts the panel about 105 mm out: about 12 mm clear of the wall with the panel flat. Two screws or zip ties hold it to the post |
+| [shield-louver.stl](stl/shared/shield-louver.stl) | **4** | 108 × 108 × 25 | Radiation shield louver, the same part as the full station (which uses 6) |
+| [shield-cap.stl](stl/shared/shield-cap.stl) | 1 | 108 × 108 × 23 | Shield roof, the same as the full station. Prints upside down (bowl up) |
+| [lite-base.stl](stl/lite/lite-base.stl) | 1 | 108 × 108 × 47 | Shield floor with BME688 rails. Sockets underneath plug onto the pod |
+| [lite-pod.stl](stl/lite/lite-pod.stl) | 1 | 136 × 124 × 28 | The shield's mount: an open ring (the electronics go in an IP65 box below it), with a wall plate: two screw ears (120 mm apart, for walls and fences) and two zip-tie tunnels (posts and poles) |
+| [solar-mount.stl](stl/lite/solar-mount.stl) | 1 (solar build only) | 60 × 53 × 110 | Wall plate with a socket for the Harbor Freight 57681's own stake tube (18.4 mm bore, 45 mm deep, drain hole, #6 set screw), leaning out at 45° from the plate on a brace; the panel goes on the stake's other end as it came, turned back over the mount. The lean puts the panel about 105 mm out: about 12 mm clear of the wall with the panel flat. Two screws or zip ties hold it to the post |
 
 **Pole option.** For a round pole (25 to 50 mm across: pipe, conduit, a TV mast), print these **instead of** lite-pod and solar-mount. The flat plate becomes a V-block that sits on the pole, held by two ½ in (12.7 mm) hose clamps through the slots across it:
 
 | File | Qty | Size (mm) | What it is |
 |---|---|---|---|
-| [lite-pod-pole.stl](stl/lite-pod-pole.stl) | 1 | 104 × 148 × 56 | lite-pod with a 56 mm tall V-block behind it instead of the wall plate |
-| [solar-mount-pole.stl](stl/solar-mount-pole.stl) | 1 (solar build only) | 50 × 77 × 90 | solar-mount with a 90 mm tall V-block instead of the wall plate; same 45° socket |
+| [lite-pod-pole.stl](stl/lite/lite-pod-pole.stl) | 1 | 104 × 148 × 56 | lite-pod with a 56 mm tall V-block behind it instead of the wall plate |
+| [solar-mount-pole.stl](stl/lite/solar-mount-pole.stl) | 1 (solar build only) | 50 × 77 × 90 | solar-mount with a 90 mm tall V-block instead of the wall plate; same 45° socket |
 
 | Louver (×4) | Lite base | Lite pod | Solar mount | Assembled |
 |---|---|---|---|---|
@@ -76,10 +90,10 @@ The [Lite build](../../docs/LITE.md) (Pico 2 W + BME688, battery or solar) print
 
 | Plate | Filament | Parts |
 |---|---|---|
-| [lite-plate-1-louvers-white.3mf](plates/lite-plate-1-louvers-white.3mf) | White | 4 × shield-louver |
-| [lite-plate-2-cap-base-white.3mf](plates/lite-plate-2-cap-base-white.3mf) | White | shield-cap, lite-base |
-| [lite-plate-3-pod-mount-black.3mf](plates/lite-plate-3-pod-mount-black.3mf) | Any colour (black to match the panel) | lite-pod, solar-mount (leave the mount off for the battery build) |
-| [lite-plate-3-pole-pod-mount-black.3mf](plates/lite-plate-3-pole-pod-mount-black.3mf) | Any colour | Pole option, instead of plate 3: lite-pod-pole, solar-mount-pole |
+| [lite-plate-1-louvers-white.3mf](plates/lite/lite-plate-1-louvers-white.3mf) | White | 4 × shield-louver |
+| [lite-plate-2-cap-base-white.3mf](plates/lite/lite-plate-2-cap-base-white.3mf) | White | shield-cap, lite-base |
+| [lite-plate-3-pod-mount-black.3mf](plates/lite/lite-plate-3-pod-mount-black.3mf) | Any colour (black to match the panel) | lite-pod, solar-mount (leave the mount off for the battery build) |
+| [lite-plate-3-pole-pod-mount-black.3mf](plates/lite/lite-plate-3-pole-pod-mount-black.3mf) | Any colour | Pole option, instead of plate 3: lite-pod-pole, solar-mount-pole |
 
 Print the louvers, cap and lite-base in white PETG or ASA. The pod and solar mount can be any colour: they hold nothing that is measured. Every part prints without supports.
 

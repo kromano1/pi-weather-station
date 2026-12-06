@@ -1,9 +1,16 @@
 """Rebuild every part with trimesh + manifold3d (no Fusion) and check it.
-Run from this folder: python3 build_check.py  ->  STLs in ./stl.
+Run from this folder: python3 build_check.py  ->  STLs in ../stl/{shared,full,lite}.
 Parts are modelled Y-up; the STLs are saved Z-up (what slicers expect), flat on the
 bed and centred, so they open in print orientation with no rotating."""
 import math, os, time, numpy as np, trimesh
-os.makedirs('stl', exist_ok=True)
+STL = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'stl')
+
+def stl_folder(name):
+    """Which stl/ subfolder a part lives in: shared (both builds), lite or full."""
+    if name in ('shield-louver', 'shield-cap', 'display-tray'):
+        return 'shared'
+    return 'lite' if name.startswith(('lite-', 'solar-')) else 'full'
+
 import backend_trimesh as be
 src = open('parts_v2.py').read()
 G = {}
@@ -32,4 +39,5 @@ for name, fn, n in G['PARTS'] + G['LITE_PARTS']:
     z_up.apply_transform(trimesh.transformations.rotation_matrix(math.pi / 2, (1, 0, 0)))  # +Y -> +Z
     lo, hi = z_up.bounds
     z_up.apply_translation((-(lo[0] + hi[0]) / 2, -(lo[1] + hi[1]) / 2, -lo[2]))
-    z_up.export(f'stl/{name}.stl')
+    os.makedirs(os.path.join(STL, stl_folder(name)), exist_ok=True)
+    z_up.export(os.path.join(STL, stl_folder(name), f'{name}.stl'))

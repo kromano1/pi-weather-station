@@ -1,7 +1,7 @@
 """Readings from a Lite node.
 
 The Lite build has no sensors on the station computer. A Raspberry Pi Pico 2 W
-with a BME688 (see lite/firmware) wakes every few minutes, publishes one raw
+with a BME688 (see firmware/pico) wakes every few minutes, publishes one raw
 reading to MQTT_TOPIC/lite and goes back to sleep. With SENSOR_SOURCE=lite the
 station's publisher (weather-publisher, the same service as the full build)
 receives them, checks them here, then stores and republishes them like its own

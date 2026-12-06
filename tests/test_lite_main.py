@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-FIRMWARE = Path(__file__).resolve().parents[1] / "lite" / "firmware"
+FIRMWARE = Path(__file__).resolve().parents[1] / "firmware" / "pico"
 
 
 class Slept(Exception):

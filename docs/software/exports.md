@@ -1,5 +1,7 @@
 # Exports
 
+<sub>[Docs](../README.md) › Software › Exports</sub>
+
 Run `sudo weatherctl exports` on the outdoor station and pick what to set up. Nothing is sent anywhere until you turn it on.
 
 ```text
@@ -11,6 +13,24 @@ sudo weatherctl logs nas          follow the NAS export log
 ```
 
 The dashboard's **Exports** page shows the same status, plus CSV, JSON and full-database downloads.
+
+![Exports](../images/exports.png)
+
+| Export | What it does |
+|---|---|
+| **NAS** (NFS or SMB) | Hourly job writes a CSV per finished day, a daily SQLite backup (keeps 14 by default) and `latest.json`. Mounted on demand, so the NAS can be off at night; missed days are caught up. |
+| Weather Underground, PWSweather | Personal weather station uploads (WU protocol over HTTPS). |
+| Windy | Windy Stations API v2 (2026), station password sent as a bearer token. |
+| WOW | WOW-BE (wow.meteo.be), the successor to the UK Met Office WOW. |
+| CWOP | Citizen Weather Observer Program over APRS-IS; feeds NOAA. |
+| openSenseMap | Open-data sensor map. |
+| InfluxDB 2.x | Line protocol for Grafana. |
+| Prometheus | `/metrics` on the dashboard, bearer-token protected. |
+| Home Assistant | MQTT discovery: sensors appear automatically. |
+| Uptime Kuma | Push heartbeat that goes down when readings stop. |
+| Webhook | JSON POST signed with HMAC-SHA256. |
+
+The dashboard also downloads CSV or JSON for any range, and a full SQLite backup.
 
 Where things live:
 

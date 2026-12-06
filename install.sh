@@ -611,7 +611,7 @@ summary() {
     if [[ ${SENSOR_SOURCE:-local} == lite ]]; then
       echo
       bold "Lite node"
-      info "Put these in the node's config.py (see docs/LITE.md):"
+      info "Put these in the node's config.py (see docs/lite/README.md):"
       info "  sudo weatherctl lite      prints the settings, including the password"
       info "  sudo weatherctl lite-ca   prints ca.py to copy onto the node"
     fi

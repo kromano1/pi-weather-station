@@ -37,7 +37,7 @@ Full station prints (sizes in mm, files in print orientation, no supports):
   mast-wedge           x3
   anemometer-adapter   x1
   display-tray         x1  (optional indoor display)
-Material, settings and assembly: docs/ASSEMBLY.md and hardware/3d-print/README.md
+Material, settings and assembly: docs/full/assembly.md and hardware/3d-print/README.md
 weather-station-parts.f3d is the Fusion design.
 The full-plate-*.3mf files have the parts already arranged on a 256 x 256 mm bed:
   plate 1 (white): 4 louvers         plate 2 (white): 2 louvers + shield-base
@@ -51,22 +51,29 @@ Lite station prints (sizes in mm, files in print orientation, no supports):
   shield-louver        x4
   shield-cap           x1
   solar-mount          x1  (solar build only: holds the Harbor Freight 57681 panel)
-White PETG or ASA for the shield parts. Build guide: docs/LITE.md
+  display-tray         x1  (the indoor Pi Zero 2 W + Rainbow HAT)
+Round pole (25-50 mm) instead of a wall or 4x4? Print these instead of lite-pod and
+solar-mount, and use two 1/2 in hose clamps for each:
+  lite-pod-pole        x1
+  solar-mount-pole     x1  (solar build only)
+White PETG or ASA for the shield parts. Build guide: docs/lite/README.md
 The lite-plate-*.3mf files have the parts already arranged on a 256 x 256 mm bed:
   plate 1 (white): 4 louvers   plate 2 (white): cap + lite-base
   plate 3 (any colour, e.g. black): lite-pod + solar-mount
+  or, for a pole, lite-plate-3-pole-pod-mount-black: lite-pod-pole + solar-mount-pole
 EOF
 zip_set "full-station-stl-$version.zip" "full-station-stl-$version" \
-  "$S/shield-louver.stl" "$S/shield-cap.stl" "$S/shield-base.stl" "$S/box-bracket.stl" \
-  "$S/mast-wedge.stl" "$S/anemometer-adapter.stl" "$S/display-tray.stl" \
-  hardware/3d-print/fusion/weather-station-parts.f3d hardware/3d-print/plates/full-plate-*.3mf \
+  "$S/shared/shield-louver.stl" "$S/shared/shield-cap.stl" "$S/full/shield-base.stl" "$S/full/box-bracket.stl" \
+  "$S/full/mast-wedge.stl" "$S/full/anemometer-adapter.stl" "$S/shared/display-tray.stl" \
+  hardware/3d-print/fusion/weather-station-parts.f3d hardware/3d-print/plates/full/*.3mf \
   "$notes/full/PRINT.txt"
 zip_set "lite-station-stl-$version.zip" "lite-station-stl-$version" \
-  "$S/lite-base.stl" "$S/lite-pod.stl" "$S/shield-louver.stl" "$S/shield-cap.stl" "$S/solar-mount.stl" \
-  hardware/3d-print/plates/lite-plate-*.3mf "$notes/lite/PRINT.txt"
+  "$S/lite/lite-base.stl" "$S/lite/lite-pod.stl" "$S/shared/shield-louver.stl" "$S/shared/shield-cap.stl" \
+  "$S/lite/solar-mount.stl" "$S/lite/lite-pod-pole.stl" "$S/lite/solar-mount-pole.stl" "$S/shared/display-tray.stl" \
+  hardware/3d-print/plates/lite/*.3mf "$notes/lite/PRINT.txt"
 zip_set "lite-firmware-$version.zip" "lite-firmware-$version" \
-  lite/firmware/main.py lite/firmware/bme688.py lite/firmware/bme280.py lite/firmware/mqtt_lite.py \
-  lite/firmware/config_example.py lite/README.md
+  firmware/pico/main.py firmware/pico/bme688.py firmware/pico/bme280.py firmware/pico/mqtt_lite.py \
+  firmware/pico/config_example.py firmware/pico/README.md
 rm -rf "$notes"
 
 ( cd dist && for f in *.tar.gz *.zip; do sha256sum "$f" > "$f.sha256"; done && cat ./*.sha256 )

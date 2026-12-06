@@ -1,8 +1,10 @@
 # Assembly guide
 
-How the 3D-printed parts, the electronics and the pole go together. Print the parts first: [hardware/3d-print](../hardware/3d-print/README.md). Electronics and wiring: [HARDWARE.md](HARDWARE.md).
+<sub>[Docs](../README.md) › [Full station](README.md) › Assembly</sub>
 
-![Assembled station](images/print/assembled.jpg)
+How the 3D-printed parts, the electronics and the pole go together. Print the parts first: [hardware/3d-print](../../hardware/3d-print/README.md). Electronics and wiring: [parts and wiring](hardware.md).
+
+![Assembled station](../images/print/assembled.jpg)
 
 Everything slides onto one pole. From the bottom:
 1. The radiation shield on its arm.
@@ -44,7 +46,7 @@ Each part on the pole is held by a printed wedge, and the shield stack presses t
 | Item | Qty | Used for |
 |---|---|---|
 | 1-1/4" EMT conduit | 1 | The pole. Length to suit your site |
-| Raculety 160 × 160 × 90 mm IP65 box (WW2038) | 1 | Electronics, with its glands and vent from [HARDWARE.md](HARDWARE.md) |
+| Raculety 160 × 160 × 90 mm IP65 box (WW2038) | 1 | Electronics, with its glands and vent from [parts and wiring](hardware.md) |
 | M4 × 12 pan-head self-tapping screws (or #8 × 1/2"), stainless | 4 | Box to bracket |
 | M5 × 12 bolts and nuts, stainless | 4 | Anemometer to adapter. Check the length against your anemometer's base |
 | UV-resistant cable ties | a few | Optional, for the Cat6 down the pole |
@@ -62,7 +64,7 @@ Printers differ a little, so test the two press fits before printing everything:
 
 ## 3. Radiation shield
 
-![Radiation shield](images/print/assembled-shield.jpg)
+![Radiation shield](../images/print/assembled-shield.jpg)
 
 1. **Sensor.** Plug the 400 mm STEMMA QT cable into one end of the BME688 board. Slide the board down between the two rails in the middle of the base, cable end first, so its edges run in the grooves. Feed the cable down through the hole under the board, then press it into the groove under the arm.
 2. **Louvers.** Press the first louver onto the four pegs on the base, skirt pointing down. Press the next one onto that, and so on for all six. Push each one straight down at all four pegs until its posts sit on the ones below.
@@ -72,9 +74,9 @@ The shield can be pulled apart again by working each louver off evenly.
 
 ## 4. Electronics box
 
-![Box on its bracket](images/print/assembled-box.jpg)
+![Box on its bracket](../images/print/assembled-box.jpg)
 
-1. Fit the electronics, glands and vent in the box as in [HARDWARE.md](HARDWARE.md#enclosure). Put the gland for the sensor cable on the bottom, toward the back.
+1. Fit the electronics, glands and vent in the box as in [parts and wiring](hardware.md#enclosure). Put the gland for the sensor cable on the bottom, toward the back.
 2. Lay the bracket with its pads up and set the box on them, back down and centred. The bracket works either way up; the two rings end up on the side away from the box.
 3. Drill **3.3 mm** through each of the box's four corner mounting holes into the bracket pads, about 8 mm deep.
 4. Drive the four M4 self-tapping screws from inside the box. Snug, not tight.
@@ -86,7 +88,7 @@ The shield can be pulled apart again by working each louver off evenly.
 
 ## 6. Put it on the pole
 
-![From behind](images/print/assembled-behind.jpg)
+![From behind](../images/print/assembled-behind.jpg)
 
 Everything slides down over the top of the pole, so do this before the anemometer goes on. With the pole lying down it's easiest to work from the top end.
 
@@ -109,16 +111,16 @@ To move anything later, tap its wedge up from underneath and slide the part.
 | Anemometer | Down inside the pole, out of the drilled hole and in through the other bottom gland |
 | Cat6 (PoE) | Up the pole to the bottom V3210 gland. Tie it to the pole every 30 cm |
 
-Leave a **drip loop** (a dip below the gland) on every cable so water drips off before it reaches the box. Wiring inside the box: [HARDWARE.md](HARDWARE.md#wiring).
+Leave a **drip loop** (a dip below the gland) on every cable so water drips off before it reaches the box. Wiring inside the box: [parts and wiring](hardware.md#wiring).
 
 ## 8. Indoor display
 
-![Display tray](images/print/display-tray.jpg)
+![Display tray](../images/print/display-tray.jpg)
 
 1. Set the Pi Zero 2 W on the four short posts so the pins go through its mounting holes. Its micro-USB ports face the wide notch in the front wall, and its SD card the notch in the left wall.
 2. Push the Rainbow HAT straight down onto the Zero's GPIO header. Its edges push past the lips on the tray walls and click under them, and its front corners sit on the two tall posts.
 3. To take it apart, spread one wall slightly and lift the HAT out.
-4. Power it through the notch. Software: [README](../README.md#install), role "indoor display".
+4. Power it through the notch. Software: [README](../software/install.md), role "indoor display".
 
 ## 9. Checks
 

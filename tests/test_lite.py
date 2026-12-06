@@ -14,7 +14,7 @@ from weatherstation.display import pages, sanitize
 from weatherstation.lite import parse_reading
 from weatherstation.publisher import build_record
 
-FIRMWARE = Path(__file__).resolve().parents[1] / "lite" / "firmware"
+FIRMWARE = Path(__file__).resolve().parents[1] / "firmware" / "pico"
 sys.path.insert(0, str(FIRMWARE))
 import bme280  # noqa: E402
 import bme688  # noqa: E402

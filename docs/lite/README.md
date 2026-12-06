@@ -1,5 +1,7 @@
 # Lite station
 
+<sub>[Docs](../README.md) › Lite station</sub>
+
 A smaller, cheaper build for anyone who doesn't need wind or rain: one **BME688** (temperature, humidity, pressure and gas) on a **Raspberry Pi Pico 2 W**, running from **two AA batteries or a small solar panel**. No mains power or network cable goes outside.
 
 The Pico wakes every 5 minutes, takes a reading, sends it over Wi-Fi and goes back to sleep. Indoors, **the Pi Zero 2 W with the Rainbow HAT runs everything else**:
@@ -11,7 +13,7 @@ The Pico wakes every 5 minutes, takes a reading, sends it over Wi-Fi and goes ba
 
 That's the same as the full build, with wind left out. There is no second computer.
 
-![Lite station](images/print/lite-assembled.jpg)
+![Lite station](../images/print/lite-assembled.jpg)
 
 | | Full station | Lite station |
 |---|---|---|
@@ -20,9 +22,9 @@ That's the same as the full build, with wind left out. There is no second comput
 | Power outside | PoE (network cable) | 2 × AA lithium, or a solar panel and 18650 cell |
 | Readings | Every 60 s | Every 5 min (adjustable) |
 | Indoors | Pi Zero 2 W + Rainbow HAT display (optional) | Pi Zero 2 W + Rainbow HAT: the display **and** the station software |
-| Parts cost | See [HARDWARE.md](HARDWARE.md) | **about $54–66** |
+| Parts cost | See [parts and wiring](../full/hardware.md) | **about $54–66** |
 
-![Dashboard for a Lite station](images/lite-dashboard.jpg)
+![Dashboard for a Lite station](../images/lite-dashboard.jpg)
 
 The dashboard hides the wind cards and replaces the Pi's CPU temperature with the node's battery level.
 
@@ -36,8 +38,8 @@ Prices are approximate (US, late 2026). Choose **battery** or **solar**.
 |---|---|---|
 | Raspberry Pi Pico 2 W | $7 | With headers is easiest |
 | Adafruit BME688 (#5046) | $19.95 | Same sensor as the full build. A BME680, BME280 or BMP280 board also works (see [Other sensors](#other-sensors)) |
-| Raspberry Pi Zero 2 W + Pimoroni Rainbow HAT | — | Indoors: the same display as the full build, which also runs the station software. Print the `display-tray` for it (in the full-station zip) |
-| Printed parts | ~190 g PETG/ASA (+55 g for the solar mount) | lite-base, lite-pod, 4 × shield-louver, 1 × shield-cap, and for the solar build the solar-mount: all in `lite-station-stl.zip` on the [Releases page](https://github.com/kromano1/pi-weather-station/releases/latest), or in [hardware/3d-print](../hardware/3d-print/README.md#lite-station) |
+| Raspberry Pi Zero 2 W + Pimoroni Rainbow HAT | — | Indoors: the same display as the full build, which also runs the station software. Print the `display-tray` for it (in both STL zips) |
+| Printed parts | ~190 g PETG/ASA (+55 g for the solar mount) | lite-base, lite-pod, 4 × shield-louver, 1 × shield-cap, and for the solar build the solar-mount: all in `lite-station-stl.zip` on the [Releases page](https://github.com/kromano1/pi-weather-station/releases/latest), or in [hardware/3d-print](../../hardware/3d-print/README.md#lite-station) |
 | IP65 ABS junction box, about 100 × 68 × 50 mm, with mounting ears | ~$8 for 2 | Holds the Pico (and the AA holder in the battery build). Any similar box works; plastic, not metal, so Wi-Fi gets through |
 | 2 × PG7 cable glands (3–6.5 mm cable) | ~$3 | Often included with the box. One for the sensor cable, one for the power lead |
 | STEMMA QT cable, 300 mm or longer | ~$1 | Runs from the sensor down to the box. Cut one end and solder it to the Pico, so it fits through the gland. This replaces the 150 mm cable |
@@ -82,11 +84,11 @@ These are estimates. Your Wi-Fi signal and interval change them, so watch the ba
 
 ## 2. Wiring
 
-![Lite pod](images/print/lite-pod.jpg)
+![Lite pod](../images/print/lite-pod.jpg)
 
-![Lite wiring: battery](images/wiring-lite-battery.png)
+![Lite wiring: battery](../images/wiring-lite-battery.png)
 
-![Lite wiring: solar](images/wiring-lite-solar.png)
+![Lite wiring: solar](../images/wiring-lite-solar.png)
 
 **Sensor (both versions).** The BME688 sits in the shield. Its cable drops through the hole in the lite-base, through the open pod, and into the box through a cable gland.
 
@@ -167,7 +169,7 @@ For option B:
 
 Keep the panel off to the side rather than straight over the shield. Shade on the shield is fine, but a panel right above it heats the air the sensor measures.
 
-![Lite station with the solar panel](images/print/lite-solar.jpg)
+![Lite station with the solar panel](../images/print/lite-solar.jpg)
 
 The socket's bore is 18.4 mm, for a stake tube just under 18 mm (it has to fit the panel's 18 mm socket). Measure yours first: if it's looser than that, the set screw takes up the slack; if it's tighter, tell me the size and I'll change `SOCKET_ID`.
 
@@ -208,13 +210,13 @@ Keep the Pi Zero somewhere with good Wi-Fi. The Pico has to reach it, and you'll
 ## 4. Flash the Pico
 
 1. Hold **BOOTSEL**, plug the Pico 2 W into USB and copy the **MicroPython** firmware for the Pico 2 W (`RPI_PICO2_W`, version 1.24 or newer) from [micropython.org](https://micropython.org/download/RPI_PICO2_W/) onto the drive that appears.
-2. Get the firmware: `lite-firmware.zip` from the [Releases page](https://github.com/kromano1/pi-weather-station/releases/latest), or the [lite/firmware](../lite/firmware) folder. Copy `config_example.py` to `config.py` and fill in:
+2. Get the firmware: `lite-firmware.zip` from the [Releases page](https://github.com/kromano1/pi-weather-station/releases/latest), or the [firmware/pico](../../firmware/pico) folder. Copy `config_example.py` to `config.py` and fill in:
    - your Wi-Fi network: 2.4 GHz only
    - the lines from `weatherctl lite`
    - `BATTERY = "aa2"` for two AAs, or `"liion"` for solar
 3. Copy the six files onto the Pico, with Thonny or mpremote:
    ```bash
-   cd lite-firmware-1.3.0          # or lite/firmware in the repo
+   cd lite-firmware-1.3.0          # or firmware/pico in the repo
    mpremote cp main.py bme688.py bme280.py mqtt_lite.py config.py ca.py :
    ```
 4. Press reset. On USB power the node **stays awake**: it takes a reading on its normal schedule, prints it, and waits instead of deep-sleeping, so the USB console stays connected. A reading should appear on the dashboard within a few seconds. (It doesn't report a battery level on USB, since it would only be measuring the USB supply.)
@@ -228,9 +230,9 @@ If the node can't reach Wi-Fi or the station, it keeps its readings (up to a day
 
 ## 5. Print and assemble
 
-Print **4 × shield-louver**, **1 × shield-cap**, **lite-base** and **lite-pod**, plus the **solar-mount** for the solar build (the louvers and cap are the same parts as the full station's). Going on a round pole (25–50 mm)? Print **lite-pod-pole** and **solar-mount-pole** instead of the lite-pod and solar-mount: same parts, with a V-block that clamps to the pole. Use white PETG or ASA for the shield and any colour for the pod. The pod is just the shield's mount: the electronics go in the box. Settings are in [hardware/3d-print](../hardware/3d-print/README.md).
+Print **4 × shield-louver**, **1 × shield-cap**, **lite-base** and **lite-pod**, plus the **solar-mount** for the solar build (the louvers and cap are the same parts as the full station's). Going on a round pole (25–50 mm)? Print **lite-pod-pole** and **solar-mount-pole** instead of the lite-pod and solar-mount: same parts, with a V-block that clamps to the pole. Use white PETG or ASA for the shield and any colour for the pod. The pod is just the shield's mount: the electronics go in the box. Settings are in [hardware/3d-print](../../hardware/3d-print/README.md).
 
-![Exploded view](images/print/lite-exploded.jpg)
+![Exploded view](../images/print/lite-exploded.jpg)
 
 1. **Mount the pod.** Hold its back plate against a wall, fence or post, with the shield side facing out into open air. On anything at least 140 mm wide, drive two screws through the ears (they sit outside the pod so a screwdriver can reach them). On a 4×4 post, thread two long zip ties or hose clamps through the tunnels behind the pod and pull them tight. On a round pole, use lite-pod-pole: sit its V-groove on the pole, run a hose clamp through each slot and round the pole, and tighten. Mount it about 1.5 m up, away from walls that get sun, and over grass rather than paving if you can.
 2. **Mount the box** on the same post or wall just below the pod, cable glands facing down, by its own ears. Fit the Pico (and the AA holder in the battery build) inside, with foam tape.
@@ -239,7 +241,7 @@ Print **4 × shield-louver**, **1 × shield-cap**, **lite-base** and **lite-pod*
 
 To change batteries, open the box. To service the sensor, pull the shield straight up off the pod: the louvers, base and sensor come off together.
 
-![Back of the Lite station](images/print/lite-assembled-back.jpg)
+![Back of the Lite station](../images/print/lite-assembled-back.jpg)
 
 ## Notes
 
