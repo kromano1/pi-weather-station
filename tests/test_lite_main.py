@@ -1,0 +1,108 @@
+"""Lite firmware main.py: staying awake on USB power, deep-sleeping otherwise.
+
+main.py runs on MicroPython, so the hardware modules (machine, network, config)
+are replaced with small fakes here."""
+import importlib
+import sys
+import types
+from pathlib import Path
+
+import pytest
+
+FIRMWARE = Path(__file__).resolve().parents[1] / "lite" / "firmware"
+
+
+class Slept(Exception):
+    """Raised by the fake deepsleep / sleep_ms to end main()'s loop."""
+
+
+@pytest.fixture
+def fw(monkeypatch, tmp_path):
+    hw = types.SimpleNamespace(vbus=0, vsys_raw=40000, pins=[], deepsleep=None, sleeps=[])
+
+    class Pin:
+        IN, OUT, PULL_UP = 0, 1, 2
+
+        def __init__(self, id, mode=None, pull=None, value=None):
+            self.id = id
+            hw.pins.append(id)
+
+        def value(self):
+            if self.id == "WL_GPIO2":
+                return hw.vbus
+            return 1   # maintenance jumper not fitted (pulled up)
+
+    class ADC:
+        def __init__(self, ch):
+            pass
+
+        def read_u16(self):
+            return hw.vsys_raw
+
+    def deepsleep(ms):
+        hw.deepsleep = ms
+        raise Slept()
+
+    machine = types.ModuleType("machine")
+    machine.Pin, machine.ADC, machine.deepsleep = Pin, ADC, deepsleep
+    machine.reset = lambda: None
+    config = types.ModuleType("config")
+    config.MQTT_HOST = "station"
+    config.BATTERY = "liion"
+    monkeypatch.setitem(sys.modules, "machine", machine)
+    monkeypatch.setitem(sys.modules, "network", types.ModuleType("network"))
+    monkeypatch.setitem(sys.modules, "config", config)
+    monkeypatch.syspath_prepend(str(FIRMWARE))
+    monkeypatch.chdir(tmp_path)          # queue.json / state.json land here
+    sys.modules.pop("main", None)
+    main = importlib.import_module("main")
+
+    monkeypatch.setattr(main, "read_sensor", lambda: {"temp_c": 20.0, "humidity": 50.0, "pressure_hpa": 1013.0})
+    sent = []
+    monkeypatch.setattr(main, "wifi_up", lambda start: types.SimpleNamespace(status=lambda k: -60))
+    monkeypatch.setattr(main, "wifi_down", lambda w: None)
+    monkeypatch.setattr(main, "set_clock", lambda: None)
+    monkeypatch.setattr(main, "send", lambda batch, rssi: sent.append(batch) or len(batch))
+
+    def sleep_ms(ms):
+        hw.sleeps.append(ms)
+        raise Slept()
+    import time as _t
+    fake_time = types.SimpleNamespace(
+        ticks_ms=lambda: int(_t.monotonic() * 1000),
+        ticks_diff=lambda a, b: a - b,
+        sleep_ms=sleep_ms, sleep=lambda s: None, time=_t.time, localtime=_t.localtime)
+    monkeypatch.setattr(main, "time", fake_time)
+    hw.main, hw.sent = main, sent
+    return hw
+
+
+def test_on_battery_it_reports_the_battery_and_deep_sleeps(fw):
+    with pytest.raises(Slept):
+        fw.main.main()
+    assert fw.deepsleep is not None and not fw.sleeps
+    assert "battery_v" in fw.sent[0][0]
+
+
+def test_on_usb_it_stays_awake_and_does_not_report_vsys_as_the_battery(fw):
+    fw.vbus = 1
+    with pytest.raises(Slept):
+        fw.main.main()
+    assert fw.deepsleep is None and fw.sleeps        # light sleep: the REPL stays up
+    r = fw.sent[0][0]
+    assert "temp_c" in r and "battery_v" not in r and "battery_pct" not in r
+
+
+def test_usb_is_checked_after_the_battery_is_measured(fw):
+    # GPIO29 shares the wireless chip's pins: VBUS sense (WL_GPIO2) must come after it.
+    with pytest.raises(Slept):
+        fw.main.main()
+    assert 29 in fw.pins and "WL_GPIO2" in fw.pins
+    assert fw.pins.index(29) < fw.pins.index("WL_GPIO2")
+
+
+def test_usb_power_never_triggers_low_battery_mode(fw):
+    fw.vbus, fw.vsys_raw = 1, 20000                  # would read as a flat cell
+    with pytest.raises(Slept):
+        fw.main.main()
+    assert fw.sent and not fw.main.load_state().get("low")

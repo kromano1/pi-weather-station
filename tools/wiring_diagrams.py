@@ -151,8 +151,8 @@ def full():
 # --------------------------------------------------------------------------- Lite: Pico parts shared by both
 def pico_core(d, power_note, box_x=560):
     d.region(box_x, 180, 1380 - box_x, 900, "IP65 junction box (about 100 × 68 × 50 mm)")
-    d.box(640, 250, 420, 760, "board", "Pico 2 W", ("MicroPython", "deep-sleeps between readings"))
-    left = {"VSYS · 39": 380, "GND · 38": 440, "GP22 · 29": 900, "GND · 28": 960}
+    d.box(640, 250, 420, 760, "board", "Pico 2 W", ("MicroPython", "deep-sleeps on battery"))
+    left = {"VSYS · 39": 380, "GND · 38": 440}
     right = {"3V3 OUT · 36": 380, "GND · 38": 440, "GP4 (SDA) · 6": 500, "GP5 (SCL) · 7": 560}
     for l, y in left.items():
         d.pin(640, y, l, "l")
@@ -167,16 +167,16 @@ def pico_core(d, power_note, box_x=560):
     d.text(1220, 350, "STEMMA QT cable, ≥ 300 mm", 13, BLUE, ha="center")
     d.text(1220, 600, "out through a PG7 gland;", 13, "#555555", ha="center")
     d.text(1220, 625, "end cut, soldered to the Pico", 13, "#555555", ha="center")
-    # maintenance jumper
-    d.wire([(640, 900), (600, 900), (600, 960), (640, 960)], GREY, dashed=True, lw=2.5)
-    d.box(160, 860, 360, 140, "note", "Maintenance jumper", ("GP22 to GND = stay awake on USB", "remove before deploying"))
-    d.wire([(520, 930), (600, 930)], GREY, dashed=True, lw=2)
+    # USB: no jumper needed
+    d.ax.plot([850], [1010], "o", ms=7, color="#444444", zorder=5)
+    d.text(850, 985, "USB", 13.5, "#222222", ha="center")
+    d.box(150, 860, 380, 150, "note", "Plugged into USB?", ("it stays awake (no deep sleep):", "Thonny Stop / Ctrl+C for the REPL"))
     d.box(1460, 870, 480, 190, "note", "Config (config.py)", power_note)
 
 
 def lite_battery():
     d = Fig("Lite station wiring: battery (2 × AA)",
-            "Red = power · Black = ground · Blue/Yellow = I²C SDA/SCL (STEMMA QT) · Grey dashed = optional")
+            "Red = power · Black = ground · Blue/Yellow = I²C SDA/SCL (STEMMA QT)")
     pico_core(d, box_x=40, power_note=("BATTERY_TYPE = \"aa2\"", "BATTERY_PIN = 29 (reads VSYS)",
                              "BATTERY_OFFSET = 0.25", "(the diode's drop)"))
     d.box(80, 300, 330, 220, "power", "2 × AA holder", ("lithium AA (Energizer L91)", "inside the box"))
@@ -192,7 +192,7 @@ def lite_battery():
 def lite_solar():
     d = Fig("Lite station wiring: solar (Harbor Freight 57681 panel)",
             "Red = power · Black = ground · Blue/Yellow = I²C SDA/SCL (STEMMA QT) · "
-            "Orange = panel · Grey dashed = optional")
+            "Orange = panel")
     pico_core(d, power_note=("BATTERY_TYPE = \"liion\"", "BATTERY_PIN = 29 (reads VSYS,",
                            "which is the cell itself)", "Option B: BATTERY_PIN = 26"))
     d.region(30, 180, 500, 640, "Panel's own box (option A)")

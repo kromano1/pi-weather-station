@@ -38,4 +38,5 @@ TEMP_OFFSET = 0.0         # degrees C added to the temperature, if you calibrate
 # LOW_BATTERY_SLEEP = 3600
 BATTERY_OFFSET = 0.0      # volts added to the battery reading, to match a multimeter
 
-DEBUG = False             # True: print to the USB console and stay awake between readings
+DEBUG = False             # True: stay awake between readings even on battery (on USB power
+                          # it always stays awake, so this is rarely needed)

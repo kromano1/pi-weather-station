@@ -200,14 +200,17 @@ Keep the Pi Zero somewhere with good Wi-Fi. The Pico has to reach it, and you'll
    - your Wi-Fi network: 2.4 GHz only
    - the lines from `weatherctl lite`
    - `BATTERY = "aa2"` for two AAs, or `"liion"` for solar
-3. Put a **jumper from GP22 (pin 29) to GND** while you work on it (maintenance mode: the node doesn't run or sleep, so USB stays connected).
-4. Copy the five files onto the Pico, with Thonny or mpremote:
+3. Copy the five files onto the Pico, with Thonny or mpremote:
    ```bash
    cd lite-firmware-1.3.0          # or lite/firmware in the repo
    mpremote cp main.py bme688.py mqtt_lite.py config.py ca.py :
    ```
-5. To test with the USB console, set `DEBUG = True` in config.py, remove the jumper and press reset. It prints each reading and stays awake. A reading should appear on the dashboard within a few seconds.
-6. Set `DEBUG = False` (DEBUG keeps the Pico awake and empties the batteries), copy config.py again, remove the jumper and connect the battery.
+4. Press reset. On USB power the node **stays awake**: it takes a reading on its normal schedule, prints it, and waits instead of deep-sleeping, so the USB console stays connected. A reading should appear on the dashboard within a few seconds. (It doesn't report a battery level on USB, since it would only be measuring the USB supply.)
+5. Unplug USB and connect the battery. From the next wake it deep-sleeps between readings.
+
+**Changing files later:** plug the Pico into USB and it stays awake. In Thonny press **Stop** (or Ctrl+C in mpremote) to get the prompt, then copy the new files and press reset. If the Pico is running on the battery when you plug USB in, it notices at its next wake (within 5 minutes); press reset to make it notice straight away.
+
+Optional: a jumper from GP22 (pin 29) to GND at power-up stops the firmware from running at all, if you ever need the prompt without it taking readings.
 
 If the node can't reach Wi-Fi or the station, it keeps its readings (up to a day's worth) and sends them with their original times once it can.
 

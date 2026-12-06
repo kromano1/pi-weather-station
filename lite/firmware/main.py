@@ -41,6 +41,7 @@ LOW_BATTERY_V = cfg("LOW_BATTERY_V", _low_def[0])
 RESUME_BATTERY_V = cfg("RESUME_BATTERY_V", _low_def[1] if _low_def[1] else (LOW_BATTERY_V or 0) + 0.2)
 LOW_BATTERY_SLEEP = max(INTERVAL, int(cfg("LOW_BATTERY_SLEEP", 3600)))
 DEBUG = cfg("DEBUG", False)
+ON_USB = False                      # set each wake by run_once()
 
 
 def log(*a):
@@ -221,7 +222,13 @@ def run_once():
     except Exception as e:
         log("sensor", e)
         reading["error"] = "sensor"
-    v = battery_volts()
+    global ON_USB
+    # Already awake on USB from the last loop: the wireless chip is up, so GPIO29 can't
+    # be read (and on USB it only shows the USB supply anyway).
+    v = None if (ON_USB and cfg("BATTERY_PIN", 29) == 29) else battery_volts()
+    ON_USB = usb_powered()
+    if ON_USB and cfg("BATTERY_PIN", 29) == 29:
+        v = None   # VSYS is the USB supply, not the battery: don't report or act on it
     if v is not None:
         reading["battery_v"] = v
         pct = battery_percent(v, cfg("BATTERY", "liion"))
@@ -235,7 +242,7 @@ def run_once():
         q["age"] = q.get("age", 0) + slept
     batch = queue + ([reading] if "temp_c" in reading else [])
 
-    low = low_battery(v, state.get("low", False))
+    low = low_battery(v, state.get("low", False)) if not ON_USB else False
     if low != state.get("low", False):
         log("low-battery mode", "on" if low else "off", v)
     if low:
@@ -275,6 +282,17 @@ def sleep_ms_until_next(start, seconds):
     return max(5000, seconds * 1000 - used)
 
 
+def usb_powered():
+    """True when USB power (VBUS) is present. On the Pico W / 2 W, VBUS sense is on the
+    wireless chip (WL_GPIO2), so this powers that chip up: call it only after the battery
+    has been measured on GPIO29. Batteries and the solar charger feed VSYS, not VBUS, so
+    this is only true with a USB cable plugged in."""
+    try:
+        return machine.Pin("WL_GPIO2", machine.Pin.IN).value() == 1
+    except Exception:
+        return False
+
+
 def maintenance_mode():
     """GP22 jumpered to GND at power-up: don't run or sleep, so you can reach the
     REPL over USB to change files (Thonny, mpremote)."""
@@ -285,21 +303,26 @@ def maintenance_mode():
 
 
 def main():
+    """On battery or solar: one reading, then deep sleep. On USB power (or with DEBUG):
+    keep taking readings on the same schedule but stay awake, so the REPL stays
+    reachable. Press Ctrl+C (Thonny's Stop) to get the prompt and edit files."""
     if maintenance_mode():
         return
-    start = time.ticks_ms()
     # (No LED: on the Pico 2 W it's driven by the wireless chip, which must stay off
     # until the battery has been measured.)
-    seconds = INTERVAL
-    try:
-        seconds = run_once()
-    except Exception as e:  # never stay awake because of a bug: sleep and try again
-        log("error", e)
-    if DEBUG:
-        # Stay connected to the USB console while testing.
-        time.sleep_ms(sleep_ms_until_next(start, seconds))
-        machine.reset()
-    machine.deepsleep(sleep_ms_until_next(start, seconds))
+    while True:
+        start = time.ticks_ms()
+        seconds = INTERVAL
+        try:
+            seconds = run_once()
+        except Exception as e:  # never stay awake because of a bug: sleep and try again
+            log("error", e)
+        wait = sleep_ms_until_next(start, seconds)
+        if not (ON_USB or DEBUG):
+            machine.deepsleep(wait)
+        print("On USB power: staying awake. Ctrl+C for the REPL; next reading in %d s." % (wait // 1000))
+        time.sleep_ms(wait)
 
 
-main()
+if __name__ == "__main__":
+    main()
