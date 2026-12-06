@@ -49,14 +49,16 @@ Prices are approximate (US, late 2026). Choose **battery** or **solar**.
 | Energizer Ultimate Lithium AA, 8-pack | ~$24 | Lithium, not alkaline: works to −40 °C and holds voltage in the cold |
 | 1N5817 Schottky diode | <$1 | Optional. Protects the batteries if USB is plugged in with them fitted |
 
-### Solar version: about $50
+### Solar version: about $50 (about $43 with option A)
 
 | Part | Price | Notes |
 |---|---|---|
 | Harbor Freight 75-lumen solar spotlight (57681) | $14.97 | Use its **solar panel** (7 × 5 × 1 in) and the **18650 cell** (3.7 V, 2000 mAh) inside the panel's box. The lamp isn't needed |
-| Adafruit bq25185 USB/DC/solar charger | ~$7 | Charges the 18650 from a ~5 V panel; its output powers the Pico |
-| 2 × 100 kΩ resistors | — | Battery voltage divider (see wiring) |
-| 18650 holder | ~$2 | If the cell from the light has no leads you can reuse |
+| Adafruit bq25185 USB/DC/solar charger | ~$7 | Option B only. Charges the 18650 from a ~5 V panel; its output powers the Pico |
+| 2 × 100 kΩ resistors | — | Option B only. Battery voltage divider (see wiring) |
+| 18650 holder | ~$2 | Option B only, if the cell from the light has no leads you can reuse |
+
+With **option A** (keep the light's own charger, see wiring) you need none of these three: the solar build is then just the light, about $15.
 
 The Harbor Freight panel's wattage isn't published; it's roughly 1–2 W. That is plenty: the node uses about **0.15 Wh a day**, and even a dull December day in New England gives several times that. If you'd rather buy a panel, any 5–6 V panel of 1 W or more works with the bq25185 (Adafruit's 6 V panels need their bq24074 charger instead, ~$15).
 
@@ -96,7 +98,26 @@ These are estimates. Your Wi-Fi signal and interval change them, so watch the ba
 
 Without the diode, **take the batteries out before plugging in USB**: the USB supply would otherwise push current into the non-rechargeable cells. With the diode, set `BATTERY_OFFSET = 0.25` in config.py to make up for its voltage drop.
 
-**Solar version.**
+**Solar version.** There are two ways to wire it. The first keeps the light's own charger board and needs no extra parts; the second replaces it with the bq25185.
+
+**Solar, option A: keep the light's charger (simplest).** The light's board already charges the 18650 from the panel. What it can't do is power the Pico: its output only switches on at dusk, for the lamp. So leave the board charging the cell, and take the Pico's power straight from the battery holder instead.
+
+| From | To |
+|---|---|
+| 18650 holder + tab | Pico VSYS, pin 39 |
+| 18650 holder − tab | Pico GND, pin 38 |
+
+1. Undo the screws on the back of the panel's box and lift the lid. Take the 18650 out of its holder before you solder anything.
+2. Leave the solar panel's two wires on the light's board. If you've cut them, solder them back.
+3. Unsolder the lamp cable (the black twin cable to the lamp head) from the board, and solder its two wires to the holder's + and − tabs, next to the board's own red and black wires. Mark which wire went to +.
+4. Put the cell back. The cable should read about 3.7 V, and stay there with the panel covered and with the on/off switch either way. (Indoors the panel itself only reads about 2 V; it needs sun, about 5–6 V, to charge.)
+5. Cover the tab joints with hot glue or tape, close the box and cut the lamp head off. The lamp cable now carries the battery to the Pico.
+
+Leave `BATTERY_PIN = 29` (the default): VSYS is now the cell itself, so no divider is needed. After a sunny day, check that the cell stops at about 4.2 V. If it climbs past about 4.25 V, the board isn't cutting off the charge: use option B instead.
+
+The Pico now runs from the cell directly, so the board's own low-voltage cutoff (if it had one) no longer protects it. The firmware's low-battery mode below 3.30 V is what slows the drain through a long dark spell.
+
+**Solar, option B: bq25185 charger.**
 
 | From | To |
 |---|---|
@@ -109,11 +130,21 @@ Without the diode, **take the batteries out before plugging in USB**: the USB su
 The divider reads the cell itself. The charger's output can read above the battery voltage while the panel is charging, so the Pico's own VSYS reading would always look full. Set `BATTERY_PIN = 26` in config.py.
 
 **The 57681's panel box holds the battery.** The 18650 and the light's own controller are inside the panel's box, the part with the on/off switch and the "Contains Li-Ion battery" label. Undo the screws on its back.
+For option B:
 1. Take out the 18650 for the charger.
 2. Disconnect the solar cells' two wires from the light's circuit board, and connect them to the charger's input. Check which wire is + with a meter in sunlight: around 5–6 V.
-3. Leave the light's circuit board out. It only switches the lamp on at dusk, so it can't power the Pico.
+3. Leave the light's circuit board out.
 
 Lead the wires into the pod through the 7 mm hole in its floor.
+
+**Keeping the Pico dry.** The pod isn't sealed: the shield's cap and louvers keep rain off it, and a drain hole in its floor lets out any water. Before deploying, seal the cable holes with hot glue or silicone (leave the drain hole open), give the BME688 cable a drip loop inside the shield, and coat the Pico with conformal coating or clear nail polish, keeping it off the BOOTSEL button, the USB port and the antenna.
+
+**Or use a waterproof box.** For a sealed alternative, put the Pico in a small IP65 ABS junction box, about 100 × 68 × 50 mm with mounting ears, on the post below the shield. Add:
+- 2 × PG7 cable glands (3–6.5 mm cable), one for the BME688 cable and one for the battery lead, in the bottom face so water runs off the cables
+- a STEMMA QT cable of 300 mm or more, since the box sits further from the shield than the pod; cut one end and solder it to the Pico to pass it through the gland
+- a silica gel pack, against condensation
+
+Wi-Fi works through a plastic lid, not a metal one. The lite-pod still mounts the shield, so print it and mount the box just below it.
 
 **Mounting the panel.** Print the **solar-mount**: a stake on an arm, which takes the panel's own socket. Fix the mount to the same post as the station, at least 30 cm above the cap: two #8 screws, or zip ties or hose clamps through the side holes on a 4×4 or a pole.
 1. Slide the panel's socket down onto the spigot, so the tab inside the socket drops into one of the four grooves. The groove you pick sets which way the panel faces: point it south, and away from the post.

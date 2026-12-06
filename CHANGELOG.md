@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Lite guide: a simpler solar wiring (option A) that keeps the light's own charger board and powers the Pico straight from the 18650 holder, with no bq25185 or divider; notes on keeping the pod dry; and a sealed alternative, an IP65 junction box with cable glands.
+
 ## 1.3.0
 
 **Lite station:** an optional battery or solar build without wind sensors ([docs/LITE.md](docs/LITE.md)).

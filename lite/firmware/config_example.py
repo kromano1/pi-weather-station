@@ -25,8 +25,9 @@ BME688_ADDRESS = 0x77     # 0x76 if the board's address jumper is bridged
 
 GAS = True                # read the gas sensor (raw resistance; heater runs 150 ms per reading)
 BATTERY = "liion"         # "liion": solar build (18650 + charger); "aa2": 2 x lithium AA in series
-BATTERY_PIN = 29          # 29 = read VSYS (AA build). Solar build: 26, with two 100k resistors
-                          # from the cell's + to GP26 to GND (see the guide)
+BATTERY_PIN = 29          # 29 = read VSYS (AA build, and solar option A: cell wired straight to VSYS).
+                          # Solar option B (bq25185): 26, with two 100k resistors from the
+                          # cell's + to GP26 to GND (see the guide)
 BATTERY_DIVIDER = 2.0     # only for pins 26-28: (top + bottom) / bottom
 TEMP_OFFSET = 0.0         # degrees C added to the temperature, if you calibrate against a reference
 # Low-battery mode (solar build): below LOW_BATTERY_V, stop using Wi-Fi and log a
