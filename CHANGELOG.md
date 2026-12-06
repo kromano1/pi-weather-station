@@ -2,7 +2,8 @@
 
 ## Unreleased
 
-- Solar mount: the arm now ends in a socket for the light's own stake tube (the panel goes on the stake as it came), 135 mm out from the wall instead of 75 mm so the panel clears it. Thicker arm with a rib and a bigger gusset; drain hole; set screw.
+- Solar mount: a short arm ending in a socket for the light's own stake tube (the panel goes on the stake as it came). The socket leans out from the wall at 45°, so the stake carries the panel about 135 mm out and the panel clears the wall: the part is 83 mm deep instead of 156 and uses about 40 % less filament. Drain hole and set screw.
+- Lite pole option: lite-pod-pole and solar-mount-pole, V-block versions of the pod and solar mount for a 25–50 mm round pole, held by ½ in hose clamps. Print them instead of the wall parts (plate lite-plate-3-pole-pod-mount-black).
 - Dashboard charts: units on the y-axis, time ticks on round hours/days/months, and a minimum scale so small changes don't fill the chart (humidity and gas stay within 0-100 % / above 0; wind starts at 0). The temperature and air-quality sparklines show their top and bottom values and start and end times, with the same minimum scale. Shaded areas fill to the bottom of the chart instead of to zero.
 - Dashboard: charts update in place on each refresh instead of being rebuilt (no flicker every minute), and a slow reply for a range you've already left is ignored.
 - Lite node on USB power (no battery reading) is still recognised as a Lite node by the dashboard and the Rainbow HAT, and the battery card says "On USB power".

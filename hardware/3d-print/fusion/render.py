@@ -117,6 +117,7 @@ FULL_INST = [
 
 
 def build_meshes(names):
+    import numpy as np
     import backend_trimesh as be
     G = {k: getattr(be, k) for k in ('box', 'cyl', 'U', 'D', 'I', 'xform')}
     exec(open(os.path.join(HERE, 'parts_v2.py')).read(), G)
@@ -129,11 +130,16 @@ def build_meshes(names):
             out[n] = be.cyl((0, -500, -26.2), (0, 700, -26.2), 19.2)
         elif n == 'box':
             out[n] = be.box((0, 0, 45), (160, 160, 90))
-        elif n == 'panel':                      # Harbor Freight 57681 panel, 7 x 5 x 1 in, tilted 45 deg
-            s2 = 0.5 ** 0.5
-            out[n] = be.box((63, 360 + 12 + 140 + 40, (ARM_L - 66) + 20), (178, 127, 25), (1, 0, 0), (0, s2, -s2))
-        elif n == 'stake':                      # the light's own stake tube in the mount's socket
-            out[n] = be.cyl((0, 360 + 16, ARM_L - 66), (0, 360 + 12 + 140, ARM_L - 66), 8.9)
+        elif n in ('panel', 'stake'):           # the light's own stake in the mount's 45-degree socket,
+            p0, d = G['socket_axis']()          # and the 57681 panel (7 x 5 x 1 in) on its far end
+            off = np.array((0.0, 360.0, -66.0))  # the mount's place in the lite-solar job
+            a = np.array(p0) + np.array(d) * G['FLOOR_T'] + off
+            top = np.array(p0) + np.array(d) * (G['FLOOR_T'] + G['STAKE_L']) + off
+            if n == 'stake':
+                out[n] = be.cyl(tuple(a), tuple(top), 8.9)
+            else:
+                s2 = 0.5 ** 0.5
+                out[n] = be.box(tuple(top + (63, 40, 20)), (178, 127, 25), (1, 0, 0), (0, s2, -s2))
         elif n == 'tall-post':                  # a 4x4 post behind the station and the panel
             out[n] = be.box((0, 170, -82), (89, 700, 20))
         elif n == 'pole':                       # a 42 mm (1.25 in mast) pole in both V-blocks

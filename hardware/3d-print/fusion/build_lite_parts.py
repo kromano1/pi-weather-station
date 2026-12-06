@@ -440,52 +440,70 @@ def lite_pod(pole=False):
     return b
 
 
-# Solar panel mount for the Harbor Freight 57681 panel (7 x 5 x 1 in). The panel's
-# back has an 18 mm (inside) split socket with a wing-nut clamp and a key tab, which
-# normally slides onto its ground stake. This part is a stake on an arm: screw or
-# zip-tie the plate to the post above the station, slide the socket onto the spigot,
-# tighten the wing nut. The panel's own hinge sets the tilt; the four key grooves set
-# which way it faces, in 90-degree steps.
-# The arm ends in a socket for the light's own stake tube; the panel's socket goes on the
-# stake's other end, as it came. The stake fits the panel's 18 mm socket, so it's under 18 mm.
+# Solar panel mount for the Harbor Freight 57681 panel (7 x 5 x 1 in). The arm ends in a
+# socket for the light's own stake tube; the panel's socket goes on the stake's other end,
+# as it came. The socket leans out from the wall at 45 degrees, so the stake itself carries
+# the panel out past the wall: the arm stays short (the old upright socket needed a
+# 135 mm arm). The panel's hinge still sets its tilt, and its key grooves which way it faces.
 SOCKET_ID = 18.4              # clearance round an ~18 mm stake tube
 SOCKET_WALL = 4.0
 SOCKET_H = 45.0               # depth the stake goes in
 SET_SCREW_R = 1.6             # pilot for a #6 / M3.5 self-tapping screw that locks the stake
-ARM_L = 135.0                 # wall face to socket centre: the 7 in panel swings clear of the wall
+SOCKET_TILT = 45.0            # socket axis, degrees out from vertical (away from the wall)
+SOCKET_Z = 23.0               # where the socket's axis leaves the arm, from the plate front
+SOCKET_Y = 6.0                # ... and its height (mid-arm)
+FLOOR_T = 18.0                # along the axis, from that point to the bottom of the bore
+STAKE_L = 140.0               # stake from the bore's floor to the panel's socket (for renders)
+ARM_L = SOCKET_Z              # kept for render.py
 PLATE_H = 110.0
+
+
+def socket_axis():
+    """(start point, unit direction) of the socket's axis, in part coordinates."""
+    t = math.radians(SOCKET_TILT)
+    return (0.0, SOCKET_Y, SOCKET_Z), (0.0, math.cos(t), math.sin(t))
+
+
+def _along(p, d, t):
+    return (p[0] + d[0] * t, p[1] + d[1] * t, p[2] + d[2] * t)
 
 
 POLE_SOLAR_H = 90.0
 
 
 def solar_mount(pole=False):
-    """Printed as used: arm flat on the bed, plate rising at the back, socket rising at
-    the front (open at the top: the stake drops in). No supports. pole=True: a V-block
-    for a round pole instead of the plate."""
-    zc = ARM_L
+    """Printed as used: arm flat on the bed, plate rising at the back, the socket leaning
+    out at 45 degrees from the end of the arm (open at the top: the stake drops in). Its
+    underside is a 45-degree slope, so no supports. pole=True: a V-block for a round pole
+    instead of the plate."""
     ro = SOCKET_ID / 2.0 + SOCKET_WALL
+    p, d = socket_axis()
+    top = FLOOR_T + SOCKET_H
     if pole:
         b = pole_block(bx(-15, 15, 0, 12, -1, 0), 25, 0, POLE_SOLAR_H, 0)
     else:
         b = bx(-30, 30, 0, PLATE_H, -6, 0)                                # plate (back at z = -6)
-    b = U(b, bx(-15, 15, 0, 12, -6, zc))                                  # arm, 12 mm thick
-    b = U(b, yc(0, zc, 0, 12, 15))                                        # rounded arm end
-    b = U(b, bx(-3, 3, 12, 24, 0, zc - ro + 1))                           # stiffening rib on the arm
+    b = U(b, bx(-15, 15, 0, 12, -6, SOCKET_Z + 4))                        # arm, 12 mm thick
     g = box((0, 12, 0), (12, 55 * SQ2, 55 * SQ2), (0, 1, 1), (0, 1, -1))  # 45-degree gusset
     b = U(b, I(g, bx(-6, 6, 12, 67, 0, 55)))
-    b = U(b, yc(0, zc, 12, 12 + SOCKET_H, ro))                            # socket
-    b = D(b, yc(0, zc, 4, 12 + SOCKET_H + 1, SOCKET_ID / 2.0))            # bore (4 mm floor)
-    b = D(b, yc(0, zc, -1, 5, 2.0))                                       # drain hole
-    # set screw through the socket's front wall, to lock the stake
-    b = D(b, teardrop_z(0, 12 + SOCKET_H - 12, zc, zc + ro + 1, SET_SCREW_R))
+    tube = cyl(_along(p, d, -20), _along(p, d, top), ro)
+    b = U(b, I(tube, bx(-40, 40, 0, 200, -6, 200)))                       # socket, cut flat at the bed
+    b = D(b, cyl(_along(p, d, FLOOR_T), _along(p, d, top + 1), SOCKET_ID / 2.0))   # bore
+    # drain: straight down through the bed from the bore floor's lowest point (its outer edge)
+    f = _along(p, d, FLOOR_T)
+    n = (0.0, -d[2], d[1])                                                # in the floor, pointing down
+    lo = _along(f, n, SOCKET_ID / 2.0 - 2.2)
+    b = D(b, yc(lo[0], lo[2], -1, lo[1] + 2, 2.0))
+    # set screw through the socket's side, to lock the stake
+    c = _along(p, d, top - 12)
+    b = D(b, cyl(c, (ro + 1, c[1], c[2]), SET_SCREW_R))
     if pole:
         return pole_cuts(b, 25, 0, POLE_SOLAR_H, 0, (30.0, 75.0))
     # two screws (#8 / 4 mm, counterbored) above the gusset, where a driver can reach
     for y in (78.0, 100.0):
         b = D(b, teardrop_z(0, y, -7, 1, 2.25))
         b = D(b, teardrop_z(0, y, -2.5, 1, 4.5))
-    # zip-tie or hose-clamp holes either side, for a 4x4 post or a pole
+    # zip-tie or hose-clamp holes either side, for a 4x4 post
     for sx in (-1, 1):
         for y in (70.0, 100.0):
             b = D(b, diamond_z(sx * 21, y, -7, 1, 4.0))
