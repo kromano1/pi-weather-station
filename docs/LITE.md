@@ -35,7 +35,7 @@ Prices are approximate (US, late 2026). Choose **battery** or **solar**.
 | Part | Price | Notes |
 |---|---|---|
 | Raspberry Pi Pico 2 W | $7 | With headers is easiest |
-| Adafruit BME688 (#5046) | $19.95 | Same sensor as the full build |
+| Adafruit BME688 (#5046) | $19.95 | Same sensor as the full build. A BME680, BME280 or BMP280 board also works (see [Other sensors](#other-sensors)) |
 | Raspberry Pi Zero 2 W + Pimoroni Rainbow HAT | — | Indoors: the same display as the full build, which also runs the station software. Print the `display-tray` for it (in the full-station zip) |
 | Printed parts | ~190 g PETG/ASA (+70 g for the solar mount) | lite-base, lite-pod, 4 × shield-louver, 1 × shield-cap, and for the solar build the solar-mount: all in `lite-station-stl.zip` on the [Releases page](https://github.com/kromano1/pi-weather-station/releases/latest), or in [hardware/3d-print](../hardware/3d-print/README.md#lite-station) |
 | IP65 ABS junction box, about 100 × 68 × 50 mm, with mounting ears | ~$8 for 2 | Holds the Pico (and the AA holder in the battery build). Any similar box works; plastic, not metal, so Wi-Fi gets through |
@@ -96,6 +96,17 @@ These are estimates. Your Wi-Fi signal and interval change them, so watch the ba
 | GND (black) | GND, pin 38 |
 | SDA (blue) | GP4, pin 6 |
 | SCL (yellow) | GP5, pin 7 |
+
+<a id="other-sensors"></a>**Other sensors.** The node also works with a **BME680**, **BME280** or **BMP280** breakout, wired the same way (any board with a STEMMA QT / Qwiic socket takes the same cable; on others use the VIN/3V3, GND, SDA and SCL pins). It finds the sensor at 0x77 or 0x76 and works out which chip it is, so there's nothing to set. What you get:
+
+| Sensor | Temperature | Humidity | Pressure | Air quality (gas) |
+|---|---|---|---|---|
+| BME688 | ✓ | ✓ | ✓ | ✓ |
+| BME680 | ✓ | ✓ | ✓ | ✓ |
+| BME280 | ✓ | ✓ | ✓ | — |
+| BMP280 | ✓ | — | ✓ | — |
+
+Readings a chip doesn't make are simply blank on the dashboard and display (and the dew point and "feels like" need humidity). Watch for cheap boards sold as "BME280" that are really a BMP280; the node tells which it is. Use a 3.3 V board or one with its own regulator.
 
 **Battery version.**
 
@@ -201,10 +212,10 @@ Keep the Pi Zero somewhere with good Wi-Fi. The Pico has to reach it, and you'll
    - your Wi-Fi network: 2.4 GHz only
    - the lines from `weatherctl lite`
    - `BATTERY = "aa2"` for two AAs, or `"liion"` for solar
-3. Copy the five files onto the Pico, with Thonny or mpremote:
+3. Copy the six files onto the Pico, with Thonny or mpremote:
    ```bash
    cd lite-firmware-1.3.0          # or lite/firmware in the repo
-   mpremote cp main.py bme688.py mqtt_lite.py config.py ca.py :
+   mpremote cp main.py bme688.py bme280.py mqtt_lite.py config.py ca.py :
    ```
 4. Press reset. On USB power the node **stays awake**: it takes a reading on its normal schedule, prints it, and waits instead of deep-sleeping, so the USB console stays connected. A reading should appear on the dashboard within a few seconds. (It doesn't report a battery level on USB, since it would only be measuring the USB supply.)
 5. Unplug USB and connect the battery. From the next wake it deep-sleeps between readings.
@@ -233,7 +244,7 @@ To change batteries, open the box. To service the sensor, pull the shield straig
 ## Notes
 
 - **Gas reading.** The node sends the raw gas resistance, like the full station. Bosch's BSEC air-quality library doesn't run on MicroPython, so there is no IAQ score.
-- **Self-heating.** The BME688's gas heater runs for 150 ms each reading. At 5-minute intervals this has no measurable effect on temperature. Set `GAS = False` to turn it off anyway.
+- **Self-heating.** The BME688's (or BME680's) gas heater runs for 150 ms each reading. At 5-minute intervals this has no measurable effect on temperature. Set `GAS = False` to turn it off anyway.
 - **Rainbow HAT display.** It's the same display program as the full build. On a Lite station it skips the WIND and GUST pages, shows **BATT** instead, and waits 15 minutes before showing OLD. Its brightness and night schedule are on the dashboard's **Display** tab.
 - **Low-battery mode (solar build).** Cells taken from cheap lights usually have no protection circuit, and running a Li-ion cell flat damages it. Below 3.30 V the node therefore stops using Wi-Fi, the biggest part of its power use, and only logs a reading once an hour. When the cell is back above 3.50 V it returns to normal and sends what it logged, with the right times. The dashboard shows no new readings meanwhile, which is the sign to check the panel. This slows the drain but can't stop it completely (deep sleep still draws a little). Change the levels with `LOW_BATTERY_V`, `RESUME_BATTERY_V` and `LOW_BATTERY_SLEEP` in config.py. It's off for AA batteries, which can't be damaged that way.
 - **Battery percentage.** The node works it out from its voltage using a curve for its battery type. Lithium AAs hold an almost flat voltage until near the end, so their percentage is only a rough guide until it starts to fall.

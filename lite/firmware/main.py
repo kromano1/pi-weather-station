@@ -1,6 +1,6 @@
-# Pi Weather Station - Lite node (Raspberry Pi Pico 2 W + BME688).
+# Pi Weather Station - Lite node (Raspberry Pi Pico 2 W + BME688, BME680, BME280 or BMP280).
 #
-# Every INTERVAL seconds: wake, read the BME688 and the battery, join Wi-Fi,
+# Every INTERVAL seconds: wake, read the sensor and the battery, join Wi-Fi,
 # send the reading to the station's MQTT broker over TLS, then sleep with the
 # radio off. Readings that can't be sent are kept (up to a day) and sent later
 # with their age, so the station stores them at the right time.
@@ -15,7 +15,6 @@ import machine
 import network
 
 import config
-from bme688 import BME688
 from mqtt_lite import Client, pem_to_der
 
 QUEUE_FILE = "queue.json"
@@ -95,15 +94,42 @@ def battery_percent(v, kind):
     return 100
 
 
+def open_sensor(i2c, address=None):
+    """Find the sensor and return its driver. Bosch chips answer at 0x77 or 0x76 and say
+    what they are in register 0xD0: 0x61 = BME688/BME680, 0x60 = BME280, 0x58 = BMP280.
+    SENSOR_ADDRESS (or the older BME688_ADDRESS) in config.py pins the address; otherwise
+    both are tried."""
+    if address is None:
+        address = cfg("SENSOR_ADDRESS", cfg("BME688_ADDRESS", None))
+    for addr in ((address,) if address is not None else (0x77, 0x76)):
+        try:
+            chip = i2c.readfrom_mem(addr, 0xD0, 1)[0]
+        except OSError:
+            continue
+        if chip == 0x61:
+            from bme688 import BME688
+            return BME688(i2c, addr)
+        from bme280 import BME280, CHIP_IDS
+        if chip in CHIP_IDS:
+            return BME280(i2c, addr)
+        log("unknown chip 0x%02x at 0x%02x" % (chip, addr))
+    raise OSError("no BME688/BME680/BME280/BMP280 found")
+
+
 def read_sensor():
     i2c = machine.I2C(cfg("I2C_ID", 0), sda=machine.Pin(cfg("I2C_SDA", 4)),
                       scl=machine.Pin(cfg("I2C_SCL", 5)), freq=100000)
-    bme = BME688(i2c, cfg("BME688_ADDRESS", 0x77))
-    first = bme.read(gas=False)
-    r = bme.read(heater_c=cfg("HEATER_C", 320), heater_ms=cfg("HEATER_MS", 150),
-                 ambient_c=first["temp_c"], gas=cfg("GAS", True))
+    sensor = open_sensor(i2c)
+    if sensor.name in ("bme688", "bme680"):
+        first = sensor.read(gas=False)      # the heater setting depends on the air temperature
+        r = sensor.read(heater_c=cfg("HEATER_C", 320), heater_ms=cfg("HEATER_MS", 150),
+                        ambient_c=first["temp_c"], gas=cfg("GAS", True))
+    else:
+        r = sensor.read()
+    log("sensor", sensor.name)
     r["temp_c"] += cfg("TEMP_OFFSET", 0.0)
-    return {k: (round(v, 2) if isinstance(v, float) else v) for k, v in r.items()}
+    # Readings the chip doesn't make (humidity on a BMP280, gas on a BME280) are left out.
+    return {k: (round(v, 2) if isinstance(v, float) else v) for k, v in r.items() if v is not None}
 
 
 def load_queue():

@@ -65,7 +65,7 @@ zip_set "lite-station-stl-$version.zip" "lite-station-stl-$version" \
   "$S/lite-base.stl" "$S/lite-pod.stl" "$S/shield-louver.stl" "$S/shield-cap.stl" "$S/solar-mount.stl" \
   hardware/3d-print/plates/lite-plate-*.3mf "$notes/lite/PRINT.txt"
 zip_set "lite-firmware-$version.zip" "lite-firmware-$version" \
-  lite/firmware/main.py lite/firmware/bme688.py lite/firmware/mqtt_lite.py \
+  lite/firmware/main.py lite/firmware/bme688.py lite/firmware/bme280.py lite/firmware/mqtt_lite.py \
   lite/firmware/config_example.py lite/README.md
 rm -rf "$notes"
 

@@ -16,6 +16,7 @@ from weatherstation.publisher import build_record
 
 FIRMWARE = Path(__file__).resolve().parents[1] / "lite" / "firmware"
 sys.path.insert(0, str(FIRMWARE))
+import bme280  # noqa: E402
 import bme688  # noqa: E402
 import mqtt_lite  # noqa: E402
 
@@ -172,6 +173,27 @@ def test_bme688_matches_bosch_reference(t_adc, h_adc):
     assert r["gas_ohms"] == pytest.approx(1e6 * (262144 >> 5) / ((513 - 512) * 3 + 4096))
 
 
+def test_bme680_gas_uses_the_low_variant_formula():
+    bus = FakeBME688Bus()
+    bus.regs[0xF0] = 0x00                       # BME680
+    bus.regs[0x04] = 0xF0                       # range_sw_err = -1
+    fill = bus._fill
+
+    def fill680():
+        fill()
+        bus.regs[0x2C], bus.regs[0x2D] = 0, 0
+        bus.regs[0x2A], bus.regs[0x2B] = 0x80, 0x40 | 0x20 | 0x10 | 5   # adc 513, range 5, BME680 regs
+    bus._fill = fill680
+    s = bme688.BME688(bus)
+    assert s.name == "bme680" and s.range_sw_err == -1
+    r = s.read()
+    var2 = (1340.0 + 5.0 * -1) * (1.0 - 1.0 / 100.0)          # k1[5] = -1.0
+    var3 = 1.0 + 0.7 / 100.0                                  # k2[5] = 0.7
+    expect = 1.0 / (var3 * 0.000000125 * 32 * ((513 - 512.0) / var2 + 1.0))
+    assert r["gas_ohms"] == pytest.approx(expect)
+    assert 50_000 < r["gas_ohms"] < 500_000
+
+
 def test_bme688_rejects_wrong_chip():
     bus = FakeBME688Bus()
     bus.regs[0xD0] = 0x60      # BME280
@@ -280,3 +302,159 @@ def test_home_assistant_discovery_matches_the_station_type():
     assert "wind_ms" in full and "battery_pct" not in full
     assert "wind_ms" not in lite and "cpu_temp_c" not in lite
     assert {"battery_v", "battery_pct", "temp_c"} <= lite
+
+
+# ---- firmware: BME280 / BMP280 ----------------------------------------------------
+
+# Bosch's worked example (BMP280 datasheet, section 3.12) plus typical humidity trims.
+BME280_CAL = dict(t1=27504, t2=26435, t3=-1000, p1=36477, p2=-10685, p3=3024, p4=2855, p5=140,
+                  p6=-7, p7=15500, p8=-14600, p9=6000, h1=75, h2=362, h3=0, h4=313, h5=50, h6=30)
+
+
+class FakeBME280Bus:
+    def __init__(self, chip=0x60, t_adc=519888, p_adc=415148, h_adc=30000):
+        c = BME280_CAL
+        r = self.regs = bytearray(256)
+        r[0xD0] = chip
+
+        def put16(lo, val):
+            val &= 0xFFFF
+            r[lo], r[lo + 1] = val & 0xFF, val >> 8
+        for i, k in enumerate(("t1", "t2", "t3", "p1", "p2", "p3", "p4", "p5", "p6", "p7", "p8", "p9")):
+            put16(0x88 + 2 * i, c[k])
+        r[0xA1] = c["h1"]
+        put16(0xE1, c["h2"])
+        r[0xE3] = c["h3"]
+        r[0xE4] = (c["h4"] >> 4) & 0xFF
+        r[0xE5] = (c["h4"] & 0x0F) | ((c["h5"] & 0x0F) << 4)
+        r[0xE6] = (c["h5"] >> 4) & 0xFF
+        r[0xE7] = c["h6"] & 0xFF
+        r[0xF7], r[0xF8], r[0xF9] = p_adc >> 12 & 0xFF, p_adc >> 4 & 0xFF, (p_adc & 0xF) << 4
+        r[0xFA], r[0xFB], r[0xFC] = t_adc >> 12 & 0xFF, t_adc >> 4 & 0xFF, (t_adc & 0xF) << 4
+        r[0xFD], r[0xFE] = h_adc >> 8, h_adc & 0xFF
+        self.writes = []
+
+    def readfrom_mem(self, addr, reg, n):
+        return bytes(self.regs[reg:reg + n])
+
+    def writeto_mem(self, addr, reg, data):
+        self.writes.append((reg, data[0]))
+
+
+def bme280_integer_reference(t_adc, p_adc, h_adc):
+    """Bosch's integer compensation (BME280 datasheet 4.2.3 / 8.2)."""
+    c = BME280_CAL
+    var1 = (((t_adc >> 3) - (c["t1"] << 1)) * c["t2"]) >> 11
+    var2 = (((((t_adc >> 4) - c["t1"]) * ((t_adc >> 4) - c["t1"])) >> 12) * c["t3"]) >> 14
+    t_fine = var1 + var2
+    temp = ((t_fine * 5 + 128) >> 8) / 100
+    var1 = t_fine - 128000
+    var2 = var1 * var1 * c["p6"]
+    var2 = var2 + ((var1 * c["p5"]) << 17)
+    var2 = var2 + (c["p4"] << 35)
+    var1 = ((var1 * var1 * c["p3"]) >> 8) + ((var1 * c["p2"]) << 12)
+    var1 = (((1 << 47) + var1) * c["p1"]) >> 33
+    p = 1048576 - p_adc
+    p = (((p << 31) - var2) * 3125) // var1
+    var1 = (c["p9"] * (p >> 13) * (p >> 13)) >> 25
+    var2 = (c["p8"] * p) >> 19
+    press = (((p + var1 + var2) >> 8) + (c["p7"] << 4)) / 256
+    v = t_fine - 76800
+    v = (((((h_adc << 14) - (c["h4"] << 20) - (c["h5"] * v)) + 16384) >> 15)
+         * (((((((v * c["h6"]) >> 10) * (((v * c["h3"]) >> 11) + 32768)) >> 10) + 2097152)
+             * c["h2"] + 8192) >> 14))
+    v = v - (((((v >> 15) * (v >> 15)) >> 7) * c["h1"]) >> 4)
+    v = max(0, min(v, 419430400))
+    return temp, press, (v >> 12) / 1024
+
+
+@pytest.mark.parametrize("t_adc,p_adc,h_adc", [(519888, 415148, 30000), (480000, 400000, 25000),
+                                               (540000, 430000, 35000)])
+def test_bme280_matches_bosch_reference(t_adc, p_adc, h_adc):
+    s = bme280.BME280(FakeBME280Bus(t_adc=t_adc, p_adc=p_adc, h_adc=h_adc))
+    assert s.name == "bme280"
+    r = s.read()
+    temp, press, hum = bme280_integer_reference(t_adc, p_adc, h_adc)
+    assert r["temp_c"] == pytest.approx(temp, abs=0.02)
+    assert r["pressure_hpa"] == pytest.approx(press / 100, abs=0.02)
+    assert r["humidity"] == pytest.approx(hum, abs=0.1)
+    assert r["gas_ohms"] is None
+
+
+def test_bme280_datasheet_example():
+    r = bme280.BME280(FakeBME280Bus()).read()
+    assert r["temp_c"] == pytest.approx(25.08, abs=0.01)          # datasheet: 25.08 C
+    assert r["pressure_hpa"] == pytest.approx(1006.53, abs=0.01)   # datasheet: 100653 Pa
+
+
+def test_bmp280_has_no_humidity():
+    bus = FakeBME280Bus(chip=0x58)
+    s = bme280.BME280(bus)
+    assert s.name == "bmp280" and not s.has_humidity
+    r = s.read()
+    assert r["humidity"] is None and r["temp_c"] == pytest.approx(25.08, abs=0.01)
+    assert 0xF2 not in [reg for reg, _ in bus.writes]              # no humidity control register
+
+
+def test_bme280_rejects_wrong_chip():
+    with pytest.raises(OSError):
+        bme280.BME280(FakeBME280Bus(chip=0x61))
+
+
+# ---- firmware: sensor detection in main.py ------------------------------------------
+
+@pytest.fixture
+def lite_main(monkeypatch):
+    """Import main.py with stand-ins for the MicroPython-only modules."""
+    import types
+    for name in ("machine", "network"):
+        monkeypatch.setitem(sys.modules, name, types.ModuleType(name))
+    cfg = types.ModuleType("config")
+    monkeypatch.setitem(sys.modules, "config", cfg)
+    monkeypatch.delitem(sys.modules, "main", raising=False)
+    import main
+    return main, cfg
+
+
+class TwoAddressBus:
+    """An I2C bus with one sensor at one address and nothing at the other."""
+
+    def __init__(self, addr, dev):
+        self.addr, self.dev = addr, dev
+
+    def readfrom_mem(self, addr, reg, n):
+        if addr != self.addr:
+            raise OSError(19)   # ENODEV, as MicroPython raises for no ACK
+        return self.dev.readfrom_mem(addr, reg, n)
+
+    def writeto_mem(self, addr, reg, data):
+        if addr != self.addr:
+            raise OSError(19)
+        self.dev.writeto_mem(addr, reg, data)
+
+
+@pytest.mark.parametrize("addr,dev,name", [
+    (0x77, FakeBME688Bus(), "bme688"),
+    (0x76, FakeBME688Bus(), "bme688"),
+    (0x76, FakeBME280Bus(chip=0x60), "bme280"),
+    (0x77, FakeBME280Bus(chip=0x58), "bmp280"),
+])
+def test_open_sensor_finds_the_chip_at_either_address(lite_main, addr, dev, name):
+    main, _ = lite_main
+    s = main.open_sensor(TwoAddressBus(addr, dev))
+    assert s.name == name and s.addr == addr
+
+
+def test_open_sensor_honours_a_set_address(lite_main):
+    main, cfg = lite_main
+    cfg.BME688_ADDRESS = 0x76            # an older config.py still works
+    with pytest.raises(OSError):
+        main.open_sensor(TwoAddressBus(0x77, FakeBME688Bus()))
+    cfg.SENSOR_ADDRESS = 0x77            # and the new name wins
+    assert main.open_sensor(TwoAddressBus(0x77, FakeBME688Bus())).addr == 0x77
+
+
+def test_open_sensor_reports_no_sensor(lite_main):
+    main, _ = lite_main
+    with pytest.raises(OSError):
+        main.open_sensor(TwoAddressBus(0x10, FakeBME688Bus()))

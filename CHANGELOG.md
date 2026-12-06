@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Lite node: works with a BME680, BME280 or BMP280 as well as the BME688. It finds the sensor at 0x77 or 0x76 and tells which chip it is; readings a chip doesn't make (gas on the BME280, humidity too on the BMP280) are left out. The BME680's gas reading now works (it used the BME688's formula only). New file `bme280.py` to copy onto the Pico; `BME688_ADDRESS` in an older config.py still works (`SENSOR_ADDRESS` is the new name).
 - Solar mount: a short arm ending in a socket for the light's own stake tube (the panel goes on the stake as it came). The socket leans out from the wall at 45°, so the stake carries the panel about 135 mm out and the panel clears the wall: the part is 83 mm deep instead of 156 and uses about 40 % less filament. Drain hole and set screw.
 - Lite pole option: lite-pod-pole and solar-mount-pole, V-block versions of the pod and solar mount for a 25–50 mm round pole, held by ½ in hose clamps. Print them instead of the wall parts (plate lite-plate-3-pole-pod-mount-black).
 - Dashboard charts: units on the y-axis, time ticks on round hours/days/months, and a minimum scale so small changes don't fill the chart (humidity and gas stay within 0-100 % / above 0; wind starts at 0). The temperature and air-quality sparklines show their top and bottom values and start and end times, with the same minimum scale. Shaded areas fill to the bottom of the chart instead of to zero.

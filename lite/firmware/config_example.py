@@ -17,13 +17,17 @@ MQTT_SERVER_NAME = None
 INTERVAL = 300            # seconds between readings (60 or more; 300 = about 0.15 Wh/day)
 NTP_HOST = "pool.ntp.org" # or your router / NTP server
 
-# Wiring (STEMMA QT cable to the BME688): SDA = GP4 (pin 6), SCL = GP5 (pin 7)
+# Sensor: a BME688 (recommended), BME680, BME280 or BMP280 breakout. The node finds it
+# and works out which one it is. A BME280 has no gas sensor (no air-quality reading);
+# a BMP280 has no gas or humidity sensor either.
+# Wiring (STEMMA QT / Qwiic cable, or 4 wires: 3V3, GND, SDA, SCL):
+# SDA = GP4 (pin 6), SCL = GP5 (pin 7)
 I2C_ID = 0
 I2C_SDA = 4
 I2C_SCL = 5
-BME688_ADDRESS = 0x77     # 0x76 if the board's address jumper is bridged
+SENSOR_ADDRESS = None     # None: try 0x77 then 0x76. Or set 0x77 / 0x76 to use only that one
 
-GAS = True                # read the gas sensor (raw resistance; heater runs 150 ms per reading)
+GAS = True                # BME688/BME680: read the gas sensor (heater runs 150 ms per reading)
 BATTERY = "liion"         # "liion": solar build (18650 + charger); "aa2": 2 x lithium AA in series
 BATTERY_PIN = 29          # 29 = read VSYS (AA build, and solar option A: cell wired straight to VSYS).
                           # Solar option B (bq25185): 26, with two 100k resistors from the

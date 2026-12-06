@@ -1,7 +1,8 @@
-# Minimal BME688 driver for MicroPython (also runs under CPython for tests).
+# Minimal BME688 / BME680 driver for MicroPython (also runs under CPython for tests).
 # One forced-mode measurement: temperature, humidity, pressure and raw gas
 # resistance. Compensation follows the floating-point formulas in Bosch's
-# BME68x datasheet / BME68x-Sensor-API.
+# BME68x datasheet / BME68x-Sensor-API. The two chips share a chip ID; the variant
+# register tells them apart, and only the gas reading differs.
 import time
 
 CHIP_ID = 0x61
@@ -23,7 +24,8 @@ class BME688:
             raise OSError("BME688 not found at 0x%02x" % address)
         self._write(0xE0, 0xB6)  # soft reset
         time.sleep_ms(10) if hasattr(time, "sleep_ms") else time.sleep(0.01)
-        self.variant = self._read(0xF0, 1)[0]  # 1 = BME688 ("high" gas variant)
+        self.variant = self._read(0xF0, 1)[0]  # 1 = BME688 ("high" gas variant), 0 = BME680
+        self.name = "bme688" if self.variant == 1 else "bme680"
         self._load_calibration()
         self.t_fine = None
 
@@ -70,6 +72,7 @@ class BME688:
         self.g3 = _s8(b(0xEE))
         self.res_heat_range = (self._read(0x02, 1)[0] >> 4) & 0x03
         self.res_heat_val = _s8(self._read(0x00, 1)[0])
+        self.range_sw_err = _s8(self._read(0x04, 1)[0] & 0xF0) // 16    # BME680 gas only
 
     # ---- compensation (floating point, Bosch reference) ------------------------
     def comp_temp(self, adc):
@@ -109,6 +112,16 @@ class BME688:
         var1 = 262144 >> gas_range
         var2 = (adc - 512) * 3 + 4096
         return 1000000.0 * var1 / var2
+
+    # BME680 ("low" gas variant): per-range correction from Bosch's lookup tables
+    _K1 = (0.0, 0.0, 0.0, 0.0, 0.0, -1.0, 0.0, -0.8, 0.0, 0.0, -0.2, -0.5, 0.0, -1.0, 0.0, 0.0)
+    _K2 = (0.0, 0.0, 0.0, 0.0, 0.1, 0.7, 0.0, -0.8, -0.1, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+
+    def comp_gas_low(self, adc, gas_range):
+        var1 = 1340.0 + 5.0 * self.range_sw_err
+        var2 = var1 * (1.0 + self._K1[gas_range] / 100.0)
+        var3 = 1.0 + self._K2[gas_range] / 100.0
+        return 1.0 / (var3 * 0.000000125 * (1 << gas_range) * ((adc - 512.0) / var2 + 1.0))
 
     def heater_res(self, target_c, ambient_c):
         var1 = self.g1 / 16.0 + 49.0
@@ -173,4 +186,6 @@ class BME688:
                 adc = (g_msb << 2) | (g_lsb >> 6)
                 if self.variant == 1:
                     out["gas_ohms"] = self.comp_gas_high(adc, g_lsb & 0x0F)
+                else:
+                    out["gas_ohms"] = self.comp_gas_low(adc, g_lsb & 0x0F)
         return out

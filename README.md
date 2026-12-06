@@ -7,7 +7,7 @@ A self-hosted weather station for the Raspberry Pi:
 - **Forecasts:** a barometer forecast from the station's own pressure trend, the **National Weather Service** forecast and official warnings (US), and whether it will fall as **rain, a mix or snow**. Shown on the dashboard, the indoor display (with an alarm for warnings) and in Home Assistant.
 - **Customizable look:** themes, 8 accent colours, sky or gradient backgrounds, card and chart order, units, chart styles and alerts, saved on the station.
 - **Exports:** daily CSV files and backups to a **NAS** (NFS or SMB), uploads to **Weather Underground, PWSweather, Windy, WOW, CWOP and openSenseMap**, and **InfluxDB, Prometheus, Home Assistant, Uptime Kuma** or a signed webhook.
-- **Lite station (optional):** no wind sensor? A **Pico 2 W + BME688** on two AA batteries or a small solar panel (about $50) sends its readings over Wi-Fi to the indoor Pi Zero 2 W display. That Pi runs the station software too, so you still get the dashboard, forecasts, display and exports from just two small boards. See **[docs/LITE.md](docs/LITE.md)**.
+- **Lite station (optional):** no wind sensor? A **Pico 2 W + BME688** (or a BME680, BME280 or BMP280) on two AA batteries or a small solar panel (about $50) sends its readings over Wi-Fi to the indoor Pi Zero 2 W display. That Pi runs the station software too, so you still get the dashboard, forecasts, display and exports from just two small boards. See **[docs/LITE.md](docs/LITE.md)**.
 - **One installer** with prompts sets up either role, including an optional MQTT broker with TLS, certificates, firewall and hardened systemd services.
 
 ![Dashboard](docs/images/dashboard.png)
