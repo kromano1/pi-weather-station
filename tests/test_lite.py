@@ -90,6 +90,17 @@ def test_display_hides_wind_and_shows_battery_for_a_lite_node():
     assert "WIND" in [p[0] for p in pages(full, False, None)]
 
 
+def test_a_lite_node_on_usb_is_still_a_lite_node():
+    # On USB power the node leaves its battery reading out; it must not look like a
+    # full station (empty WIND/GUST pages, 5-minute stale limit).
+    from weatherstation.display import is_lite
+    d = sanitize(b'{"temp_c": 10, "humidity": 50, "pressure_sl_hpa": 1013}')
+    labels = [p[0] for p in pages(d, False, None)]
+    assert is_lite(d) and "WIND" not in labels and "BATT" not in labels
+    full = sanitize(b'{"temp_c": 10, "wind_ms": null, "gust_ms": null, "cpu_temp_c": 48}')
+    assert not is_lite(full)    # a full station whose anemometer dropped out
+
+
 # ---- firmware: BME688 compensation ----------------------------------------------
 
 class FakeBME688Bus:

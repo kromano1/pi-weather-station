@@ -43,6 +43,7 @@ MANUAL_LEVELS = ("normal", "dim", "off")   # what button C steps through in the 
 LIMITS = {
     "temp_c": (-80, 70), "humidity": (0, 100), "pressure_sl_hpa": (800, 1100),
     "wind_ms": (0, 120), "gust_ms": (0, 120),
+    "cpu_temp_c": (-40, 120),     # only sent by a full station (its Pi)
     "battery_v": (0, 6),          # only sent by a Lite node
     "battery_pct": (0, 100),
 }
@@ -150,6 +151,12 @@ def fmt_num(v: float | None) -> str:
     return f"{v:.0f}"[:4]
 
 
+def is_lite(d: dict) -> bool:
+    """A Lite node has no anemometer and no Pi to report on. (Not the battery: on USB
+    power the node leaves its battery reading out.)"""
+    return (d.get("cpu_temp_c") is None and d.get("wind_ms") is None and d.get("gust_ms") is None)
+
+
 def pages(d: dict, fahrenheit: bool, inside_c: float | None, fc: dict | None = None):
     """(label, text, numeric) tuples sized for the 4-character display."""
     t = c_to_f(d["temp_c"]) if fahrenheit else d["temp_c"]
@@ -160,13 +167,13 @@ def pages(d: dict, fahrenheit: bool, inside_c: float | None, fc: dict | None = N
     out = [("TEMP", f"{t:.0f}{unit}"[-4:], False)]
     if d["humidity"] is not None:
         out.append(("HUM", f"{d['humidity']:.0f}H", False))
-    lite = d.get("battery_v") is not None   # a Lite node has no wind sensor
+    lite = is_lite(d)
     if not lite:
         out.append(("WIND", fmt_num(wind), True))
         out.append(("GUST", fmt_num(gust), True))
     if d["pressure_sl_hpa"] is not None:
         out.append(("PRES", f"{d['pressure_sl_hpa']:.0f}", False))
-    if lite:
+    if lite and d.get("battery_v") is not None:
         pct = d.get("battery_pct")
         out.append(("BATT", f"{pct:.0f}%"[-4:] if pct is not None else f"{d['battery_v']:.1f}V", False))
     if inside_c is not None:
@@ -349,7 +356,7 @@ class Display:
                 level = current_level(s, datetime.now(), self.bright, self.wake_until, time.time())
                 d = self.data
                 limit = self.cfg.stale_seconds
-                if d is not None and d.get("battery_v") is not None:
+                if d is not None and is_lite(d):
                     limit = max(limit, LITE_STALE_SECONDS)   # Lite node reports every ~5 min
                 stale = d is not None and time.time() - self.rx > limit
                 fahrenheit, pinned = self.fahrenheit, self.pinned

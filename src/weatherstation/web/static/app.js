@@ -139,14 +139,32 @@
         "stroke-dashoffset": (c * (1 - clamp01(frac))).toFixed(2), transform: "rotate(-90 60 60)" }, svg);
     }
   }
-  // Sparkline from an array (nulls are skipped).
-  function spark(id, values) {
+  // Sparkline from an array (nulls are skipped). The scale never spans less than
+  // opts.minSpan, so a flat day looks flat, and labels give the top and bottom of the
+  // scale and the start and end of the range.
+  function spark(id, values, xs, opts) {
     var svg = $(id); if (!svg) return;
     clear(svg);
+    opts = opts || {};
     var pts = [], lo = Infinity, hi = -Infinity, n = values.length;
     for (var i = 0; i < n; i++) if (values[i] != null) { lo = Math.min(lo, values[i]); hi = Math.max(hi, values[i]); }
+    var labels = ["hi", "lo", "start", "end"].map(function (k) { return $(id + "-" + k); });
+    labels.forEach(function (l) { if (l) l.textContent = ""; });
     if (!isFinite(lo) || n < 2) return;
+    var minSpan = opts.minSpan || 0;
+    if (hi - lo < minSpan) {
+      var mid = (hi + lo) / 2;
+      lo = mid - minSpan / 2; hi = mid + minSpan / 2;
+      if (opts.floor != null && lo < opts.floor) { hi += opts.floor - lo; lo = opts.floor; }
+    }
     var vb = svg.viewBox.baseVal, W = vb.width, H = vb.height, pad = 3, span = hi - lo || 1;
+    var f = opts.format || function (v) { return fmt(v, 0); };
+    if (labels[0]) labels[0].textContent = f(hi);
+    if (labels[1]) labels[1].textContent = f(lo);
+    if (xs && xs.length) {
+      if (labels[2]) labels[2].textContent = tickLabel(xs[0]);
+      if (labels[3]) labels[3].textContent = Date.now() / 1000 - xs[xs.length - 1] < 3600 ? "now" : tickLabel(xs[xs.length - 1]);
+    }
     for (var j = 0; j < n; j++) {
       if (values[j] == null) continue;
       pts.push([(j / (n - 1)) * W, H - pad - ((values[j] - lo) / span) * (H - 2 * pad)]);
@@ -201,10 +219,11 @@
     box.hidden = list.length === 0;
   }
 
+  // A Lite node has no anemometer and no Pi to report on. (Not the battery: on USB
+  // power the node leaves its battery reading out.)
+  function isLite(L) { return !!L && L.cpu_temp_c == null && L.wind_ms == null && L.gust_ms == null; }
   // A Lite node sends every ~5 minutes, so allow two missed readings before "stale".
-  function staleAfter(L) {
-    return L && L.cpu_temp_c == null && L.battery_v != null ? 900 : 600;
-  }
+  function staleAfter(L) { return isLite(L) ? 900 : 600; }
 
   function renderLatest(data) {
     var st = $("status"), stText = $("status-text");
@@ -264,7 +283,7 @@
     renderAir();
 
     // A Lite node has no anemometer and no Pi to report on: hide those cards and charts.
-    var lite = L.cpu_temp_c == null && L.battery_v != null;
+    var lite = isLite(L);
     document.querySelectorAll('[data-card="wind"], [data-chart="wind"], [data-chart="cpu"]').forEach(function (el) {
       el.classList.toggle("lite-hidden", lite);
     });
@@ -273,8 +292,17 @@
     if (lite) {
       // The node sends a percentage worked out for its battery type (Li-ion or AA lithium);
       // older firmware sent only volts, read as a single Li-ion cell.
-      var bv = L.battery_v,
-          pct = L.battery_pct != null ? L.battery_pct : Math.max(0, Math.min(100, (bv - 3.3) / 0.9 * 100)),
+      var bv = L.battery_v;
+      if (bv == null) {   // on USB power: the node doesn't report its battery
+        ring("g-cpu", null);
+        setText("c-health-title", "Lite node battery");
+        setText("c-cpu", "–"); setText("c-cpu-unit", "");
+        setText("c-throttle", "On USB power: no battery reading");
+        setChip("c-health-word", "USB", "");
+        renderAlerts(L, age);
+        return;
+      }
+      var pct = L.battery_pct != null ? L.battery_pct : Math.max(0, Math.min(100, (bv - 3.3) / 0.9 * 100)),
           lvl = pct < 15 ? "bad" : pct < 35 ? "warn" : "good";
       ring("g-cpu", pct / 100, lvl);
       setText("c-health-title", "Lite node battery");
@@ -330,6 +358,28 @@
     if (state.range === "1y") return d.toLocaleDateString([], { month: "short" });
     return d.toLocaleDateString([], { month: "short", day: "numeric" });
   }
+  // Ticks on round local times (whole hours, midnights, month starts) for the range.
+  function timeTicks(min, max) {
+    var out = [], d = new Date(min * 1000), H = 3600;
+    var step = { "6h": 1, "24h": 4, "7d": 24, "30d": 24 * 5 }[state.range];
+    if (state.range === "1y") {
+      d = new Date(d.getFullYear(), d.getMonth() + 1, 1);
+      for (; d.getTime() / 1000 <= max; d = new Date(d.getFullYear(), d.getMonth() + 1, 1)) out.push(d.getTime() / 1000);
+      return out;
+    }
+    if (!step) return out;
+    if (step >= 24) {
+      d = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1);
+      var dayStep = step / 24;
+      if (dayStep > 1) while ((d.getDate() - 1) % dayStep) d = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1);
+      for (; d.getTime() / 1000 <= max; d = new Date(d.getFullYear(), d.getMonth(), d.getDate() + dayStep)) out.push(d.getTime() / 1000);
+      return out;
+    }
+    d = new Date(d.getFullYear(), d.getMonth(), d.getDate(), d.getHours() + 1);
+    while (d.getHours() % step) d = new Date(d.getTime() + H * 1000);
+    for (var ts = d.getTime() / 1000; ts <= max; ts += step * H) out.push(ts);
+    return out;
+  }
   function gradientFill(color) {
     return function (ctx) {
       var chart = ctx.chart, area = chart.chartArea;
@@ -348,13 +398,38 @@
       pointHoverRadius: 4, pointHoverBackgroundColor: color, borderWidth: 2.2, spanGaps: false,
       tension: style === "smooth" ? 0.35 : 0, cubicInterpolationMode: style === "smooth" ? "monotone" : "default",
       stepped: style === "stepped" ? "middle" : false, fill: false };
-    if (B.chartFill === "1" && !(extra && extra.noFill)) { ds.fill = "origin"; ds.backgroundColor = gradientFill(color); }
+    if (B.chartFill === "1" && !(extra && extra.noFill)) { ds.fill = "start"; ds.backgroundColor = gradientFill(color); }
     for (var k in extra || {}) if (k !== "noFill") ds[k] = extra[k];
     return ds;
   }
-  function drawChart(id, datasets, unit, xs, digits) {
+  // scale: { minSpan, floor, ceil, zero }. minSpan keeps small changes from filling the
+  // chart; floor/ceil stop that widening from going past a physical limit (0 %, 100 %).
+  function drawChart(id, datasets, unit, xs, digits, scale) {
     var el = $(id); if (!el) return;
     var c = palette();
+    scale = scale || {};
+    var lo = Infinity, hi = -Infinity;
+    datasets.forEach(function (d) {
+      if (d.hideLegend) return;
+      d.data.forEach(function (pt) { if (pt.y != null) { lo = Math.min(lo, pt.y); hi = Math.max(hi, pt.y); } });
+    });
+    var yScale = { ticks: { color: c.text, maxTicksLimit: 5,
+        callback: function (v) { return fmt(v, digits == null ? 0 : Math.max(0, digits - 1)); } },
+      title: { display: true, text: unit, color: c.text, font: { size: 11 } },
+      grid: { color: c.grid }, border: { display: false }, grace: "5%" };
+    if (scale.zero) yScale.beginAtZero = true;
+    if (isFinite(lo) && scale.minSpan && hi - lo < scale.minSpan) {
+      var mid = (hi + lo) / 2;
+      yScale.suggestedMin = mid - scale.minSpan / 2;
+      yScale.suggestedMax = mid + scale.minSpan / 2;
+    }
+    if (scale.floor != null && yScale.suggestedMin < scale.floor) {
+      yScale.suggestedMax += scale.floor - yScale.suggestedMin; yScale.suggestedMin = scale.floor;
+    }
+    if (scale.ceil != null && yScale.suggestedMax > scale.ceil) {
+      yScale.suggestedMin -= yScale.suggestedMax - scale.ceil; yScale.suggestedMax = scale.ceil;
+    }
+
     var opts = {
       responsive: true, maintainAspectRatio: false, animation: { duration: 400 }, parsing: false, normalized: true,
       interaction: { mode: "index", intersect: false },
@@ -376,13 +451,24 @@
       },
       scales: {
         x: { type: "linear", min: xs.length ? xs[0] : undefined, max: xs.length ? xs[xs.length - 1] : undefined,
-          ticks: { color: c.text, maxTicksLimit: 7, maxRotation: 0, callback: tickLabel },
+          afterBuildTicks: function (axis) {
+            var nice = timeTicks(axis.min, axis.max);
+            if (nice.length >= 2) axis.ticks = nice.map(function (v) { return { value: v }; });
+          },
+          ticks: { color: c.text, maxTicksLimit: 8, maxRotation: 0, autoSkip: true, callback: tickLabel },
           grid: { display: false }, border: { display: false } },
-        y: { ticks: { color: c.text, maxTicksLimit: 5, callback: function (v) { return fmt(v, digits == null ? 0 : Math.max(0, digits - 1)); } },
-          grid: { color: c.grid }, border: { display: false }, grace: "5%" }
+        y: yScale
       }
     };
-    if (state.charts[id]) state.charts[id].destroy();
+    // A refresh updates the chart in place: no flicker, and an open tooltip survives.
+    var old = state.charts[id];
+    if (old && old.canvas === el) {
+      old.data.datasets = datasets;
+      old.options = opts;
+      old.update("none");
+      return;
+    }
+    if (old) old.destroy();
     state.charts[id] = new Chart(el, { type: "line", data: { datasets: datasets }, options: opts });
   }
   function stats(arr) {
@@ -401,30 +487,30 @@
       tempSets.push(series(x, h.temp_max.map(t), "High", rgba(c.a, 0), { noFill: true, hideLegend: true, borderWidth: 0,
         fill: "-1", backgroundColor: rgba(c.a, 0.12) }));
     }
-    drawChart("ch-temp", tempSets, tUnit(), x, 1);
+    drawChart("ch-temp", tempSets, tUnit(), x, 1, { minSpan: imp() ? 10 : 5 });
     var s = stats(temp); setText("cs-temp", s ? "Low " + fmt(s.lo, 0) + "° · High " + fmt(s.hi, 0) + "°" : "");
 
-    drawChart("ch-humidity", [series(x, h.humidity, "Humidity", c.a)], "%", x, 0);
+    drawChart("ch-humidity", [series(x, h.humidity, "Humidity", c.a)], "%", x, 0, { minSpan: 20, floor: 0, ceil: 100 });
     s = stats(h.humidity); setText("cs-humidity", s ? fmt(s.lo, 0) + "–" + fmt(s.hi, 0) + "%" : "");
 
     var pres = h.pressure_sl_hpa.map(p);
-    drawChart("ch-pressure", [series(x, pres, "Pressure", c.a, { noFill: true })], P[2], x, P[1] + 1);
+    drawChart("ch-pressure", [series(x, pres, "Pressure", c.a, { noFill: true })], P[2], x, P[1] + 1, { minSpan: p(10) });
     s = stats(pres); setText("cs-pressure", s ? fmt(s.lo, P[1]) + "–" + fmt(s.hi, P[1]) + " " + P[2] : "");
 
     var gust = h.gust_ms.map(w);
     drawChart("ch-wind", [series(x, h.wind_ms.map(w), "Average", c.a),
-      series(x, gust, "Gust", c.b, { noFill: true, borderWidth: 1.6 })], wUnit(), x, 1);
+      series(x, gust, "Gust", c.b, { noFill: true, borderWidth: 1.6 })], wUnit(), x, 1, { zero: true, minSpan: w(5) });
     s = stats(gust); setText("cs-wind", s ? "Peak gust " + fmt(s.hi, 1) + " " + wUnit() : "");
 
     var gas = h.gas_ohms.map(function (v) { return v == null ? null : v / 1000; });
-    drawChart("ch-gas", [series(x, gas, "Gas", c.c)], "kΩ", x, 0);
+    drawChart("ch-gas", [series(x, gas, "Gas", c.c)], "kΩ", x, 0, { minSpan: 10, floor: 0 });
     s = stats(gas); setText("cs-gas", s ? "Average " + fmt(s.avg, 0) + " kΩ" : "");
 
-    drawChart("ch-cpu", [series(x, h.cpu_temp_c, "CPU", c.b)], "°C", x, 1);
+    drawChart("ch-cpu", [series(x, h.cpu_temp_c, "CPU", c.b)], "°C", x, 1, { minSpan: 10 });
     s = stats(h.cpu_temp_c); setText("cs-cpu", s ? "Max " + fmt(s.hi, 0) + " °C" : "");
 
-    spark("sp-temp", temp);
-    spark("sp-gas", gas);
+    spark("sp-temp", temp, x, { minSpan: imp() ? 10 : 5, format: function (v) { return fmt(v, 0) + "°"; } });
+    spark("sp-gas", gas, x, { minSpan: 10, floor: 0 });
     renderAir();
   }
 
@@ -600,7 +686,10 @@
       setText("status-text", "Can't reach the station (" + e.message + ")");
       st.classList.add("bad"); st.classList.remove("live");
     });
-    getJSON("/api/history?range=" + encodeURIComponent(state.range)).then(renderHistory).catch(function () {});
+    var asked = state.range;
+    getJSON("/api/history?range=" + encodeURIComponent(asked)).then(function (h) {
+      if (asked === state.range) renderHistory(h);   // a slow reply for a range you've left
+    }).catch(function () {});
     $("export").setAttribute("href", "/api/export.csv?range=" + encodeURIComponent(state.range));
   }
   function redrawAll() {

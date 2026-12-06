@@ -344,3 +344,12 @@ input:focus-visible, select:focus-visible, button:focus-visible, a:focus-visible
 .field.invalid input, .field.invalid select { border-color: var(--bad); }
 .field.invalid legend, label.field.invalid { color: var(--bad); }
 .field select { display: block; width: 100%; margin-top: .35rem; }
+
+/* Sparklines: the scale's top and bottom on the left, the range's start and end below. */
+.spark-wrap { position: relative; margin: .6rem 0 0; padding-left: 2.6rem; }
+.spark-wrap .spark { margin-top: 0; }
+.spark-wrap .sp-hi, .spark-wrap .sp-lo { position: absolute; left: 0; font-size: .7rem; line-height: 1; color: var(--muted);
+  font-variant-numeric: tabular-nums; white-space: nowrap; }
+.spark-wrap .sp-hi { top: 0; }
+.spark-wrap .sp-lo { bottom: 1.15rem; }
+.spark-wrap .sp-times { display: flex; justify-content: space-between; margin-top: .2rem; font-size: .7rem; color: var(--muted); }

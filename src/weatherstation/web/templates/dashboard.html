@@ -38,7 +38,11 @@
       <div><dt>Today's high</dt><dd id="c-hi">–</dd></div>
       <div><dt>Today's low</dt><dd id="c-lo">–</dd></div>
     </dl>
-    <svg class="spark" id="sp-temp" viewBox="0 0 300 48" preserveAspectRatio="none" aria-hidden="true"></svg>
+    <figure class="spark-wrap">
+      <span class="sp-hi" id="sp-temp-hi"></span><span class="sp-lo" id="sp-temp-lo"></span>
+      <svg class="spark" id="sp-temp" viewBox="0 0 300 48" preserveAspectRatio="none" aria-hidden="true"></svg>
+      <figcaption class="sp-times"><span id="sp-temp-start"></span><span id="sp-temp-end"></span></figcaption>
+    </figure>
   </article>
   {% elif id == 'forecast' %}
   <article class="card forecast" data-card="forecast">
@@ -81,7 +85,11 @@
     <p class="big"><span id="c-gas">–</span><small> kΩ</small></p>
     <div class="bar" aria-hidden="true"><span id="c-air-bar"></span></div>
     <p class="sub">Gas resistance compared with this range. Higher means cleaner air.</p>
-    <svg class="spark" id="sp-gas" viewBox="0 0 300 40" preserveAspectRatio="none" aria-hidden="true"></svg>
+    <figure class="spark-wrap">
+      <span class="sp-hi" id="sp-gas-hi"></span><span class="sp-lo" id="sp-gas-lo"></span>
+      <svg class="spark" id="sp-gas" viewBox="0 0 300 40" preserveAspectRatio="none" aria-hidden="true"></svg>
+      <figcaption class="sp-times"><span id="sp-gas-start"></span><span id="sp-gas-end"></span></figcaption>
+    </figure>
   </article>
   {% elif id == 'health' %}
   <article class="card meter" data-card="health">

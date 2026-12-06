@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Dashboard charts: units on the y-axis, time ticks on round hours/days/months, and a minimum scale so small changes don't fill the chart (humidity and gas stay within 0-100 % / above 0; wind starts at 0). The temperature and air-quality sparklines show their top and bottom values and start and end times, with the same minimum scale. Shaded areas fill to the bottom of the chart instead of to zero.
+- Dashboard: charts update in place on each refresh instead of being rebuilt (no flicker every minute), and a slow reply for a range you've already left is ignored.
+- Lite node on USB power (no battery reading) is still recognised as a Lite node by the dashboard and the Rainbow HAT, and the battery card says "On USB power".
 - Indoor display settings page: brightness, a night schedule (off during your existing quiet hours and dimmed for an hour before, by default), button-C wake, units, seconds per reading and the buzzer. Runs on the display Pi with its own login, or as a Display tab on a Lite station's dashboard. The display reads changes live. Dimming now lowers the characters too, not just the LEDs.
 - Lite firmware: stays awake whenever it's on USB power (VBUS sense), so the REPL is always reachable for changing files; no maintenance jumper needed. It doesn't report VSYS as the battery level while on USB.
 - Pin-by-pin wiring diagrams for all three builds (full, Lite battery, Lite solar), drawn by `tools/wiring_diagrams.py`.
