@@ -172,6 +172,9 @@ class WebConfig:
     units: str
     session_hours: int
     station_name: str
+    # Rainbow HAT settings page: "off", "local" (station with a display on this Pi)
+    # or "only" (a display-only Pi: no dashboard, just the settings page).
+    display_mode: str = "off"
 
     @classmethod
     def from_env(cls) -> "WebConfig":
@@ -187,4 +190,6 @@ class WebConfig:
             units=units,
             session_hours=_int("SESSION_HOURS", 12, 1, 720),
             station_name=name,
+            display_mode=("only" if _str("ROLE", "station") == "display"
+                          else "local" if _str("LOCAL_DISPLAY", "0") == "1" else "off"),
         )

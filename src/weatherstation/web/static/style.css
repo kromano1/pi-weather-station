@@ -339,3 +339,8 @@ input:focus-visible, select:focus-visible, button:focus-visible, a:focus-visible
 
 /* Lite station: no wind or Pi health */
 .lite-hidden { display: none !important; }
+
+/* Display settings: fields that failed validation */
+.field.invalid input, .field.invalid select { border-color: var(--bad); }
+.field.invalid legend, label.field.invalid { color: var(--bad); }
+.field select { display: block; width: 100%; margin-top: .35rem; }

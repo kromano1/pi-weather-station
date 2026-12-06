@@ -1,0 +1,86 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}Display · {{ station_name }}{% endblock %}
+{% set NOW = {'normal': 'on (normal brightness)', 'dim': 'dimmed', 'off': 'off'} %}
+{% macro pills(name, options, current, label, labels) -%}
+<fieldset class="field{% if name in errors %} invalid{% endif %}">
+  <legend>{{ label }}</legend>
+  <div class="pills">
+  {% for v in options %}<label><input type="radio" name="{{ name }}" value="{{ v }}" {% if current|string == v|string %}checked{% endif %}><span>{{ labels.get(v|string, v) }}</span></label>{% endfor %}
+  </div>
+</fieldset>
+{%- endmacro %}
+{% macro hour(name, current, label) -%}
+<label class="field{% if name in errors %} invalid{% endif %}">{{ label }}
+  <select name="{{ name }}">
+    {% for h in hours %}<option value="{{ loop.index0 }}" {% if loop.index0 == current %}selected{% endif %}>{{ h }}</option>{% endfor %}
+  </select>
+</label>
+{%- endmacro %}
+{% macro number(name, value, label, lo, hi, step=1) -%}
+<label class="field{% if name in errors %} invalid{% endif %}">{{ label }}
+  <input name="{{ name }}" type="number" value="{{ value }}" min="{{ lo }}" max="{{ hi }}" step="{{ step }}" inputmode="decimal" required>
+</label>
+{%- endmacro %}
+{% set LEVELS = {'1': 'Lowest', '2': 'Low', '3': 'Medium', '4': 'High'} %}
+{% block content %}
+<div class="page-head">
+  <h1>Display</h1>
+  <p class="muted">Settings for the Rainbow HAT{% if only %} on this Pi{% endif %}. They apply within a few seconds; no restart needed.
+  Right now the display is <strong>{{ NOW[now_level] }}</strong>.</p>
+</div>
+
+<form method="post" action="{{ url_for('display_save') }}" class="settings">
+  <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+  <input type="hidden" name="alert_units" value="{{ s.units }}">
+
+  <section class="card">
+    <h2>{{ icon('sun') }} Brightness</h2>
+    {{ pills('brightness', ['1', '2', '3', '4'], s.brightness, 'Daytime', LEVELS) }}
+    {{ pills('dim_brightness', ['1', '2', '3', '4'], s.dim_brightness, 'Dimmed', LEVELS) }}
+    <p class="muted">Button C still steps through normal, dim and off during the day.</p>
+  </section>
+
+  <section class="card">
+    <h2>{{ icon('moon') }} Night schedule</h2>
+    <p class="muted">Quiet hours also silence the buzzer (only an Extreme NWS warning sounds).</p>
+    <div class="three">
+      {{ hour('quiet_start', s.quiet_start, 'Quiet hours start') }}
+      {{ hour('quiet_end', s.quiet_end, 'Quiet hours end') }}
+    </div>
+    {{ pills('night_mode', ['off', 'dim', 'normal'], s.night_mode, 'During quiet hours, the display is',
+             {'off': 'Off', 'dim': 'Dimmed', 'normal': 'On as normal'}) }}
+    <div class="three">
+      {{ number('dim_before', s.dim_before, 'Dim this many minutes before (0 = don\'t)', 0, 240) }}
+      {{ number('wake_seconds', s.wake_seconds, 'Button C wakes it for (seconds)', 10, 600) }}
+    </div>
+    <p class="muted">Set the start and end to the same hour for no quiet hours.</p>
+  </section>
+
+  <section class="card">
+    <h2>{{ icon('grid') }} Readings</h2>
+    {{ pills('units', ['imperial', 'metric'], s.units, 'Units', {'imperial': '°F, mph', 'metric': '°C, m/s'}) }}
+    <div class="three">
+      {{ number('page_seconds', s.page_seconds, 'Seconds per reading', 2, 15) }}
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>{{ icon('bell') }} Buzzer</h2>
+    <label class="check"><input type="checkbox" name="buzzer" {% if s.buzzer %}checked{% endif %}><span>Beep for frost, high gusts and NWS warnings</span></label>
+    <div class="three">
+      {{ number('frost_alert_f', frost, 'Frost at or below (' ~ ('°F' if s.units == 'imperial' else '°C') ~ ')', -60, 60, 'any') }}
+      {{ number('gust_alert_mph', gust, 'Gust at or above (' ~ ('mph' if s.units == 'imperial' else 'm/s') ~ ')', 1, 200, 'any') }}
+    </div>
+  </section>
+
+  <div class="savebar">
+    <button type="submit">{{ icon('check') }}<span>Save</span></button>
+  </div>
+</form>
+
+<form method="post" action="{{ url_for('display_reset') }}" class="reset">
+  <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+  <button type="submit" class="link danger">Reset to the installer's settings</button>
+</form>
+{% endblock %}

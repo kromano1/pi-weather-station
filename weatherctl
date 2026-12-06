@@ -19,7 +19,9 @@ units() {
     station)
       echo weather-publisher weather-web weather-uploader weather-forecast
       if [[ $(conf LOCAL_DISPLAY) == 1 ]]; then echo weather-display; fi ;;
-    display) echo weather-display ;;
+    display)
+      echo weather-display
+      if [[ -f /etc/systemd/system/weather-web.service ]]; then echo weather-web; fi ;;
     *) die "Not installed (no $CONF)." ;;
   esac
 }
@@ -31,7 +33,7 @@ Usage: sudo weatherctl COMMAND
   status              Service status, last reading and certificate expiry
   logs [SERVICE]      Follow logs (publisher, web, uploader, forecast, nas, display, broker)
   restart             Restart the weather services
-  passwd [USER]       Set the dashboard login (station)
+  passwd [USER]       Set the web login (station dashboard, or a display's settings page)
   backup [FILE]       Copy the database safely while running (station)
   exports [status|test]  Set up NAS, Weather Underground, Windy, InfluxDB, ... (station)
   forecast            Set the location for the NWS forecast and warnings (station)
@@ -90,7 +92,7 @@ cmd_restart() {
 }
 
 cmd_passwd() {
-  [[ $(role) == station ]] || die "The dashboard runs on the station."
+  [[ $(role) == station || $(role) == display ]] || die "Not installed (no $CONF)."
   local user=${1:-admin}
   [[ $user =~ ^[A-Za-z0-9._-]{1,32}$ ]] || die "Invalid username."
   runuser -u weather -- env STATE_DIR="$STATE_DIR" "$VENV/bin/weather-admin" set-password "$user"

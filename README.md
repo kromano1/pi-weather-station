@@ -3,7 +3,7 @@
 A self-hosted weather station for the Raspberry Pi:
 
 - **Outdoor station (Raspberry Pi 4):** BME688 (temperature, humidity, pressure, VOC gas) and an Adafruit analog anemometer read through an ADS1115. Readings are stored in SQLite and shown on a **secured HTTPS dashboard** with charts.
-- **Indoor display (Pi Zero 2 W + Pimoroni Rainbow HAT):** shows the live readings over MQTT, colours the LEDs by temperature and beeps on high gusts or frost.
+- **Indoor display (Pi Zero 2 W + Pimoroni Rainbow HAT):** shows the live readings over MQTT, colours the LEDs by temperature and beeps on high gusts or frost. A small web page on the Pi sets its brightness and night schedule: by default it dims an hour before your quiet hours and turns off during them.
 - **Forecasts:** a barometer forecast from the station's own pressure trend, the **National Weather Service** forecast and official warnings (US), and whether it will fall as **rain, a mix or snow**. Shown on the dashboard, the indoor display (with an alarm for warnings) and in Home Assistant.
 - **Customizable look:** themes, 8 accent colours, sky or gradient backgrounds, card and chart order, units, chart styles and alerts, saved on the station.
 - **Exports:** daily CSV files and backups to a **NAS** (NFS or SMB), uploads to **Weather Underground, PWSweather, Windy, WOW, CWOP and openSenseMap**, and **InfluxDB, Prometheus, Home Assistant, Uptime Kuma** or a signed webhook.
@@ -85,7 +85,7 @@ Requirements: Raspberry Pi OS (Bookworm or newer), Lite recommended, with networ
 
    **Outdoor station** asks for the station name, altitude, reading interval, history to keep, MQTT (install a broker on this Pi / use yours / none), dashboard port and login, certificate (local CA or your own), firewall and cooling tweaks.
 
-   **Indoor display** asks for alert thresholds, quiet hours, and the broker's address, CA file, username and password.
+   **Indoor display** asks for alert thresholds, quiet hours, the broker's address, CA file, username and password, and a login for its settings page.
 
    **Lite station, all on this Pi** (Pi Zero 2 W + Rainbow HAT) asks the station questions and the display's alert settings. One Pi then receives the Lite node and runs the dashboard and the display. See [docs/LITE.md](docs/LITE.md).
 
@@ -116,6 +116,17 @@ Settings live in `/etc/weather/weather.conf`; change them with `weatherctl recon
 - Current conditions: temperature with today's high/low and dew point, humidity, sea-level pressure with its 3-hour trend, wind with Beaufort description and gusts, gas resistance, and station health (CPU temperature and throttling).
 - Charts for 6 h, 24 h, 7 d, 30 d and 1 y: temperature and dew point, humidity, pressure, wind and gusts, gas resistance, CPU temperature.
 - °F/mph or °C/m/s toggle, CSV export, light and dark themes. Refreshes every minute.
+
+## Indoor display settings
+
+![Display settings page](docs/images/display-settings.png)
+
+The Pi with the Rainbow HAT has a **Display** page: on its own web address for a display-only Pi Zero (`https://<pi>.local:8443`, its own login), or as an extra tab on the dashboard for a Lite station that runs on the same Pi. Changes apply within a few seconds.
+
+- **Brightness:** daytime and dimmed levels. Dimming lowers the characters as well as the LEDs.
+- **Night schedule:** starts from the quiet hours you set in the installer. During quiet hours the display turns off (or dims, or stays on), and it dims for an hour before (0 to skip). Quiet hours also silence the buzzer except for Extreme NWS warnings.
+- **Button C:** in the daytime it steps through normal, dim and off; at night it wakes the display for a minute.
+- **Readings and buzzer:** units, seconds per reading, and the frost and gust beeps.
 
 ## Forecast
 
@@ -188,7 +199,7 @@ ADS1115 ┴─> weather-publisher (every 60 s) ──┤
 | Service | Runs on | Does |
 |---|---|---|
 | `weather-publisher` | Station | Samples wind every second; every interval stores average/gust and BME688 readings, publishes JSON |
-| `weather-web` | Station | Dashboard and JSON API (`/api/latest`, `/api/history?range=24h`, `/api/export.csv`) |
+| `weather-web` | Station, display | Dashboard and JSON API (`/api/latest`, `/api/history?range=24h`, `/api/export.csv`); on a display-only Pi, just the Display settings page |
 | `weather-display` | Display | Subscribes to the topic and drives the Rainbow HAT |
 | `weather-uploader` | Station | Sends readings to the enabled weather networks and home-lab tools |
 | `weather-forecast` | Station | Fetches the NWS forecast and alerts every few minutes (when turned on) |

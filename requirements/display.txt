@@ -3,3 +3,6 @@
 # python3-rpi-lgpio) via a venv created with --system-site-packages.
 paho-mqtt==2.1.0
 rainbowhat==0.1.0
+# The settings web page (same versions as the station dashboard).
+flask==3.1.3
+gunicorn==27.0.1

@@ -176,19 +176,31 @@ ask_station() {
     3) MQTT_HOST=""; MQTT_PORT=8883; MQTT_TLS=1; MQTT_USERNAME="" ;;
   esac
 
-  bold "Web dashboard"
+  ask_web "Web dashboard" "Dashboard"
+
+  COOLING=n
+  if [[ $SENSOR_SOURCE == local ]]; then
+    bold "Cooling (outdoor box)"
+    ask_yn COOLING "Cap the CPU at 1.0 GHz and turn off Bluetooth (and Wi-Fi if on Ethernet)? Needs a reboot." y
+  fi
+}
+
+# The HTTPS web page: the dashboard on a station, the settings page on a display Pi.
+ask_web() {
+  local title=$1 what=$2
+  bold "$title"
   ask WEB_PORT "HTTPS port" "$(old WEB_PORT 8443)" "$RE_PORT"
   ask_yn WEB_ALL "Listen on all network interfaces? (n = this Pi only, for use behind a reverse proxy)" \
     "$([[ $(old WEB_BIND 0.0.0.0) == 127.0.0.1 ]] && echo n || echo y)"
   WEB_BIND=$([[ $WEB_ALL == y ]] && echo 0.0.0.0 || echo 127.0.0.1)
   if [[ -f $STATE_DIR/auth.json ]]; then
-    ask_yn SET_WEB_PW "A dashboard login already exists. Replace it?" n
+    ask_yn SET_WEB_PW "A ${what,,} login already exists. Replace it?" n
   else
     SET_WEB_PW=y
   fi
   if [[ $SET_WEB_PW == y ]]; then
-    ask WEB_USER "Dashboard username" admin "$RE_USER"
-    ask_secret WEB_PASSWORD "Dashboard password (12+ characters)" 12
+    ask WEB_USER "$what username" admin "$RE_USER"
+    ask_secret WEB_PASSWORD "$what password (12+ characters)" 12
   fi
 
   bold "HTTPS certificate"
@@ -212,15 +224,9 @@ ask_station() {
 
   bold "Firewall"
   local cidr; cidr=$(ip -4 route show scope link 2>/dev/null | awk '/proto kernel/{print $1; exit}' || true)
-  ask_yn USE_UFW "Turn on the ufw firewall? (SSH stays open; dashboard and MQTT limited to your networks)" n
+  ask_yn USE_UFW "Turn on the ufw firewall? (SSH stays open; ${what,,}$([[ $ROLE == station ]] && echo ' and MQTT') limited to your networks)" n
   if [[ $USE_UFW == y ]]; then
-    ask LAN_CIDRS "Networks allowed to reach the dashboard/MQTT (comma-separated)" "${cidr:-192.168.1.0/24}" "$RE_CIDR"
-  fi
-
-  COOLING=n
-  if [[ $SENSOR_SOURCE == local ]]; then
-    bold "Cooling (outdoor box)"
-    ask_yn COOLING "Cap the CPU at 1.0 GHz and turn off Bluetooth (and Wi-Fi if on Ethernet)? Needs a reboot." y
+    ask LAN_CIDRS "Networks allowed in (comma-separated)" "${cidr:-192.168.1.0/24}" "$RE_CIDR"
   fi
 }
 
@@ -257,6 +263,10 @@ ask_display_alerts() {
 
 ask_display() {
   ask_display_alerts
+  echo
+  info "This Pi gets a small web page for the display's settings (brightness, the"
+  info "night schedule, alerts). It needs its own login."
+  ask_web "Display settings page" "Settings page"
   bold "MQTT broker (usually the outdoor station)"
   echo "  If the station runs the built-in broker, use its hostname, port 8883, TLS on,"
   echo "  the CA file copied from the station (/etc/weather/tls/ca.crt), and the"
@@ -360,7 +370,15 @@ write_config() {
       echo "SESSION_HOURS=12"
       echo "LOCAL_DISPLAY=${LOCAL_DISPLAY:-0}"
     fi
+    if [[ $ROLE == display ]]; then   # the settings page
+      echo "STATION_NAME=$(hostname -s) display"
+      echo "STATE_DIR=$STATE_DIR"
+      echo "WEB_BIND=$WEB_BIND"
+      echo "WEB_PORT=$WEB_PORT"
+      echo "SESSION_HOURS=12"
+    fi
     if [[ $ROLE == display || ${LOCAL_DISPLAY:-0} == 1 ]]; then
+      echo "# Starting values; the web page's Display settings take over once saved."
       echo "GUST_ALERT_MPH=$GUST_ALERT_MPH"
       echo "FROST_ALERT_F=$FROST_ALERT_F"
       echo "QUIET_START=$QUIET_START"
@@ -375,10 +393,11 @@ write_config() {
     [[ -f $CONF_DIR/exports.conf ]] || printf '# Edit with: sudo weatherctl exports\n' > "$CONF_DIR/exports.conf"
     chown root:"$SVC_USER" "$CONF_DIR/exports.conf"; chmod 0640 "$CONF_DIR/exports.conf"
     [[ -f $CONF_DIR/exports.secrets ]] || ( umask 077; : > "$CONF_DIR/exports.secrets" )
-    [[ -s $CONF_DIR/metrics_token ]] || ( umask 077; openssl rand -hex 32 > "$CONF_DIR/metrics_token" )
-    chown root:root "$CONF_DIR/exports.secrets" "$CONF_DIR/metrics_token"
-    chmod 0600 "$CONF_DIR/exports.secrets" "$CONF_DIR/metrics_token"
+    chown root:root "$CONF_DIR/exports.secrets"; chmod 0600 "$CONF_DIR/exports.secrets"
   fi
+  # weather-web.service loads this credential, so the display's settings page needs one too.
+  [[ -s $CONF_DIR/metrics_token ]] || ( umask 077; openssl rand -hex 32 > "$CONF_DIR/metrics_token" )
+  chown root:root "$CONF_DIR/metrics_token"; chmod 0600 "$CONF_DIR/metrics_token"
 
   # MQTT password: root-only; systemd passes it to the service as a credential.
   if [[ -n ${MQTT_PASSWORD:-} || ! -f $CONF_DIR/mqtt_password ]]; then
@@ -542,7 +561,7 @@ install_units() {
       rm -f /etc/systemd/system/weather-lite.service
     fi
   else
-    units=(weather-display)
+    units=(weather-display weather-web)   # the Rainbow HAT and its settings page
   fi
   for u in "${units[@]}"; do
     install -m 0644 "$SRC_DIR/systemd/$u.service" "/etc/systemd/system/$u.service"
@@ -559,7 +578,7 @@ install_units() {
 }
 
 set_web_password() {
-  [[ $ROLE == station && ${SET_WEB_PW:-n} == y ]] || return 0
+  [[ ${SET_WEB_PW:-n} == y ]] || return 0
   # Password goes through stdin, never on a command line.
   printf '%s\n' "$WEB_PASSWORD" | runuser -u "$SVC_USER" -- \
     env STATE_DIR="$STATE_DIR" "$VENV/bin/weather-admin" set-password "$WEB_USER" >/dev/null
@@ -595,6 +614,13 @@ summary() {
       info "Put these in the node's config.py (see docs/LITE.md):"
       info "  sudo weatherctl lite      prints the settings, including the password"
       info "  sudo weatherctl lite-ca   prints ca.py to copy onto the node"
+    fi
+  fi
+  if [[ $ROLE == display ]]; then
+    local dip; dip=$(hostname -I 2>/dev/null | awk '{print $1}')
+    info "Display settings:  https://$(hostname -s).local:$WEB_PORT  or  https://${dip:-<pi-ip>}:$WEB_PORT"
+    if [[ -f $TLS_DIR/ca.crt && $TLS_MODE != own ]]; then
+      info "To avoid browser warnings, import $TLS_DIR/ca.crt (this Pi's own CA) into your trust store."
     fi
   fi
   info "Manage it with: sudo weatherctl status | logs | passwd | backup | exports | reconfigure"
@@ -651,12 +677,12 @@ main() {
   [[ $ROLE == station && ${SENSOR_SOURCE:-local} == lite && $LOCAL_DISPLAY == 0 ]] || enable_i2c
   create_user
   install_app
+  make_certs          # HTTPS for the dashboard, or the display's settings page
   if [[ $ROLE == station ]]; then
-    make_certs
     setup_broker
-    setup_firewall
     setup_cooling
   fi
+  setup_firewall
   copy_mqtt_ca
   write_config
   set_web_password

@@ -4,8 +4,12 @@ Subscribes to the station's MQTT topic and cycles readings on the 4-character
 display. The 7 LEDs show outdoor temperature as a colour.
 
 Buttons: A pins the current reading, B toggles °F/°C, C cycles brightness
-(normal, dim, off). The buzzer sounds for high gusts or frost outside quiet
-hours. Data older than STALE_SECONDS (at least 15 minutes for a Lite node)
+(normal, dim, off), or at night wakes the display for a minute. The buzzer
+sounds for high gusts or frost outside quiet hours.
+
+Settings (brightness, the night schedule, alerts, units) come from the web
+settings page via display_settings.json, read live: no restart needed. By
+default the display turns off in quiet hours and dims for an hour before. Data older than STALE_SECONDS (at least 15 minutes for a Lite node)
 shows "OLD" and a red LED.
 
 Forecast (from <topic>/forecast): a "FCST" page shows what's coming in the
@@ -19,19 +23,22 @@ from __future__ import annotations
 import json
 import logging
 import math
+import os
 import signal
 import sys
 import threading
 import time
 from datetime import datetime
+from pathlib import Path
 
 from .config import ConfigError, DisplayConfig
+from .display_settings import (LED_LEVELS, TEXT_LEVELS, SettingsStore, in_quiet_hours,
+                               level_index, scheduled_level)
 
 log = logging.getLogger("weather-display")
 
 LITE_STALE_SECONDS = 900
-BRIGHTNESS = (0.1, 0.03, 0.0)
-PAGE_SECONDS = 4
+MANUAL_LEVELS = ("normal", "dim", "off")   # what button C steps through in the daytime
 # Accepted range for each field; anything else is dropped as invalid.
 LIMITS = {
     "temp_c": (-80, 70), "humidity": (0, 100), "pressure_sl_hpa": (800, 1100),
@@ -184,26 +191,34 @@ def temp_colour(temp_f: float):
     return int(255 * (x - 0.5) * 2), int(255 * (1 - (x - 0.5) * 2)), 0
 
 
-def in_quiet_hours(hour: int, start: int, end: int) -> bool:
-    if start == end:
-        return False
-    if start > end:
-        return hour >= start or hour < end
-    return start <= hour < end
+def current_level(settings, now: datetime, manual: int, wake_until: float, t: float) -> str:
+    """'normal', 'dim' or 'off'. A button-C wake beats the schedule; the schedule
+    beats the daytime manual choice."""
+    if t < wake_until:
+        return "normal"
+    sched = scheduled_level(settings, now)
+    if sched != "normal":
+        return sched
+    return MANUAL_LEVELS[manual]
 
 
 class Display:
-    def __init__(self, cfg: DisplayConfig):
+    def __init__(self, cfg: DisplayConfig, store: SettingsStore):
         import rainbowhat as rh  # needs I2C + GPIO; imported only on the device
         self.rh = rh
         self.cfg = cfg
+        self.store = store
+        self.settings = store.load()
         self.lock = threading.Lock()
         self.data: dict | None = None
         self.rx = 0.0
         self.page = 0
         self.pinned = False
-        self.fahrenheit = cfg.units == "imperial"
-        self.bright = 0
+        self.units = self.settings.units
+        self.fahrenheit = self.units == "imperial"
+        self.bright = 0           # daytime manual level (index into MANUAL_LEVELS)
+        self.wake_until = 0.0
+        self.text_level: int | None = None
         self.last_alert = 0.0
         self.forecast: dict | None = None
         self.warned: set[str] = set()
@@ -223,7 +238,11 @@ class Display:
 
     def _press_c(self, *_):
         with self.lock:
-            self.bright = (self.bright + 1) % len(BRIGHTNESS)
+            s = self.settings
+            if scheduled_level(s, datetime.now()) != "normal":
+                self.wake_until = time.time() + s.wake_seconds   # night: wake for a while
+            else:
+                self.bright = (self.bright + 1) % len(MANUAL_LEVELS)
 
     # MQTT callbacks run on paho's network thread.
     def on_connect(self, client, userdata, flags, reason_code, properties):
@@ -252,13 +271,14 @@ class Display:
         self._maybe_alert(d)
 
     def _maybe_alert(self, d: dict):
-        if in_quiet_hours(datetime.now().hour, self.cfg.quiet_start, self.cfg.quiet_end):
+        s = self.settings
+        if not s.buzzer or in_quiet_hours(datetime.now().hour, s.quiet_start, s.quiet_end):
             return
         with self.lock:
             if time.time() - self.last_alert < 1800:
                 return
             gust_mph = ms_to_mph(d["gust_ms"]) if d["gust_ms"] is not None else 0
-            if gust_mph < self.cfg.gust_alert_mph and c_to_f(d["temp_c"]) > self.cfg.frost_alert_f:
+            if gust_mph < s.gust_alert_mph and c_to_f(d["temp_c"]) > s.frost_alert_f:
                 return
             self.last_alert = time.time()
         for _ in range(3):
@@ -273,14 +293,25 @@ class Display:
         if not new:
             return
         log.info("new weather warning: %s", ", ".join(a["event"] for a in new))
-        quiet = in_quiet_hours(datetime.now().hour, self.cfg.quiet_start, self.cfg.quiet_end)
-        if quiet and not any(a["severity"] == "Extreme" for a in new):
+        s = self.settings
+        quiet = in_quiet_hours(datetime.now().hour, s.quiet_start, s.quiet_end)
+        extreme = any(a["severity"] == "Extreme" for a in new)
+        if (not s.buzzer and not extreme) or (quiet and not extreme):
             return
         for _ in range(3):
             self.rh.buzzer.midi_note(88, 0.25)
             time.sleep(0.3)
             self.rh.buzzer.midi_note(81, 0.25)
             time.sleep(0.3)
+
+    def set_text_level(self, level: int):
+        if level == self.text_level:
+            return
+        try:
+            self.rh.display.set_brightness(level)
+        except (AttributeError, OSError) as e:
+            log.debug("couldn't set the display brightness: %s", e)
+        self.text_level = level
 
     def show(self, text: str, numeric: bool = False):
         disp = self.rh.display
@@ -310,15 +341,22 @@ class Display:
         rh = self.rh
         self.show("WAIT")
         while True:
+            s = self.store.load()
             with self.lock:
+                if s.units != self.units:      # units changed on the settings page
+                    self.units, self.fahrenheit = s.units, s.units == "imperial"
+                self.settings = s
+                level = current_level(s, datetime.now(), self.bright, self.wake_until, time.time())
                 d = self.data
                 limit = self.cfg.stale_seconds
                 if d is not None and d.get("battery_v") is not None:
                     limit = max(limit, LITE_STALE_SECONDS)   # Lite node reports every ~5 min
                 stale = d is not None and time.time() - self.rx > limit
                 fahrenheit, pinned = self.fahrenheit, self.pinned
-                bright = BRIGHTNESS[self.bright]
                 fc = self.forecast
+            idx = level_index(s, level)
+            bright = LED_LEVELS[idx]
+            self.set_text_level(TEXT_LEVELS[idx])
             warning = bool(fc and any(a["warning"] for a in fc["alerts"]))
             self.leds(d, stale, bright, warning)
             if bright == 0:
@@ -344,7 +382,7 @@ class Display:
                 self.show(label)
                 time.sleep(1)
             self.show(text, numeric)
-            time.sleep(PAGE_SECONDS)
+            time.sleep(s.page_seconds)
             if not pinned:
                 with self.lock:
                     self.page += 1
@@ -365,7 +403,7 @@ def main() -> None:
         raise SystemExit(2)
 
     from .mqttutil import make_client
-    disp = Display(cfg)
+    disp = Display(cfg, SettingsStore(Path(os.environ.get("STATE_DIR", "/var/lib/weather"))))
     client = make_client(cfg.mqtt, "display")
     client.on_connect = disp.on_connect
     client.on_message = disp.on_message

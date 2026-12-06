@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Indoor display settings page: brightness, a night schedule (off during your existing quiet hours and dimmed for an hour before, by default), button-C wake, units, seconds per reading and the buzzer. Runs on the display Pi with its own login, or as a Display tab on a Lite station's dashboard. The display reads changes live. Dimming now lowers the characters too, not just the LEDs.
 - Lite firmware: stays awake whenever it's on USB power (VBUS sense), so the REPL is always reachable for changing files; no maintenance jumper needed. It doesn't report VSYS as the battery level while on USB.
 - Pin-by-pin wiring diagrams for all three builds (full, Lite battery, Lite solar), drawn by `tools/wiring_diagrams.py`.
 - Lite guide: a simpler solar wiring (option A) that keeps the light's own charger board and powers the Pico straight from the 18650 holder, with no bq25185 or divider; and the electronics now go in an IP65 junction box with cable glands.

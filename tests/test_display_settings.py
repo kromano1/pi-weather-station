@@ -1,0 +1,147 @@
+"""Rainbow HAT display settings: the store, the night schedule and the web page."""
+from datetime import datetime
+
+import pytest
+from conftest import PASSWORD, csrf_from, https_client, login
+
+from weatherstation.auth import AuthStore
+from weatherstation.config import WebConfig
+from weatherstation.display import current_level
+from weatherstation.display_settings import (DisplaySettings, SettingsStore, defaults_from_env,
+                                             level_index, scheduled_level, validate)
+from weatherstation.web import create_app
+
+
+def at(hh, mm=0):
+    return datetime(2026, 12, 6, hh, mm)
+
+
+# ---- defaults and the store ---------------------------------------------------
+def test_defaults_come_from_the_existing_quiet_hours():
+    s = defaults_from_env({"QUIET_START": "21", "QUIET_END": "6", "UNITS": "metric",
+                           "FROST_ALERT_F": "30", "GUST_ALERT_MPH": "bad"})
+    assert (s.quiet_start, s.quiet_end, s.units, s.frost_alert_f) == (21, 6, "metric", 30.0)
+    assert s.gust_alert_mph == 40.0          # invalid value: default kept
+    assert s.night_mode == "off" and s.dim_before == 60
+
+
+def test_store_saves_reloads_and_resets(tmp_path):
+    store = SettingsStore(tmp_path, DisplaySettings(quiet_start=22))
+    s, errors = store.save({"night_mode": "dim", "brightness": "4", "buzzer": False})
+    assert not errors and (s.night_mode, s.brightness, s.buzzer) == ("dim", 4, False)
+    assert SettingsStore(tmp_path).load().night_mode == "dim"
+    assert (tmp_path / "display_settings.json").stat().st_mode & 0o777 == 0o600
+    assert store.reset().night_mode == "off"
+
+
+def test_store_saves_nothing_if_any_field_is_invalid(tmp_path):
+    store = SettingsStore(tmp_path, DisplaySettings())
+    s, errors = store.save({"night_mode": "dim", "quiet_start": "25"})
+    assert errors == ["quiet_start"] and s.night_mode == "off"
+    assert not (tmp_path / "display_settings.json").exists()
+
+
+@pytest.mark.parametrize("raw", [{"brightness": "1.5"}, {"page_seconds": "nan"}, {"units": "kelvin"},
+                                 {"wake_seconds": "9"}, {"brightness": True}, {"dim_before": "-1"}])
+def test_validate_rejects(raw):
+    assert validate(raw)[1]
+
+
+def test_unknown_keys_and_a_corrupt_file_are_ignored(tmp_path):
+    (tmp_path / "display_settings.json").write_text('{"evil": 1, "brightness": 2}')
+    assert SettingsStore(tmp_path, DisplaySettings()).load().brightness == 2
+    (tmp_path / "display_settings.json").write_text("not json")
+    assert SettingsStore(tmp_path, DisplaySettings(brightness=3)).load().brightness == 3
+
+
+# ---- schedule -----------------------------------------------------------------
+def test_schedule_dims_before_and_turns_off_in_quiet_hours():
+    s = DisplaySettings(quiet_start=22, quiet_end=7, night_mode="off", dim_before=60)
+    assert scheduled_level(s, at(20, 59)) == "normal"
+    assert scheduled_level(s, at(21, 0)) == "dim"
+    assert scheduled_level(s, at(21, 59)) == "dim"
+    assert scheduled_level(s, at(22, 0)) == "off"
+    assert scheduled_level(s, at(3)) == "off"
+    assert scheduled_level(s, at(7)) == "normal"
+
+
+def test_schedule_dim_window_wraps_past_midnight():
+    s = DisplaySettings(quiet_start=0, quiet_end=6, dim_before=90)
+    assert scheduled_level(s, at(22, 30)) == "dim" and scheduled_level(s, at(22, 29)) == "normal"
+
+
+def test_no_quiet_hours_means_always_normal():
+    s = DisplaySettings(quiet_start=7, quiet_end=7, dim_before=60)
+    assert {scheduled_level(s, at(h)) for h in range(24)} == {"normal"}
+
+
+def test_button_c_wake_beats_the_schedule_and_dim_never_brighter_than_day():
+    s = DisplaySettings(quiet_start=22, quiet_end=7, brightness=2, dim_brightness=4)
+    assert current_level(s, at(23), manual=0, wake_until=100, t=50) == "normal"
+    assert current_level(s, at(23), manual=0, wake_until=100, t=150) == "off"
+    assert current_level(s, at(12), manual=2, wake_until=0, t=0) == "off"   # daytime manual off
+    assert level_index(s, "dim") == 2 and level_index(s, "off") == 0
+
+
+# ---- web page -------------------------------------------------------------------
+def display_app(tmp_path, mode):
+    AuthStore(tmp_path).set("admin", PASSWORD)
+    cfg = WebConfig(db_path=tmp_path / "missing.db", state_dir=tmp_path, units="imperial",
+                    session_hours=12, station_name="Test", display_mode=mode)
+    return https_client(create_app(cfg, testing=True))
+
+
+def form(c, **over):
+    token = csrf_from(c.get("/display").get_data(as_text=True))
+    data = {"csrf": token, "alert_units": "imperial", "units": "imperial", "brightness": "3",
+            "dim_brightness": "1", "quiet_start": "22", "quiet_end": "7", "night_mode": "off",
+            "dim_before": "60", "wake_seconds": "60", "page_seconds": "4",
+            "gust_alert_mph": "40", "frost_alert_f": "32", "buzzer": "on"}
+    data.update(over)
+    return c.post("/display", data={k: v for k, v in data.items() if v is not None})
+
+
+def test_display_page_needs_login_and_saves(tmp_path):
+    c = display_app(tmp_path, "local")
+    assert c.get("/display").status_code == 302
+    login(c)
+    assert b"Night schedule" in c.get("/display").data
+    r = form(c, night_mode="dim", quiet_start="21", buzzer=None)
+    assert r.status_code == 302
+    s = SettingsStore(tmp_path).load()
+    assert (s.night_mode, s.quiet_start, s.buzzer) == ("dim", 21, False)
+
+
+def test_display_page_rejects_bad_input_and_forged_csrf(tmp_path):
+    c = display_app(tmp_path, "local")
+    login(c)
+    assert form(c, quiet_start="99").status_code == 400
+    assert not (tmp_path / "display_settings.json").exists()
+    assert c.post("/display", data={"csrf": "forged", "night_mode": "dim"}).status_code == 400
+
+
+def test_metric_alerts_are_converted_and_shown_back_in_metric(tmp_path):
+    c = display_app(tmp_path, "local")
+    login(c)
+    form(c, units="metric", alert_units="metric", gust_alert_mph="20", frost_alert_f="0")
+    s = SettingsStore(tmp_path).load()
+    assert s.frost_alert_f == 32.0 and abs(s.gust_alert_mph - 44.7) < 0.1
+    page = c.get("/display").get_data(as_text=True)
+    assert 'value="0"' in page and 'value="20"' in page
+
+
+def test_display_only_pi_has_just_the_settings_page(tmp_path):
+    c = display_app(tmp_path, "only")
+    login(c)
+    r = c.get("/")
+    assert r.status_code == 302 and r.headers["Location"].endswith("/display")
+    for path in ("/customize", "/exports", "/api/latest", "/api/history"):
+        assert c.get(path).status_code == 404
+    page = c.get("/display").get_data(as_text=True)
+    assert "Customize" not in page and "Night schedule" in page
+
+
+def test_station_without_a_display_has_no_display_page(client):
+    login(client)
+    assert client.get("/display").status_code == 404
+    assert b">Display<" not in client.get("/").data

@@ -16,9 +16,14 @@
   {% if session.get('user') %}
   <nav aria-label="Main">
     {% set here = request.endpoint %}
+    {% if display_mode != 'only' %}
     <a href="{{ url_for('dashboard') }}" {% if here == 'dashboard' %}aria-current="page"{% endif %}>{{ icon('grid') }}<span>Dashboard</span></a>
     <a href="{{ url_for('customize') }}" {% if here == 'customize' %}aria-current="page"{% endif %}>{{ icon('sliders') }}<span>Customize</span></a>
     <a href="{{ url_for('exports') }}" {% if here == 'exports' %}aria-current="page"{% endif %}>{{ icon('share') }}<span>Exports</span></a>
+    {% endif %}
+    {% if display_mode != 'off' %}
+    <a href="{{ url_for('display_page') }}" {% if here in ('display_page', 'display_save') %}aria-current="page"{% endif %}>{{ icon('moon') }}<span>Display</span></a>
+    {% endif %}
     <a href="{{ url_for('account') }}" {% if here == 'account' %}aria-current="page"{% endif %}>{{ icon('user') }}<span>Account</span></a>
     <form method="post" action="{{ url_for('logout') }}" class="inline">
       <input type="hidden" name="csrf" value="{{ csrf_token() }}">

@@ -28,7 +28,7 @@ from datetime import datetime, timedelta
 from flask import (Flask, Response, abort, flash, g, jsonify, redirect,
                    render_template, request, session, url_for)
 
-from .. import __version__, db, forecast, ui_prefs
+from .. import __version__, db, display_settings, forecast, ui_prefs
 from ..auth import AuthStore, LoginLimiter, load_or_create_secret, validate_password
 from ..config import WebConfig, read_credential
 from ..exports.common import StatusFile
@@ -73,6 +73,10 @@ def create_app(cfg: WebConfig | None = None, testing: bool = False) -> Flask:
     auth = AuthStore(cfg.state_dir)
     limiter = LoginLimiter()
     prefs = ui_prefs.PrefsStore(cfg.state_dir, cfg.units)
+    dstore = display_settings.SettingsStore(cfg.state_dir) if cfg.display_mode != "off" else None
+    # On a display-only Pi there's no database: only these pages exist.
+    DISPLAY_ONLY_PAGES = {"login", "login_post", "logout", "dashboard", "display_page", "display_save",
+                          "display_reset", "account", "change_password", "healthz", "static"}
     metrics_token = read_credential("metrics_token") if os.environ.get("METRICS_ENABLED") == "1" else ""
     if metrics_token and len(metrics_token) < 16:
         log.error("metrics token is too short; /metrics disabled")
@@ -86,6 +90,7 @@ def create_app(cfg: WebConfig | None = None, testing: bool = False) -> Flask:
 
     app.jinja_env.globals["csrf_token"] = csrf_token
     app.jinja_env.globals["version"] = __version__
+    app.jinja_env.globals["display_mode"] = cfg.display_mode
 
     @app.context_processor
     def inject_ui():
@@ -135,6 +140,11 @@ def create_app(cfg: WebConfig | None = None, testing: bool = False) -> Flask:
         conn = g.pop("db", None)
         if conn is not None:
             conn.close()
+
+    @app.before_request
+    def display_only_pages():
+        if cfg.display_mode == "only" and request.endpoint not in DISPLAY_ONLY_PAGES:
+            abort(404)
 
     @app.after_request
     def security_headers(resp: Response):
@@ -190,7 +200,65 @@ def create_app(cfg: WebConfig | None = None, testing: bool = False) -> Flask:
     @app.get("/")
     @login_required
     def dashboard():
+        if cfg.display_mode == "only":
+            return redirect(url_for("display_page"))
         return render_template("dashboard.html", ranges=list(db.RANGES))
+
+    # ---- Rainbow HAT display settings ---------------------------------------
+    def display_view(s, form_errors=()):
+        now = datetime.now()
+        level = display_settings.scheduled_level(s, now)
+        metric = s.units == "metric"
+        gust = round(s.gust_alert_mph / 2.23694, 1) if metric else s.gust_alert_mph
+        frost = round((s.frost_alert_f - 32) * 5 / 9, 1) if metric else s.frost_alert_f
+        return render_template("display.html", s=s, errors=set(form_errors), now_level=level,
+                               gust=f"{gust:g}", frost=f"{frost:g}",
+                               levels=display_settings.LEVEL_NAMES,
+                               hours=[f"{h:02d}:00" for h in range(24)],
+                               only=cfg.display_mode == "only")
+
+    @app.get("/display")
+    @login_required
+    def display_page():
+        if dstore is None:
+            abort(404)
+        return display_view(dstore.load())
+
+    @app.post("/display")
+    @login_required
+    def display_save():
+        if dstore is None:
+            abort(404)
+        check_csrf()
+        f = request.form
+        changes = {k: f.get(k, "") for k in (
+            "units", "brightness", "dim_brightness", "quiet_start", "quiet_end", "night_mode",
+            "dim_before", "wake_seconds", "page_seconds", "gust_alert_mph", "frost_alert_f")}
+        changes["buzzer"] = "buzzer" in f
+        # Alerts are entered in the display's units; stored as mph / °F.
+        try:
+            if f.get("alert_units") == "metric":
+                changes["gust_alert_mph"] = round(float(changes["gust_alert_mph"]) * 2.23694, 1)
+                changes["frost_alert_f"] = round(float(changes["frost_alert_f"]) * 9 / 5 + 32, 1)
+        except ValueError:
+            pass   # reported by validate() below
+        s, errors = dstore.save(changes)
+        if errors:
+            flash("Check the highlighted settings: nothing was saved.", "error")
+            return display_view(s, errors), 400
+        log.info("display settings changed by %s", session["user"])
+        flash("Saved. The display picks this up within a few seconds.", "ok")
+        return redirect(url_for("display_page"))
+
+    @app.post("/display/reset")
+    @login_required
+    def display_reset():
+        if dstore is None:
+            abort(404)
+        check_csrf()
+        dstore.reset()
+        flash("Display settings reset to the installer's values.", "ok")
+        return redirect(url_for("display_page"))
 
     @app.get("/customize")
     @login_required
