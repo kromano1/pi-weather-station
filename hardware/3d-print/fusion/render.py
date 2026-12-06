@@ -138,8 +138,8 @@ def build_meshes(names):
             if n == 'stake':
                 out[n] = be.cyl(tuple(a), tuple(top), 8.9)
             else:
-                s2 = 0.5 ** 0.5
-                out[n] = be.box(tuple(top + (63, 40, 20)), (178, 127, 25), (1, 0, 0), (0, s2, -s2))
+                # shown flat, turned back over the mount: its edge ~12 mm from the wall
+                out[n] = be.box(tuple(top + (0, 30, -10)), (178, 127, 25), (0, 0, 1), (1, 0, 0))
         elif n == 'tall-post':                  # a 4x4 post behind the station and the panel
             out[n] = be.box((0, 170, -82), (89, 700, 20))
         elif n == 'pole':                       # a 42 mm (1.25 in mast) pole in both V-blocks

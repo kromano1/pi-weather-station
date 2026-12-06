@@ -55,14 +55,14 @@ The [Lite build](../../docs/LITE.md) (Pico 2 W + BME688, battery or solar) print
 | [shield-cap.stl](stl/shield-cap.stl) | 1 | 108 × 108 × 23 | Shield roof, the same as the full station. Prints upside down (bowl up) |
 | [lite-base.stl](stl/lite-base.stl) | 1 | 108 × 108 × 47 | Shield floor with BME688 rails. Sockets underneath plug onto the pod |
 | [lite-pod.stl](stl/lite-pod.stl) | 1 | 136 × 124 × 28 | The shield's mount: an open ring (the electronics go in an IP65 box below it), with a wall plate: two screw ears (120 mm apart, for walls and fences) and two zip-tie tunnels (posts and poles) |
-| [solar-mount.stl](stl/solar-mount.stl) | 1 (solar build only) | 60 × 83 × 110 | Wall plate with a short arm and a socket for the Harbor Freight 57681's own stake tube (18.4 mm bore, 45 mm deep, drain hole, #6 set screw), leaning out at 45°; the panel goes on the stake's other end as it came. The lean puts the panel about 135 mm out, so the 7 in panel tilts clear of the wall. Two screws or zip ties hold it to the post |
+| [solar-mount.stl](stl/solar-mount.stl) | 1 (solar build only) | 60 × 53 × 110 | Wall plate with a socket for the Harbor Freight 57681's own stake tube (18.4 mm bore, 45 mm deep, drain hole, #6 set screw), leaning out at 45° from the plate on a brace; the panel goes on the stake's other end as it came, turned back over the mount. The lean puts the panel about 105 mm out: about 12 mm clear of the wall with the panel flat. Two screws or zip ties hold it to the post |
 
 **Pole option.** For a round pole (25 to 50 mm across: pipe, conduit, a TV mast), print these **instead of** lite-pod and solar-mount. The flat plate becomes a V-block that sits on the pole, held by two ½ in (12.7 mm) hose clamps through the slots across it:
 
 | File | Qty | Size (mm) | What it is |
 |---|---|---|---|
 | [lite-pod-pole.stl](stl/lite-pod-pole.stl) | 1 | 104 × 148 × 56 | lite-pod with a 56 mm tall V-block behind it instead of the wall plate |
-| [solar-mount-pole.stl](stl/solar-mount-pole.stl) | 1 (solar build only) | 50 × 107 × 90 | solar-mount with a 90 mm tall V-block instead of the wall plate; same 45° socket |
+| [solar-mount-pole.stl](stl/solar-mount-pole.stl) | 1 (solar build only) | 50 × 77 × 90 | solar-mount with a 90 mm tall V-block instead of the wall plate; same 45° socket |
 
 | Louver (×4) | Lite base | Lite pod | Solar mount | Assembled |
 |---|---|---|---|---|

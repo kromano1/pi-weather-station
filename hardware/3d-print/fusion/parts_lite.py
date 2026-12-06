@@ -106,18 +106,21 @@ def lite_pod(pole=False):
     return b
 
 
-# Solar panel mount for the Harbor Freight 57681 panel (7 x 5 x 1 in). The arm ends in a
-# socket for the light's own stake tube; the panel's socket goes on the stake's other end,
-# as it came. The socket leans out from the wall at 45 degrees, so the stake itself carries
-# the panel out past the wall: the arm stays short (the old upright socket needed a
-# 135 mm arm). The panel's hinge still sets its tilt, and its key grooves which way it faces.
+# Solar panel mount for the Harbor Freight 57681 panel (7 x 5 x 1 in). A socket for the
+# light's own stake tube; the panel's socket goes on the stake's other end, as it came,
+# turned so the panel hangs back over the mount. The socket leans out from the wall at
+# 45 degrees, so the stake itself carries the panel out: with the panel turned back it
+# needs only ~105 mm, so the socket's foot sits right in the wall plate (no arm). The
+# panel's hinge still sets its tilt, and its key grooves which way it faces.
 SOCKET_ID = 18.4              # clearance round an ~18 mm stake tube
 SOCKET_WALL = 4.0
 SOCKET_H = 45.0               # depth the stake goes in
 SET_SCREW_R = 1.6             # pilot for a #6 / M3.5 self-tapping screw that locks the stake
 SOCKET_TILT = 45.0            # socket axis, degrees out from vertical (away from the wall)
-SOCKET_Z = 23.0               # where the socket's axis leaves the arm, from the plate front
-SOCKET_Y = 6.0                # ... and its height (mid-arm)
+SOCKET_Z = -7.0               # where the socket's axis starts, from the plate front: its foot sits
+                              # in the plate. The panel goes on turned back over the mount, so it
+                              # only needs to be ~105 mm out (12 mm from the wall with it flat)
+SOCKET_Y = 6.0                # ... and its height
 FLOOR_T = 18.0                # along the axis, from that point to the bottom of the bore
 STAKE_L = 140.0               # stake from the bore's floor to the panel's socket (for renders)
 ARM_L = SOCKET_Z              # kept for render.py
@@ -135,12 +138,13 @@ def _along(p, d, t):
 
 
 POLE_SOLAR_H = 90.0
+BRACE = 50.0                  # brace leg length, up the plate and out along the bed
 
 
 def solar_mount(pole=False):
-    """Printed as used: arm flat on the bed, plate rising at the back, the socket leaning
-    out at 45 degrees from the end of the arm (open at the top: the stake drops in). Its
-    underside is a 45-degree slope, so no supports. pole=True: a V-block for a round pole
+    """Printed as used: plate rising from the bed, the socket leaning out at 45 degrees
+    from its foot (open at the top: the stake drops in), on a 45-degree brace. Every
+    overhang is 45 degrees, so no supports. pole=True: a V-block for a round pole
     instead of the plate."""
     ro = SOCKET_ID / 2.0 + SOCKET_WALL
     p, d = socket_axis()
@@ -149,9 +153,9 @@ def solar_mount(pole=False):
         b = pole_block(bx(-15, 15, 0, 12, -1, 0), 25, 0, POLE_SOLAR_H, 0)
     else:
         b = bx(-30, 30, 0, PLATE_H, -6, 0)                                # plate (back at z = -6)
-    b = U(b, bx(-15, 15, 0, 12, -6, SOCKET_Z + 4))                        # arm, 12 mm thick
-    g = box((0, 12, 0), (12, 55 * SQ2, 55 * SQ2), (0, 1, 1), (0, 1, -1))  # 45-degree gusset
-    b = U(b, I(g, bx(-6, 6, 12, 67, 0, 55)))
+    # brace under the socket: a 45-degree triangle from the plate down to the bed
+    g = box((0, 0, 0), (16, BRACE * SQ2, BRACE * SQ2), (0, 1, 1), (0, 1, -1))
+    b = U(b, I(g, bx(-8, 8, 0, BRACE, -1, BRACE)))
     tube = cyl(_along(p, d, -20), _along(p, d, top), ro)
     b = U(b, I(tube, bx(-40, 40, 0, 200, -6, 200)))                       # socket, cut flat at the bed
     b = D(b, cyl(_along(p, d, FLOOR_T), _along(p, d, top + 1), SOCKET_ID / 2.0))   # bore
@@ -165,7 +169,7 @@ def solar_mount(pole=False):
     b = D(b, cyl(c, (ro + 1, c[1], c[2]), SET_SCREW_R))
     if pole:
         return pole_cuts(b, 25, 0, POLE_SOLAR_H, 0, (30.0, 75.0))
-    # two screws (#8 / 4 mm, counterbored) above the gusset, where a driver can reach
+    # two screws (#8 / 4 mm, counterbored) above the socket, where a driver can reach
     for y in (78.0, 100.0):
         b = D(b, teardrop_z(0, y, -7, 1, 2.25))
         b = D(b, teardrop_z(0, y, -2.5, 1, 4.5))
