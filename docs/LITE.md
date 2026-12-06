@@ -37,7 +37,7 @@ Prices are approximate (US, late 2026). Choose **battery** or **solar**.
 | Raspberry Pi Pico 2 W | $7 | With headers is easiest |
 | Adafruit BME688 (#5046) | $19.95 | Same sensor as the full build |
 | Raspberry Pi Zero 2 W + Pimoroni Rainbow HAT | — | Indoors: the same display as the full build, which also runs the station software. Print the `display-tray` for it (in the full-station zip) |
-| Printed parts | ~190 g PETG/ASA (+90 g for the solar mount) | lite-base, lite-pod, 4 × shield-louver, 1 × shield-cap, and for the solar build the solar-mount: all in `lite-station-stl.zip` on the [Releases page](https://github.com/kromano1/pi-weather-station/releases/latest), or in [hardware/3d-print](../hardware/3d-print/README.md#lite-station) |
+| Printed parts | ~190 g PETG/ASA (+135 g for the solar mount) | lite-base, lite-pod, 4 × shield-louver, 1 × shield-cap, and for the solar build the solar-mount: all in `lite-station-stl.zip` on the [Releases page](https://github.com/kromano1/pi-weather-station/releases/latest), or in [hardware/3d-print](../hardware/3d-print/README.md#lite-station) |
 | IP65 ABS junction box, about 100 × 68 × 50 mm, with mounting ears | ~$8 for 2 | Holds the Pico (and the AA holder in the battery build). Any similar box works; plastic, not metal, so Wi-Fi gets through |
 | 2 × PG7 cable glands (3–6.5 mm cable) | ~$3 | Often included with the box. One for the sensor cable, one for the power lead |
 | STEMMA QT cable, 300 mm or longer | ~$1 | Runs from the sensor down to the box. Cut one end and solder it to the Pico, so it fits through the gland. This replaces the 150 mm cable |
@@ -148,16 +148,16 @@ For option B:
 - Put a silica gel pack in the box: a sealed box still traps moist air, which condenses on cold nights.
 - Fix the Pico to the box's floor with double-sided foam tape, antenna end (away from the USB port) towards the lid.
 
-**Mounting the panel.** Print the **solar-mount**: a stake on an arm, which takes the panel's own socket. Fix the mount to the same post as the station, at least 30 cm above the cap: two #8 screws, or zip ties or hose clamps through the side holes on a 4×4 or a pole.
-1. Slide the panel's socket down onto the spigot, so the tab inside the socket drops into one of the four grooves. The groove you pick sets which way the panel faces: point it south, and away from the post.
-2. Tighten the wing nut.
+**Mounting the panel.** Print the **solar-mount**: a wall arm with a socket at the end. Push one tube of the light's own stake into the socket (cut the spike off, or use a plain section), lock it with a #6 self-tapping screw through the small hole, and put the panel's socket on the stake's other end as it came. The socket is 135 mm out from the wall, so the panel tilts without hitting it. Fix the mount to the same post as the station, at least 30 cm above the cap: two #8 screws, or zip ties or hose clamps through the side holes on a 4×4 or a pole. The socket has a drain hole in its floor; mount it opening up.
+1. Push the stake tube into the mount's socket, all the way down, and drive the set screw in to lock it.
+2. Put the panel's socket on the top of the stake, turn the panel to face south, and tighten the wing nut.
 3. Tilt the panel to about 45° with its hinge, for winter sun.
 
 Keep the panel off to the side rather than straight over the shield. Shade on the shield is fine, but a panel right above it heats the air the sensor measures.
 
 ![Lite station with the solar panel](images/print/lite-solar.jpg)
 
-The spigot is 17.5 mm across, for the socket's 18 mm. If the fit is loose, the wing nut takes up the slack. If the tab is wider than the 6 mm grooves, file it down.
+The socket's bore is 18.4 mm, for a stake tube just under 18 mm (it has to fit the panel's 18 mm socket). Measure yours first: if it's looser than that, the set screw takes up the slack; if it's tighter, tell me the size and I'll change `SOCKET_ID`.
 
 ## 3. Install the software on the Pi Zero 2 W
 

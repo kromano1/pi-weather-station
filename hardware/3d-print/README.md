@@ -55,7 +55,7 @@ The [Lite build](../../docs/LITE.md) (Pico 2 W + BME688, battery or solar) print
 | [shield-cap.stl](stl/shield-cap.stl) | 1 | 108 × 108 × 23 | Shield roof, the same as the full station. Prints upside down (bowl up) |
 | [lite-base.stl](stl/lite-base.stl) | 1 | 108 × 108 × 47 | Shield floor with BME688 rails. Sockets underneath plug onto the pod |
 | [lite-pod.stl](stl/lite-pod.stl) | 1 | 136 × 124 × 28 | The shield's mount: an open ring (the electronics go in an IP65 box below it), with a wall plate: two screw ears (120 mm apart, for walls and fences) and two zip-tie tunnels (posts and poles) |
-| [solar-mount.stl](stl/solar-mount.stl) | 1 (solar build only) | 60 × 96 × 110 | Stake on an arm for the Harbor Freight 57681 panel's 18 mm socket. Four key grooves set the panel's direction; two screws or zip ties hold it to the post |
+| [solar-mount.stl](stl/solar-mount.stl) | 1 (solar build only) | 60 × 156 × 110 | Wall arm with a socket for the Harbor Freight 57681's own stake tube (18.4 mm bore, 45 mm deep, drain hole, #6 set screw); the panel goes on the stake's other end as it came. The socket is 135 mm out from the wall so the 7 in panel swings clear. Two screws or zip ties hold it to the post |
 
 | Louver (×4) | Lite base | Lite pod | Solar mount | Assembled |
 |---|---|---|---|---|

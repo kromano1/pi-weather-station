@@ -78,36 +78,39 @@ def lite_pod():
 # zip-tie the plate to the post above the station, slide the socket onto the spigot,
 # tighten the wing nut. The panel's own hinge sets the tilt; the four key grooves set
 # which way it faces, in 90-degree steps.
-SPIGOT_D = 17.5               # socket is 18 mm inside: 0.25 mm clearance all round
-SPIGOT_H = 45.0
-KEY_W, KEY_D = 6.0, 3.0       # grooves for the socket's key tab (file the tab if it's wider)
-ARM_L = 75.0                  # post face to spigot centre: room for the panel to swing clear
+# The arm ends in a socket for the light's own stake tube; the panel's socket goes on the
+# stake's other end, as it came. The stake fits the panel's 18 mm socket, so it's under 18 mm.
+SOCKET_ID = 18.4              # clearance round an ~18 mm stake tube
+SOCKET_WALL = 4.0
+SOCKET_H = 45.0               # depth the stake goes in
+SET_SCREW_R = 1.6             # pilot for a #6 / M3.5 self-tapping screw that locks the stake
+ARM_L = 135.0                 # wall face to socket centre: the 7 in panel swings clear of the wall
 PLATE_H = 110.0
 
 
 def solar_mount():
-    """Printed as used: arm flat on the bed, plate rising at the back, spigot rising at
-    the front. No supports."""
+    """Printed as used: arm flat on the bed, plate rising at the back, socket rising at
+    the front (open at the top: the stake drops in). No supports."""
     zc = ARM_L
+    ro = SOCKET_ID / 2.0 + SOCKET_WALL
     b = bx(-30, 30, 0, PLATE_H, -6, 0)                                    # plate (back at z = -6)
-    b = U(b, bx(-15, 15, 0, 10, -6, zc))                                  # arm
-    b = U(b, yc(0, zc, 0, 10, 15))                                        # rounded arm end
-    g = box((0, 10, 0), (12, 40 * SQ2, 40 * SQ2), (0, 1, 1), (0, 1, -1))  # 45-degree gusset
-    b = U(b, I(g, bx(-6, 6, 10, 50, 0, 40)))
-    r = SPIGOT_D / 2.0
-    b = U(b, yc(0, zc, 10, 10 + SPIGOT_H - 2, r))                         # spigot
-    b = U(b, yc(0, zc, 10 + SPIGOT_H - 2, 10 + SPIGOT_H, r, r - 1.5))     # chamfered tip
-    for dx, dz in ((1, 0), (-1, 0), (0, 1), (0, -1)):                     # key grooves
-        cx, cz = dx * (r - KEY_D / 2.0 + 0.5), zc + dz * (r - KEY_D / 2.0 + 0.5)
-        hx, hz = (KEY_D + 1) / 2.0 if dx else KEY_W / 2.0, (KEY_D + 1) / 2.0 if dz else KEY_W / 2.0
-        b = D(b, bx(cx - hx, cx + hx, 14, 10 + SPIGOT_H + 1, cz - hz, cz + hz))
+    b = U(b, bx(-15, 15, 0, 12, -6, zc))                                  # arm, 12 mm thick
+    b = U(b, yc(0, zc, 0, 12, 15))                                        # rounded arm end
+    b = U(b, bx(-3, 3, 12, 24, 0, zc - ro + 1))                           # stiffening rib on the arm
+    g = box((0, 12, 0), (12, 55 * SQ2, 55 * SQ2), (0, 1, 1), (0, 1, -1))  # 45-degree gusset
+    b = U(b, I(g, bx(-6, 6, 12, 67, 0, 55)))
+    b = U(b, yc(0, zc, 12, 12 + SOCKET_H, ro))                            # socket
+    b = D(b, yc(0, zc, 4, 12 + SOCKET_H + 1, SOCKET_ID / 2.0))            # bore (4 mm floor)
+    b = D(b, yc(0, zc, -1, 5, 2.0))                                       # drain hole
+    # set screw through the socket's front wall, to lock the stake
+    b = D(b, teardrop_z(0, 12 + SOCKET_H - 12, zc, zc + ro + 1, SET_SCREW_R))
     # two screws (#8 / 4 mm, counterbored) above the gusset, where a driver can reach
-    for y in (68.0, 98.0):
+    for y in (78.0, 100.0):
         b = D(b, teardrop_z(0, y, -7, 1, 2.25))
         b = D(b, teardrop_z(0, y, -2.5, 1, 4.5))
     # zip-tie or hose-clamp holes either side, for a 4x4 post or a pole
     for sx in (-1, 1):
-        for y in (60.0, 95.0):
+        for y in (70.0, 100.0):
             b = D(b, diamond_z(sx * 21, y, -7, 1, 4.0))
     return b
 
