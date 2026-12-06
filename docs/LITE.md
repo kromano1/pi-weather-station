@@ -83,6 +83,10 @@ These are estimates. Your Wi-Fi signal and interval change them, so watch the ba
 
 ![Lite pod](images/print/lite-pod.jpg)
 
+![Lite wiring: battery](images/wiring-lite-battery.png)
+
+![Lite wiring: solar](images/wiring-lite-solar.png)
+
 **Sensor (both versions).** The BME688 sits in the shield. Its cable drops through the hole in the lite-base, through the open pod, and into the box through a cable gland.
 
 | BME688 (STEMMA QT wire) | Pico 2 W pin |

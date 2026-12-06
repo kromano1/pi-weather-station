@@ -41,6 +41,10 @@ This is the full station. For the battery or solar Pico 2 W build without wind s
 
 ![System wiring](images/system.png)
 
+Pin by pin:
+
+![Full station wiring, pin by pin](images/wiring-full.png)
+
 | From | To | Via |
 |---|---|---|
 | Pi GPIO pins 1–6 (through the PoE HAT stacking header) | Pi STEMMA QT Breakout | Push-fit |

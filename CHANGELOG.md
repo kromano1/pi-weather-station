@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Pin-by-pin wiring diagrams for all three builds (full, Lite battery, Lite solar), drawn by `tools/wiring_diagrams.py`.
 - Lite guide: a simpler solar wiring (option A) that keeps the light's own charger board and powers the Pico straight from the 18650 holder, with no bq25185 or divider; and the electronics now go in an IP65 junction box with cable glands.
 - Lighter lite-pod: now just the shield's mount, an open 2 mm ring with no floor (61 cm³ instead of 124 cm³, 28 mm tall instead of 46). Same pegs, screw ears and zip-tie tunnels.
 
