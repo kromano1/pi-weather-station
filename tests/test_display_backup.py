@@ -325,3 +325,27 @@ def test_connection_form_only_on_a_display_only_pi(tmp_path):
     c = page_app(tmp_path, "local")
     assert "Station connection" not in c.get("/display").get_data(as_text=True)
     assert c.post("/display/connection", data={"csrf": token(c), "host": "x"}).status_code == 404
+
+
+def test_backup_first_shows_online_readings_and_falls_back_to_the_station():
+    s = DisplaySettings(fallback="open-meteo", backup_first=True, latitude=42.5, longitude=-71.0)
+    t0 = 1_000_000.0
+    assert display.needs_backup(s, t0 + 1, t0, t0)                        # fetched all the time
+    assert display.choose_source(s, t0 + 60, t0 + 50, t0, t0 + 30) == "backup"
+    assert display.choose_source(s, t0 + 60, t0 + 50, t0, 0) == "station"   # online source not there yet
+    late = t0 + display.BACKUP_FIRST_MAX_AGE + 100
+    assert display.choose_source(s, late, late - 10, t0, t0 + 30) == "station"  # online source stopped
+    assert display.choose_source(s, t0 + 60, 0, t0, 0) == "wait"
+    no_place = DisplaySettings(fallback="open-meteo", backup_first=True)
+    assert display.choose_source(no_place, t0 + 60, t0 + 50, t0, 0) == "station"
+
+
+def test_backup_first_is_saved_from_the_page(tmp_path):
+    c = page_app(tmp_path, "local")
+    c.post("/display", data={"csrf": token(c), "backup_shown": "1", "backup_first": "on"})
+    assert SettingsStore(tmp_path).load().backup_first
+    assert "Use it first" in c.get("/display").get_data(as_text=True)
+    c.post("/display", data={"csrf": token(c), "backup_shown": "1"})
+    assert not SettingsStore(tmp_path).load().backup_first
+    c.post("/display", data={"csrf": token(c), "brightness": "2"})        # other forms leave it alone
+    assert not SettingsStore(tmp_path).load().backup_first

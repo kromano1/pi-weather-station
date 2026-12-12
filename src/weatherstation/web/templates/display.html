@@ -44,8 +44,8 @@
   {% else %}
   <dl class="facts">
     <dt>Showing</dt>
-    <dd>{% if st.source == 'station' %}<span class="chip good">Station readings</span>
-        {% elif st.source == 'backup' %}<span class="chip warn">Backup: {{ st.backup.provider }}{% if st.backup.place %} for {{ st.backup.place }}{% endif %}</span>
+    <dd>{% if st.source == 'station' %}<span class="chip {{ 'warn' if s.backup_first and s.fallback != 'off' else 'good' }}">Station readings{% if s.backup_first and s.fallback != 'off' %} (online source unavailable){% endif %}</span>
+        {% elif st.source == 'backup' %}<span class="chip {{ 'good' if s.backup_first else 'warn' }}">{{ 'Online' if s.backup_first else 'Backup' }}: {{ st.backup.provider }}{% if st.backup.place %} for {{ st.backup.place }}{% endif %}</span>
         {% else %}<span class="chip">Waiting for data</span>{% endif %}</dd>
     <dt>Station</dt>
     <dd>{% if st.station.connected %}<span class="chip good">Connected</span> {{ st.station.host }}
@@ -56,7 +56,7 @@
     <dt>Backup source</dt>
     <dd>{% if st.backup.error %}<span class="chip bad">{{ st.backup.error }}</span>
         {% elif st.backup.updated %}updated {{ st.backup.updated|ago }}
-        {% else %}standing by (used after {{ s.fallback_after }} min without station data){% endif %}</dd>
+        {% elif s.backup_first %}starting{% else %}standing by (used after {{ s.fallback_after }} min without station data){% endif %}</dd>
     {% endif %}
   </dl>
   {% endif %}
@@ -112,8 +112,10 @@
     <p class="muted">If the station stops sending, the display shows free online readings for your location instead, with a <strong>SRC WEB</strong> page and a blue left LED. Station readings take over again as soon as they come back.</p>
     {{ pills('fallback', ['open-meteo', 'nws', 'off'], s.fallback, 'Source',
              {'open-meteo': 'Open-Meteo (worldwide)', 'nws': 'National Weather Service (US)', 'off': 'Off'}) }}
+    <input type="hidden" name="backup_shown" value="1">
+    <label class="check toggle"><input type="checkbox" name="backup_first" {% if s.backup_first %}checked{% endif %}><span>Use it first: show the online readings all the time, and the station's only when the online source can't be reached</span></label>
     <div class="three">
-      {{ number('fallback_after', s.fallback_after, 'Use it after (minutes without station data)', 1, 1440) }}
+      {{ number('fallback_after', s.fallback_after, 'Otherwise, use it after (minutes without station data)', 1, 1440) }}
     </div>
     <div class="three">
       <label class="field{% if 'latitude' in errors %} invalid{% endif %}">Latitude

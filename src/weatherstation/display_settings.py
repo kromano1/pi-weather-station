@@ -11,7 +11,9 @@ wakes it at normal brightness for WAKE_SECONDS.
 Readings: PAGES picks which readings the display cycles through. Data older than
 STALE_MINUTES shows "OLD". Backup source: when the station has sent nothing for
 FALLBACK_AFTER minutes, the display shows readings for LATITUDE/LONGITUDE from
-Open-Meteo (free, worldwide) or the US National Weather Service instead.
+Open-Meteo (free, worldwide) or the US National Weather Service instead. With
+BACKUP_FIRST it's the other way round: the online source is shown normally and the
+station only when the online source can't be reached.
 """
 from __future__ import annotations
 
@@ -58,6 +60,7 @@ class DisplaySettings:
     stale_minutes: int = 5            # older data shows "OLD"
     fallback: str = "open-meteo"      # backup source when the station is quiet
     fallback_after: int = 10          # minutes without station data before using it
+    backup_first: bool = False        # show the backup source normally; the station only if it fails
     latitude: float | None = None     # backup source location
     longitude: float | None = None
     place: str = ""                   # name shown for that location
@@ -81,6 +84,7 @@ _RULES = {
     "stale_minutes": (int, 1, 1440),
     "fallback": FALLBACKS,
     "fallback_after": (int, 1, 1440),
+    "backup_first": (bool,),
     "latitude": ("optional", -90.0, 90.0),
     "longitude": ("optional", -180.0, 180.0),
     "place": ("text", 60),

@@ -270,6 +270,8 @@ def create_app(cfg: WebConfig | None = None, testing: bool = False) -> Flask:
         changes["buzzer"] = "buzzer" in f
         if "pages_shown" in f:
             changes["pages"] = f.getlist("pages")
+        if "backup_shown" in f:
+            changes["backup_first"] = "backup_first" in f
         # Alerts are entered in the display's units; stored as mph / °F.
         try:
             if f.get("alert_units") == "metric":

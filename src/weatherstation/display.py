@@ -24,7 +24,9 @@ Station connection: the MQTT settings can be changed on the web page
 Backup source: if the station sends nothing for the "use backup after" time, the
 display shows Open-Meteo or NWS readings for the location set on the web page
 (fallback.py). A "SRC WEB" page and a blue left LED mean you're seeing backup
-data. Station readings take over again as soon as they arrive. The display writes
+data. Station readings take over again as soon as they arrive. With "backup first"
+the online source is shown normally (no SRC page) and the station is the
+fallback; then the blue LED means you're seeing station data. The display writes
 what it's doing to display_status.json for the settings page.
 """
 from __future__ import annotations
@@ -59,6 +61,7 @@ STATUS_FILE = "display_status.json"
 BACKUP_EVERY = 600         # seconds between backup-source fetches
 BACKUP_RETRY = 120         # after a failed fetch
 BACKUP_MAX_AGE = 3600      # backup readings older than this aren't shown
+BACKUP_FIRST_MAX_AGE = 1500  # ...or this, when the backup is the main source
 STATION_FORECAST_AGE = 2 * 3600
 MANUAL_LEVELS = ("normal", "dim", "off")   # what button C steps through in the daytime
 # Accepted range for each field; anything else is dropped as invalid.
@@ -227,15 +230,22 @@ def quiet_for(now: float, station_rx: float, started: float) -> float:
 
 
 def needs_backup(s, now: float, station_rx: float, started: float) -> bool:
-    return (s.fallback != "off" and s.latitude is not None and s.longitude is not None
-            and quiet_for(now, station_rx, started) > s.fallback_after * 60)
+    """Whether to fetch from the backup source now."""
+    if s.fallback == "off" or s.latitude is None or s.longitude is None:
+        return False
+    return s.backup_first or quiet_for(now, station_rx, started) > s.fallback_after * 60
 
 
 def choose_source(s, now: float, station_rx: float, started: float, backup_rx: float) -> str:
     """'station', 'backup' or 'wait' (nothing to show yet)."""
-    if station_rx and not needs_backup(s, now, station_rx, started):
+    # As the main source, stop trusting it after a couple of missed fetches.
+    max_age = BACKUP_FIRST_MAX_AGE if s.backup_first else BACKUP_MAX_AGE
+    backup_ok = s.fallback != "off" and backup_rx and now - backup_rx <= max_age
+    if s.backup_first and backup_ok:
+        return "backup"
+    if station_rx and (s.backup_first or not needs_backup(s, now, station_rx, started)):
         return "station"
-    if s.fallback != "off" and backup_rx and now - backup_rx <= BACKUP_MAX_AGE:
+    if backup_ok:
         return "backup"
     return "station" if station_rx else "wait"
 
@@ -411,7 +421,7 @@ class Display:
             if warning:  # last LED blinks red while an NWS warning is active
                 on = int(time.time()) % 2 == 0
                 rb.set_pixel(0, 255 if on else 0, 0, 0, brightness=max(bright, 0.05))
-            if backup:   # leftmost LED blue: backup source, not the station
+            if backup:   # leftmost LED blue: not the usual source (backup, or station when backup is first)
                 rb.set_pixel(6, 0, 0, 255, brightness=bright)
         rb.show()
 
@@ -445,11 +455,13 @@ class Display:
                 fahrenheit, pinned = self.fahrenheit, self.pinned
             d, fc, stale, src = self.snapshot(s, now)
             backup = src == "backup"
+            # Backup first only counts when there is a backup source to use.
+            first = s.backup_first and s.fallback != "off" and s.latitude is not None
             idx = level_index(s, level)
             bright = LED_LEVELS[idx]
             self.set_text_level(TEXT_LEVELS[idx])
             warning = bool(fc and any(a["warning"] for a in fc["alerts"]))
-            self.leds(d, stale, bright, warning, backup)
+            self.leds(d, stale, bright, warning, backup != first and d is not None)
             if bright == 0:
                 rh.display.clear()
                 rh.display.show()
@@ -468,7 +480,7 @@ class Display:
                     inside = rh.weather.temperature()
                 except OSError:
                     pass
-            ps = pages(d, fahrenheit, inside, fc, s.pages, backup)
+            ps = pages(d, fahrenheit, inside, fc, s.pages, backup and not first)
             with self.lock:
                 label, text, numeric = ps[self.page % len(ps)]
             if not pinned:

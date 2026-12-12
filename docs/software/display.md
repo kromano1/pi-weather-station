@@ -30,6 +30,8 @@ If the station stops sending (it's off, out of range, or the connection is wrong
 
 Set a location first. Type your town under **Don't know the coordinates? Look up your town**, press **Look up**, then **Use this** next to the right place, or type the latitude and longitude yourself. The backup checks for new readings every 10 minutes while it's in use, and only then; the display needs internet access for it. Choose **Off** to show `OLD` as before.
 
+**Use it first** turns this round: the display shows the online readings all the time (no SRC WEB page), and the station's only when the online source can't be reached for about 25 minutes. Then the blue LED means you're seeing station readings. Handy while the station is being built or moved, or if you'd rather see regional readings.
+
 ## Connecting to the station
 
 On a display-only Pi Zero, the **Station connection** section replaces what you typed in the installer, and the display reconnects within a few seconds of saving. No restart and no `sudo` needed.
