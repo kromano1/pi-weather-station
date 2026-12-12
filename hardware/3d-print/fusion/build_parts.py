@@ -261,6 +261,9 @@ def anemometer_adapter():
 
 PIN_R = 1.0          # locating pins for the 2.75 mm holes: 2.0 mm, loose enough as printed
 SCREW_HEAD_R = 3.1   # clears an M2.5 pan or cheese head (up to ~5.5 mm across, 2.5 mm tall)
+HOOK_GAP = 0.3       # back hook underside above the HAT (room to tuck the edge in)
+SNAP_CATCH = 2.2     # snap tab catch depth: reaches 1.2 mm over the HAT's edge
+SNAP_SLOT = 1.2      # slots that free the snap tabs from the wall
 
 
 def display_tray():
@@ -270,9 +273,10 @@ def display_tray():
     the GPIO header at the back. Seen from the front, the Zero's SD card is on the left
     (+x wall here, since +x is to the viewer's left) and its micro-USB ports face the
     front wall, right of centre. The Zero hangs from the HAT on the screws through the
-    two back corner holes, so there are no posts there: the two front posts pin the
-    Zero, two front supports carry the HAT, and lips hold the HAT's edges, kept clear
-    of the 14-pin breakout row, the touch pads and the screw heads."""
+    two back corner holes; the two front posts pin the Zero, rings under the back
+    holes carry it around the screw heads, and two front supports carry the HAT.
+    The HAT goes in back edge first under a hook on the back wall, then the front is
+    pressed down until two snap tabs (front-left corner, right side) click over it."""
     wt, fl, IW, IL = 2.0, 2.0, 67.0, 58.0
     hat_bottom = fl + 5 + 1.4 + 11.0            # 19.4: Zero on 5 mm posts, 11 mm header stack
     hat_top = hat_bottom + 1.6                  # 21.0
@@ -298,23 +302,34 @@ def display_tray():
     b = U(b, yc(ox + 61.5, oz + 3.5, fl, hat_bottom, 3))
     b = U(b, yc(ox + 61.5, oz + 3.5, hat_bottom, hat_bottom + 1.5, PIN_R))
     b = U(b, bx(wt, ox + 2.3, fl, hat_bottom, wt, oz + 8))
-    # lips over the HAT's edges
-    y0 = hat_top + 0.2
+    # Fitting: tuck the HAT's back edge under the back hook, then press the front down
+    # until the two snap tabs click over it. To take it out, push the tabs outwards.
+    # Back hook: flat underside just above the HAT, the full width of the back wall.
     back_z = wt + IL
-    lips = [
-        # (lip, its snap-chamfer cut)
-        (bx(wt, wt + 2, y0, top, wt, wt + IL), diamond_z(wt + 2, y0, wt - 1, wt + IL + 1, 2)),                 # right (from front)
-        (bx(wt, wt + IW, y0, top, back_z - 2, back_z), diamond_x(y0, back_z - 2, wt - 1, wt + IW + 1, 2)),     # back
-        (bx(wt + IW - 2, wt + IW, y0, top, wt, oz + 7), diamond_z(wt + IW - 2, y0, wt - 1, wt + IL + 1, 2)),   # left: ends only,
-        (bx(wt + IW - 2, wt + IW, y0, top, oz + 48, back_z), diamond_z(wt + IW - 2, y0, wt - 1, wt + IL + 1, 2)),  # clear of the pin row
-        (bx(wt, ox + 5.5, y0, top, wt, wt + 2), diamond_x(y0, wt + 2, wt - 1, wt + IW + 1, 2)),               # front: corners only,
-        (bx(ox + 59.5, wt + IW, y0, top, wt, wt + 2), diamond_x(y0, wt + 2, wt - 1, wt + IW + 1, 2)),         # clear of the pads
-    ]
-    for lip, cut in lips:
-        b = U(b, D(lip, cut))
+    b = U(b, bx(wt, wt + IW, hat_top + HOOK_GAP, top, back_z - 2.5, back_z))
+    # Snap tabs: a piece of wall cut free on both sides by slots, so it bends outwards,
+    # with a 45-degree catch at the top: the HAT's edge pushes the ramp out of the way,
+    # then the flat underside holds it down.
+    y0, c = hat_top + 0.2, SNAP_CATCH
+    slot_y = fl + 4                                  # tabs bend from here up (17 mm)
+    # front, left corner (seen from the front): past the C pad, clear of the corner
+    fx0, fx1 = ox + 57, ox + 64                      # tab wall
+    for sx in (fx0 - SNAP_SLOT, fx1):
+        b = D(b, bx(sx, sx + SNAP_SLOT, slot_y, top + 1, -1, wt + 0.5))
+    catch = D(bx(ox + 59.5, fx1, y0, y0 + c, wt - 0.01, wt + c),
+              diamond_x(y0 + c, wt + c, fx0 - 1, fx1 + 1, c))
+    b = U(b, catch)
+    # right side (seen from the front), behind the 4-digit display that runs almost to
+    # the HAT's edge (front 9-33 mm) and in front of the back corner screw
+    rz0, rz1 = oz + 34, oz + 46
+    for sz in (rz0 - SNAP_SLOT, rz1):
+        b = D(b, bx(-1, wt + 0.5, slot_y, top + 1, sz, sz + SNAP_SLOT))
+    catch = D(bx(wt - 0.01, wt + c, y0, y0 + c, rz0, rz1),
+              diamond_z(wt + c, y0 + c, rz0 - 1, rz1 + 1, c))
+    b = U(b, catch)
     # room for the screw heads on the HAT's two back corners
     for hx in (3.5, 61.5):
-        b = D(b, yc(ox + hx, oz + 52.5, y0 - 0.5, top + 1, 3.8))
+        b = D(b, yc(ox + hx, oz + 52.5, hat_top, top + 1, 3.8))
     # micro-USB cable exit, front wall: both ports (power at 54 mm, data at 41.4 mm from the
     # SD end), wide and low enough for the plugs' overmoulds
     b = D(b, bx(zx(62), zx(33), fl + 1, top + 1, -1, wt + 0.01))

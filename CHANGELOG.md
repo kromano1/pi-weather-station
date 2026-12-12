@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Display tray: the Pi Zero and Rainbow HAT can now be fitted. The rigid lips on all four sides wouldn't let the HAT in (the walls are too stiff to flex past them) and their sloping undersides left it loose. Now the HAT's back edge tucks under a hook on the back wall, and the front is pressed down until two snap tabs, cut free from the wall by slots, click over it (front-left corner, and the right side behind the display). Push the tabs out to take it apart.
 - Fix: the dashboard's Feels like / Dew point / High / Low boxes were squeezed into two uneven columns (a style from the new display Status card leaked onto them).
 - Fix: on a phone, gauge numbers overlapped their dials and ran out of the card; they now scale to the gauge. Cards also fill the gap left beside the barometer.
 - Forecast tiles say "Sat night" instead of a cut-off "Saturday ..."; hover shows the full name and forecast.
