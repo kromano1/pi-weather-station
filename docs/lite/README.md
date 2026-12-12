@@ -9,7 +9,7 @@ The Pico wakes every 5 minutes, takes a reading, sends it over Wi-Fi and goes ba
 - the dashboard
 - history and forecasts
 - the Rainbow HAT display itself
-- Home Assistant and the exports
+- Home Assistant and the [exports](../software/exports.md), including daily backups to a NAS share (`sudo weatherctl exports` on the Pi Zero)
 
 That's the same as the full build, with wind left out. There is no second computer.
 

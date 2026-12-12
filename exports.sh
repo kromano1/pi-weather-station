@@ -523,7 +523,7 @@ menu() {
 
 main() {
   [[ $EUID -eq 0 ]] || die "Run with sudo: sudo weatherctl exports"
-  [[ $(conf ROLE) == station ]] || die "Exports run on the outdoor station."
+  [[ $(conf ROLE) == station ]] || die "Exports run on the Pi that keeps the readings (the station, or the Pi Zero in a Lite all-in-one build), not on a display-only Pi."
   case ${1-} in
     ""|menu) menu ;;
     status) cmd_status ;;

@@ -2,7 +2,7 @@
 
 <sub>[Docs](../README.md) › Software › Exports</sub>
 
-Run `sudo weatherctl exports` on the outdoor station and pick what to set up. Nothing is sent anywhere until you turn it on.
+Run `sudo weatherctl exports` on the Pi that keeps the readings and pick what to set up: the outdoor station for a full build, or the indoor Pi Zero for a Lite station (it runs everything, so its exports, NAS backups included, are set up there). A display-only Pi has no exports. Nothing is sent anywhere until you turn it on.
 
 ```text
 sudo weatherctl exports           menu
