@@ -38,7 +38,7 @@ Each build's prints are also in one zip on the [Releases page](https://github.co
 | [box-bracket.stl](stl/full/box-bracket.stl) | 1 | 158 × 158 × 57 | Screws to the back of the electronics box. Two pole rings |
 | [mast-wedge.stl](stl/full/mast-wedge.stl) | **3** | 50 × 22 × 10 | Locks a pole ring (two for the bracket, one for the shield) |
 | [anemometer-adapter.stl](stl/full/anemometer-adapter.stl) | 1 | Ø100 × 46 | Push-fit sleeve over the top of the pole, slotted plate for the anemometer |
-| [display-tray.stl](stl/shared/display-tray.stl) | 1 | 71 × 62 × 23 | Indoor Pi Zero 2 W + Rainbow HAT. The HAT is the lid |
+| [display-tray.stl](stl/shared/display-tray.stl) | 1 | 71 × 62 × 23 | Indoor Pi Zero W, WH or 2 W under a Rainbow HAT; the HAT is the lid. Openings for the micro-USB plugs and the SD card; clear of the HAT's 14-pin header, touch pads and screws |
 
 **Ready-made plates** for a 256 × 256 mm bed (Bambu X1, P1, A1), with the parts already arranged. Open one in the slicer and print:
 
@@ -119,7 +119,7 @@ Print one louver, the cap and one wedge first to check the peg and wedge fits on
 | Anemometer adapter | 1-1/4" EMT. Six crush ribs make it a snug push fit |
 | Box bracket | The **Raculety 160 × 160 × 90 mm** box (WW2038). The corner pads cover holes 34–79 mm from the centre each way |
 | BME688 rails | Adafruit BME688 breakout (#5046), 25.5 × 17.6 mm |
-| Display tray | Pi Zero 2 W + Pimoroni Rainbow HAT on a standard 2 × 20 header |
+| Display tray | Pi Zero W, WH or 2 W + Pimoroni Rainbow HAT on a standard 2 × 20 header (11 mm board to board) |
 
 The anemometer's bolt pattern isn't published, so its plate has four radial slots, 27–46 mm from the centre, for M5 bolts.
 

@@ -1,4 +1,4 @@
-# Indoor display (Pi Zero 2 W + Rainbow HAT).
+# Indoor display (Pi Zero 2 W, W or WH + Rainbow HAT).
 # smbus and RPi.GPIO come from apt (python3-smbus, python3-rpi.gpio or
 # python3-rpi-lgpio) via a venv created with --system-site-packages.
 paho-mqtt==2.1.0

@@ -190,7 +190,7 @@ That one Pi then runs:
 - the web dashboard and forecast
 - the Rainbow HAT display
 
-Together they use about 200 MB of the Zero 2 W's 512 MB. The dashboard opens a little slower than on a Pi 4, but it's the same dashboard.
+Together they use about 200 MB of the Zero 2 W's 512 MB. The dashboard opens a little slower than on a Pi 4, but it's the same dashboard. A Pi Zero W or WH runs it too (with the 32-bit Raspberry Pi OS Lite), but its single slower core makes the dashboard noticeably sluggish: for this all-in-one job the Zero 2 W is the better choice.
 
 (If you'd rather run the station software on another Pi or a Linux VM, choose **Full station** there and answer **Lite node** at "Where are the sensors?". Then set up the Pi Zero as a normal **Indoor display**.)
 

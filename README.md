@@ -13,7 +13,7 @@ A self-hosted weather station for the Raspberry Pi, with a secure dashboard, for
 | | ![Full station](docs/images/print/assembled-shield.jpg) | ![Lite station](docs/images/print/lite-assembled.jpg) |
 | Measures | Temperature, humidity, pressure, gas, **wind and gusts** | Temperature, humidity, pressure, gas |
 | Outdoors | Raspberry Pi 4 in a box on a pole, one PoE network cable | Pico 2 W on 2 AA batteries or a small solar panel, Wi-Fi |
-| Indoors | Pi Zero 2 W + Rainbow HAT display (optional) | Pi Zero 2 W + Rainbow HAT: the display **and** the station software |
+| Indoors | Pi Zero (2 W, W or WH) + Rainbow HAT display (optional) | Pi Zero 2 W + Rainbow HAT: the display **and** the station software |
 | Cost | See the parts list | About $54–66 |
 | **Start here** | **[Full station guide](docs/full/README.md)** | **[Lite station guide](docs/lite/README.md)** |
 
@@ -22,7 +22,7 @@ Each guide takes you through parts, printing, wiring, assembly and installing th
 ## What it does
 
 - **Dashboard** over HTTPS with a login: current conditions, charts from 6 hours to a year, themes and layout you can change. [More](docs/software/dashboard.md)
-- **Indoor display** (Pi Zero 2 W + Pimoroni Rainbow HAT): live readings, LEDs coloured by temperature, alarms for gusts, frost and weather warnings, a dim and night schedule. [More](docs/software/display.md)
+- **Indoor display** (Pi Zero 2 W, W or WH + Pimoroni Rainbow HAT): live readings, LEDs coloured by temperature, alarms for gusts, frost and weather warnings, a dim and night schedule. [More](docs/software/display.md)
 - **Forecasts:** a barometer forecast from the station's own pressure, plus the National Weather Service forecast and warnings (US), and rain, mix or snow. [More](docs/software/forecast.md)
 - **Exports:** CSV and backups to a NAS, Weather Underground, PWSweather, Windy, WOW, CWOP, openSenseMap, InfluxDB, Prometheus, Home Assistant, Uptime Kuma and webhooks. [More](docs/software/exports.md)
 - **One installer** for every role, with an optional MQTT broker with TLS, certificates, a firewall and hardened services. [More](docs/software/install.md)

@@ -9,7 +9,7 @@
 #            optional local MQTT broker (mosquitto) with TLS.
 #            Or, for the Lite build, any Pi/Debian machine indoors that
 #            receives readings from a Pico 2 W sensor node over MQTT.
-#   display  Indoor Pi Zero 2 W with a Rainbow HAT: shows the readings.
+#   display  Indoor Pi Zero (2 W, W or WH) with a Rainbow HAT: shows the readings.
 set -Eeuo pipefail
 umask 022
 

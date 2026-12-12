@@ -44,8 +44,9 @@ def jobs():
 
     J = {}
     for p in ('shield-louver', 'shield-cap', 'shield-base', 'box-bracket', 'mast-wedge',
-              'anemometer-adapter', 'display-tray', 'lite-base'):
+              'anemometer-adapter', 'lite-base'):
         J[p] = ([(p, I4)], dict(az=-40, el=35))
+    J['display-tray'] = ([('display-tray', I4)], dict(az=140, el=35))   # from the front-left: both openings
     J['lite-pod'] = ([('lite-pod', I4)], dict(az=-30, el=40))
     J['solar-mount'] = ([('solar-mount', I4)], dict(az=-40, el=30))
     J['lite-pod-back'] = ([('lite-pod', I4)], dict(az=150, el=25))

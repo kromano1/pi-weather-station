@@ -2,7 +2,7 @@
 
 <sub>[Docs](../README.md) › Software › Indoor display</sub>
 
-The Pi Zero 2 W with the Pimoroni Rainbow HAT shows the live readings over MQTT, colours the LEDs by temperature and beeps on high gusts or frost.
+The Pi Zero (2 W, W or WH) with the Pimoroni Rainbow HAT shows the live readings over MQTT, colours the LEDs by temperature and beeps on high gusts or frost.
 
 ## Settings page
 

@@ -117,10 +117,15 @@ Leave a **drip loop** (a dip below the gland) on every cable so water drips off 
 
 ![Display tray](../images/print/display-tray.jpg)
 
-1. Set the Pi Zero 2 W on the four short posts so the pins go through its mounting holes. Its micro-USB ports face the wide notch in the front wall, and its SD card the notch in the left wall.
-2. Push the Rainbow HAT straight down onto the Zero's GPIO header. Its edges push past the lips on the tray walls and click under them, and its front corners sit on the two tall posts.
-3. To take it apart, spread one wall slightly and lift the HAT out.
-4. Power it through the notch. Software: [README](../software/install.md), role "indoor display".
+Works with a Pi Zero W, Zero WH or Zero 2 W (it needs a GPIO header: the WH has one soldered on). The Zero goes **under** the Rainbow HAT, and the HAT is the lid. "Left" and "right" below are as seen from the front, where the A/B/C touch pads are.
+
+1. Plug the Zero's header into the HAT. If you've screwed the two together through their back corner holes (screws and standoffs, as in Pimoroni's kit), leave them in: the tray has no posts there.
+2. Hold the pair with the touch pads toward you. The Zero's micro-USB ports then face the wide opening in the front wall, and its SD card the opening in the left wall.
+3. Tip the HAT's right and back edges in under the lips on those walls, then press the front and left side down. The Zero's front holes drop onto the two short pins, the HAT's front corners sit on the tall post and the corner block, and the small lips at the corners click over it. The HAT's 14-pin header, its touch pads and the screw heads stay uncovered.
+4. Power it through the front opening. The SD card comes straight out through the left opening without taking anything apart.
+5. To take it apart, lift the front-left corner of the HAT past its corner lip and tip it out.
+
+Software: [install](../software/install.md), role "indoor display".
 
 ## 9. Checks
 

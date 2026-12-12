@@ -201,32 +201,60 @@ def anemometer_adapter():
 
 
 def display_tray():
-    """Pi Zero 2 W sits on pins; the Rainbow HAT plugs on top and snaps under the wall lips."""
+    """Pi Zero W / WH / 2 W under a Pimoroni Rainbow HAT, the HAT on top as the lid.
+
+    Tray coordinates: +Y up, the front wall (the HAT's A/B/C touch pads) at z = 0,
+    the GPIO header at the back. Seen from the front, the Zero's SD card is on the left
+    (+x wall here, since +x is to the viewer's left) and its micro-USB ports face the
+    front wall, right of centre. The Zero hangs from the HAT on the screws through the
+    two back corner holes, so there are no posts there: the two front posts pin the
+    Zero, two front supports carry the HAT, and lips hold the HAT's edges, kept clear
+    of the 14-pin breakout row, the touch pads and the screw heads."""
     wt, fl, IW, IL = 2.0, 2.0, 67.0, 58.0
-    hat_bottom = fl + 5 + 1.4 + 11.0            # 19.4
+    hat_bottom = fl + 5 + 1.4 + 11.0            # 19.4: Zero on 5 mm posts, 11 mm header stack
     hat_top = hat_bottom + 1.6                  # 21.0
     top = hat_top + 2.4
     OW, OL = IW + 2 * wt, IL + 2 * wt
+    ox, oz = wt + 1, wt + 1                     # Zero and HAT origin (both 65 mm wide)
+
+    def zx(x):                                  # Zero x (from its SD-card end) -> tray x
+        return ox + 65 - x
+
     b = bx(0, OW, 0, top, 0, OL)
     b = D(b, bx(wt, wt + IW, fl, top + 1, wt, wt + IL))
-    ox, oz = wt + 1, wt + 1
-    for hx, hz in ((3.5, 29.5), (61.5, 29.5), (3.5, 52.5), (61.5, 52.5)):
-        b = U(b, yc(ox + hx, oz + hz, fl, fl + 5, 3))
-        b = U(b, yc(ox + hx, oz + hz, fl + 5, fl + 8, 1.2))
-    for hx, hz in ((3.5, 3.5), (61.5, 3.5)):
-        b = U(b, yc(ox + hx, oz + hz, fl, hat_bottom, 3))
-        b = U(b, yc(ox + hx, oz + hz, hat_bottom, hat_bottom + 1.5, 1.2))
+    # Zero: two front posts with locating pins (its back holes carry the screws to the HAT)
+    for hx in (3.5, 61.5):
+        b = U(b, yc(ox + hx, oz + 29.5, fl, fl + 5, 3))
+        b = U(b, yc(ox + hx, oz + 29.5, fl + 5, fl + 8, 1.2))
+    # HAT front corners: a post and pin on the left (seen from the front), a corner block
+    # on the right that leaves room for the power plug beside it
+    b = U(b, yc(ox + 61.5, oz + 3.5, fl, hat_bottom, 3))
+    b = U(b, yc(ox + 61.5, oz + 3.5, hat_bottom, hat_bottom + 1.5, 1.2))
+    b = U(b, bx(wt, ox + 2.3, fl, hat_bottom, wt, oz + 8))
+    # lips over the HAT's edges
     y0 = hat_top + 0.2
+    back_z = wt + IL
     lips = [
-        (bx(wt, wt + 2, y0, top, wt, wt + IL), diamond_z(wt + 2, y0, wt - 1, wt + IL + 1, 2)),
-        (bx(wt + IW - 2, wt + IW, y0, top, wt, wt + IL), diamond_z(wt + IW - 2, y0, wt - 1, wt + IL + 1, 2)),
-        (bx(wt, wt + IW, y0, top, wt, wt + 2), diamond_x(y0, wt + 2, wt - 1, wt + IW + 1, 2)),
-        (bx(wt, wt + IW, y0, top, wt + IL - 2, wt + IL), diamond_x(y0, wt + IL - 2, wt - 1, wt + IW + 1, 2)),
+        # (lip, its snap-chamfer cut)
+        (bx(wt, wt + 2, y0, top, wt, wt + IL), diamond_z(wt + 2, y0, wt - 1, wt + IL + 1, 2)),                 # right (from front)
+        (bx(wt, wt + IW, y0, top, back_z - 2, back_z), diamond_x(y0, back_z - 2, wt - 1, wt + IW + 1, 2)),     # back
+        (bx(wt + IW - 2, wt + IW, y0, top, wt, oz + 7), diamond_z(wt + IW - 2, y0, wt - 1, wt + IL + 1, 2)),   # left: ends only,
+        (bx(wt + IW - 2, wt + IW, y0, top, oz + 48, back_z), diamond_z(wt + IW - 2, y0, wt - 1, wt + IL + 1, 2)),  # clear of the pin row
+        (bx(wt, ox + 5.5, y0, top, wt, wt + 2), diamond_x(y0, wt + 2, wt - 1, wt + IW + 1, 2)),               # front: corners only,
+        (bx(ox + 59.5, wt + IW, y0, top, wt, wt + 2), diamond_x(y0, wt + 2, wt - 1, wt + IW + 1, 2)),         # clear of the pads
     ]
     for lip, cut in lips:
         b = U(b, D(lip, cut))
-    b = D(b, bx(ox + 35.4, ox + 60, fl + 4, top + 1, -1, wt + 3))        # micro-USB notch, front wall
-    b = D(b, bx(-1, wt + 3, fl + 3, top + 1, oz + 41 - 7, oz + 41 + 7))  # SD card notch, left wall
+    # room for the screw heads on the HAT's two back corners
+    for hx in (3.5, 61.5):
+        b = D(b, yc(ox + hx, oz + 52.5, y0 - 0.5, top + 1, 3.8))
+    # micro-USB cable exit, front wall: both ports (power at 54 mm, data at 41.4 mm from the
+    # SD end), wide and low enough for the plugs' overmoulds
+    b = D(b, bx(zx(62), zx(33), fl + 1, top + 1, -1, wt + 0.01))
+    # SD card, left wall (seen from the front): the card sits ~17 mm from the Zero's port
+    # edge and sticks out past the board; a 22 mm opening down to the floor leaves room for
+    # a finger and thumb to pull it straight out without lifting the HAT
+    b = D(b, bx(wt + IW - 0.01, OW + 1, fl, top + 1, oz + 42.9 - 11, oz + 42.9 + 11))
     return b
 
 
