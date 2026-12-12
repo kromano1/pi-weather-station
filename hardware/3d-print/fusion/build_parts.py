@@ -259,6 +259,10 @@ def anemometer_adapter():
     return b
 
 
+PIN_R = 1.0          # locating pins for the 2.75 mm holes: 2.0 mm, loose enough as printed
+SCREW_HEAD_R = 3.1   # clears an M2.5 pan or cheese head (up to ~5.5 mm across, 2.5 mm tall)
+
+
 def display_tray():
     """Pi Zero W / WH / 2 W under a Pimoroni Rainbow HAT, the HAT on top as the lid.
 
@@ -281,14 +285,18 @@ def display_tray():
 
     b = bx(0, OW, 0, top, 0, OL)
     b = D(b, bx(wt, wt + IW, fl, top + 1, wt, wt + IL))
-    # Zero: two front posts with locating pins (its back holes carry the screws to the HAT)
+    # Zero: two front posts with locating pins, and two back posts that are rings: the
+    # screws joining the Zero to the HAT go through its back holes, and their heads sit
+    # in the middle of the ring while the Zero rests on the rim
     for hx in (3.5, 61.5):
         b = U(b, yc(ox + hx, oz + 29.5, fl, fl + 5, 3))
-        b = U(b, yc(ox + hx, oz + 29.5, fl + 5, fl + 8, 1.2))
+        b = U(b, yc(ox + hx, oz + 29.5, fl + 5, fl + 8, PIN_R))
+        b = U(b, yc(ox + hx, oz + 52.5, fl, fl + 5, 4.4))
+        b = D(b, yc(ox + hx, oz + 52.5, fl + 0.6, fl + 6, SCREW_HEAD_R))
     # HAT front corners: a post and pin on the left (seen from the front), a corner block
     # on the right that leaves room for the power plug beside it
     b = U(b, yc(ox + 61.5, oz + 3.5, fl, hat_bottom, 3))
-    b = U(b, yc(ox + 61.5, oz + 3.5, hat_bottom, hat_bottom + 1.5, 1.2))
+    b = U(b, yc(ox + 61.5, oz + 3.5, hat_bottom, hat_bottom + 1.5, PIN_R))
     b = U(b, bx(wt, ox + 2.3, fl, hat_bottom, wt, oz + 8))
     # lips over the HAT's edges
     y0 = hat_top + 0.2
