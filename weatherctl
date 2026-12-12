@@ -181,6 +181,7 @@ cmd_uninstall() {
     if [[ $u == *.* ]]; then rm -f "/etc/systemd/system/$u"; else rm -f "/etc/systemd/system/$u.service"; fi
   done
   rmdir /mnt/weathernas 2>/dev/null || true
+  rm -rf /etc/systemd/system/weather-web.service.d
   systemctl daemon-reload
   if [[ -f /etc/mosquitto/conf.d/weather.conf ]]; then
     rm -f /etc/mosquitto/conf.d/weather.conf /etc/mosquitto/weather.passwd /etc/mosquitto/weather.acl \

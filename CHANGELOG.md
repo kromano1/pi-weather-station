@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Fix: choosing a web port below 1024 (such as 443) left the dashboard or settings page down, because the hardened service may not bind privileged ports. The installer now grants `weather-web` only `CAP_NET_BIND_SERVICE` for such a port (a systemd drop-in, removed again for higher ports or on uninstall), and if the web page doesn't start it prints the reason.
 - Installer turns off Wi-Fi power saving on any Pi with Wi-Fi (NetworkManager setting plus each Wi-Fi connection, applied without reconnecting). With it on, a Pi Zero could drop off the network for minutes at a time.
 - `pyproject.toml` uses an SPDX licence string (`license = "MIT"`), so installs no longer print setuptools' deprecation warnings, and keep building after setuptools drops the old form in 2027.
 - Installer shows what it's doing: numbered steps with start times and how long each took, every command it runs and its output (apt, pip, services) as it happens, the state of each service it starts, and the total time. Everything is also saved to `/var/log/weather-install.log`, which an error message points to. On a Pi Zero W/WH it says up front that installing takes 20-40 minutes.

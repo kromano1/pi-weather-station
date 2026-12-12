@@ -632,12 +632,29 @@ install_units() {
     install -m 0644 "$SRC_DIR/systemd/weather-nas-export.service" "$SRC_DIR/systemd/weather-nas-export.timer" \
       /etc/systemd/system/
   fi
+  # The web service may not bind privileged ports. A port below 1024 (e.g. 443) gets
+  # just that one capability, through a drop-in; any other port removes it again.
+  local dropin=/etc/systemd/system/weather-web.service.d/low-port.conf
+  if (( 10#${WEB_PORT:-8443} < 1024 )); then
+    info "Port $WEB_PORT is below 1024: letting weather-web bind it (CAP_NET_BIND_SERVICE only)"
+    install -d -m 0755 "$(dirname "$dropin")"
+    printf '[Service]\nAmbientCapabilities=CAP_NET_BIND_SERVICE\nCapabilityBoundingSet=CAP_NET_BIND_SERVICE\n' > "$dropin"
+  else
+    rm -f "$dropin"
+  fi
   systemctl daemon-reload
   for u in "${units[@]}"; do
     systemctl enable "$u" >/dev/null 2>&1
     systemctl restart "$u"
     info "$u: $(systemctl is-active "$u" 2>/dev/null || true)"
   done
+  if [[ " ${units[*]} " == *" weather-web "* ]]; then
+    sleep 5
+    if ! systemctl is-active --quiet weather-web; then
+      warn "The web page (weather-web) didn't start. Its last messages:"
+      journalctl -u weather-web -n 15 --no-pager 2>/dev/null | sed 's/^/    /' || true
+    fi
+  fi
 }
 
 set_web_password() {
