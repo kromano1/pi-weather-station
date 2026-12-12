@@ -77,7 +77,7 @@ def make_display(s):
     d.rh, d.cfg, d.store, d.settings = FakeHat, cfg, Store(s), s
     d.lock, d.data, d.rx, d.forecast, d.fc_rx = threading.Lock(), None, 0.0, None, 0.0
     d.backup, d.backup_fc, d.backup_rx, d.started, d.source = None, None, 0.0, time.time() - 3600, "wait"
-    d.last_alert, d.warned, d.topic = time.time(), set(), "weather/outdoor"
+    d.last_alert, d.warned, d.topic = time.time(), {}, "weather/outdoor"
     return d
 
 
@@ -287,9 +287,14 @@ def test_place_lookup_and_choosing_a_result(tmp_path, monkeypatch):
                                           "pick": "42.5065|-71.0728|Wakefield, Massachusetts, US"})
     s = SettingsStore(tmp_path).load()
     assert r.status_code == 302 and (s.latitude, s.place) == (42.5065, "Wakefield, Massachusetts, US")
-    assert s.brightness == 3                     # only the location is taken from that button
-    assert c.post("/display/location", data={"csrf": token(c), "pick": "999|0|x"}).status_code == 302
+    assert s.brightness == 4                     # the rest of the form is saved with it
+    assert c.post("/display/location", data={"csrf": token(c), "pick": "999|0|x"}).status_code == 400
     assert SettingsStore(tmp_path).load().latitude == 42.5065
+    # Looking up shows what was typed on the form, even though it isn't saved yet.
+    page = c.post("/display/lookup", data={"csrf": token(c), "q": "Wakefield", "pages_shown": "1",
+                                           "pages": ["temp"], "fallback": "nws"}).get_data(as_text=True)
+    assert 'value="temp" checked' in page and 'value="humidity" checked' not in page
+    assert 'name="fallback" value="nws" checked' in page
 
     def offline(q):
         raise OSError("no route")
@@ -297,6 +302,15 @@ def test_place_lookup_and_choosing_a_result(tmp_path, monkeypatch):
     monkeypatch.setattr(fallback, "geocode", offline)
     page = c.post("/display/lookup", data={"csrf": token(c), "q": "Wakefield"}).get_data(as_text=True)
     assert "couldn&#39;t be reached" in page or "couldn't be reached" in page
+
+
+def test_status_part_refreshes_on_its_own(tmp_path):
+    c = page_app(tmp_path, "local")
+    assert 'data-url="/display/status"' in c.get("/display").get_data(as_text=True)
+    assert "Display program not running" in c.get("/display/status").get_data(as_text=True)
+    (tmp_path / "display_status.json").write_text(json.dumps({"ts": time.time(), "source": "station",
+                                                            "station": {"connected": True, "host": "h"}}))
+    assert "Station readings" in c.get("/display/status").get_data(as_text=True)
 
 
 def test_connection_form_saves_and_shows_status(tmp_path, ca_pem):
@@ -349,3 +363,35 @@ def test_backup_first_is_saved_from_the_page(tmp_path):
     assert not SettingsStore(tmp_path).load().backup_first
     c.post("/display", data={"csrf": token(c), "brightness": "2"})        # other forms leave it alone
     assert not SettingsStore(tmp_path).load().backup_first
+
+
+def test_a_warning_sounds_once_even_when_the_source_switches():
+    s = DisplaySettings(quiet_start=0, quiet_end=0)
+    d = make_display(s)
+    beeps = []
+    d.rh = type("H", (), {"buzzer": type("B", (), {"midi_note": staticmethod(lambda *a: beeps.append(a))})})
+    warn = {"local": None, "next12": None,
+            "alerts": [{"id": "abc123", "event": "Winter Storm Warning", "severity": "Severe", "warning": True}]}
+    quiet = {"local": None, "next12": None, "alerts": []}
+    import unittest.mock as m
+    with m.patch.object(display.time, "sleep"):
+        d._maybe_warn(warn)
+        n = len(beeps)
+        d._maybe_warn(quiet)       # e.g. Open-Meteo, which has no alerts
+        d._maybe_warn(warn)        # back to the station: same warning, no second alarm
+    assert n > 0 and len(beeps) == n
+
+
+def test_callbacks_from_an_old_connection_are_ignored(tmp_path):
+    d = make_display(DisplaySettings())
+    sup = display.Supervisor(d, ConnectionStore(tmp_path, dict(ENV, MQTT_HOST="127.0.0.1", MQTT_TLS="0",
+                                                               MQTT_PORT="1")), tmp_path)
+    sup.check_link()
+    old = sup.client
+    old_fail = old.on_connect_fail
+    (tmp_path / "display_connection.json").write_text('{"host": "10.0.0.9"}')
+    sup.check_link()
+    sup.link["error"] = ""
+    old_fail(old, None)                 # late callback from the first client
+    assert sup.link["error"] == "" and sup.link["host"] == "10.0.0.9"
+    sup.stop_link()

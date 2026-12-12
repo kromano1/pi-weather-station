@@ -23,6 +23,7 @@ import os
 import secrets
 import sqlite3
 import time
+from dataclasses import replace
 from datetime import datetime, timedelta
 
 from flask import (
@@ -91,7 +92,7 @@ def create_app(cfg: WebConfig | None = None, testing: bool = False) -> Flask:
     cstore = ConnectionStore(cfg.state_dir) if cfg.display_mode == "only" else None
     # On a display-only Pi there's no database: only these pages exist.
     DISPLAY_ONLY_PAGES = {"login", "login_post", "logout", "dashboard", "display_page", "display_save",
-                          "display_reset", "display_lookup", "display_location", "display_connection",
+                          "display_reset", "display_lookup", "display_status_part", "display_location", "display_connection",
                           "display_connection_reset", "account", "change_password", "healthz", "static"}
     metrics_token = read_credential("metrics_token") if os.environ.get("METRICS_ENABLED") == "1" else ""
     if metrics_token and len(metrics_token) < 16:
@@ -259,15 +260,11 @@ def create_app(cfg: WebConfig | None = None, testing: bool = False) -> Flask:
                       "dim_before", "wake_seconds", "page_seconds", "gust_alert_mph", "frost_alert_f",
                       "stale_minutes", "fallback", "fallback_after", "latitude", "longitude", "place")
 
-    @app.post("/display")
-    @login_required
-    def display_save():
-        if dstore is None:
-            abort(404)
-        check_csrf()
-        f = request.form
+    def form_changes(f) -> dict:
+        """Settings from the main display form (only the fields it sent)."""
         changes = {k: f.get(k, "") for k in SETTING_FIELDS if k in f}
-        changes["buzzer"] = "buzzer" in f
+        if "alert_units" in f:
+            changes["buzzer"] = "buzzer" in f
         if "pages_shown" in f:
             changes["pages"] = f.getlist("pages")
         if "backup_shown" in f:
@@ -279,6 +276,9 @@ def create_app(cfg: WebConfig | None = None, testing: bool = False) -> Flask:
                 changes["frost_alert_f"] = round(float(changes["frost_alert_f"]) * 9 / 5 + 32, 1)
         except (KeyError, ValueError):
             pass   # reported by validate() below
+        return changes
+
+    def save_display(changes: dict, ok_message: str):
         if (changes.get("latitude", "x") == "") != (changes.get("longitude", "x") == ""):
             flash("Enter both the latitude and the longitude, or neither: nothing was saved.", "error")
             return display_view(dstore.load(), ["latitude", "longitude"], status=400)
@@ -287,8 +287,23 @@ def create_app(cfg: WebConfig | None = None, testing: bool = False) -> Flask:
             flash("Check the highlighted settings: nothing was saved.", "error")
             return display_view(s, errors, status=400)
         log.info("display settings changed by %s", session["user"])
-        flash("Saved. The display picks this up within a few seconds.", "ok")
+        flash(ok_message, "ok")
         return redirect(url_for("display_page"))
+
+    @app.post("/display")
+    @login_required
+    def display_save():
+        if dstore is None:
+            abort(404)
+        check_csrf()
+        return save_display(form_changes(request.form), "Saved. The display picks this up within a few seconds.")
+
+    @app.get("/display/status")
+    @login_required
+    def display_status_part():
+        if dstore is None:
+            abort(404)
+        return render_template("_display_status.html", s=dstore.load(), st=display_status())
 
     @app.post("/display/lookup")
     @login_required
@@ -303,21 +318,25 @@ def create_app(cfg: WebConfig | None = None, testing: bool = False) -> Flask:
         except (fallback.BackupError, OSError) as e:
             log.warning("place lookup failed: %s", e)
             error = "The lookup service couldn't be reached. Check this Pi's internet connection, or type the coordinates."
-        return display_view(dstore.load(), results=results, query=query, lookup_error=error)
+        # Show what was on the form (not saved yet), so nothing typed is lost.
+        clean, _ = display_settings.validate(form_changes(request.form))
+        return display_view(replace(dstore.load(), **clean), results=results, query=query,
+                            lookup_error=error)
 
     @app.post("/display/location")
     @login_required
     def display_location():
+        """'Use this' on a lookup result: saves the form with that place."""
         if dstore is None:
             abort(404)
         check_csrf()
         lat, lon, place = (request.form.get("pick", "").split("|", 2) + ["", "", ""])[:3]
-        _, errors = dstore.save({"latitude": lat, "longitude": lon, "place": place[:60]})
-        if errors or not lat or not lon:
+        if not lat or not lon:
             flash("That location couldn't be used.", "error")
-        else:
-            flash(f"Location set to {place[:60]}. Other changes on the page weren't saved.", "ok")
-        return redirect(url_for("display_page"))
+            return redirect(url_for("display_page"))
+        changes = form_changes(request.form)
+        changes.update(latitude=lat, longitude=lon, place=place[:60])
+        return save_display(changes, f"Saved, with the location set to {place[:60]}.")
 
     @app.post("/display/connection")
     @login_required

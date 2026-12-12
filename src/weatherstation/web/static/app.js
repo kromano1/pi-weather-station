@@ -606,11 +606,13 @@
       setChip("f-source", "NWS" + (nws.location ? " · " + nws.location : "") + stale, nws.error ? "warn" : "");
       nws.periods.slice(1, 9).forEach(function (p) {
         var tile = el("div", "fc-tile" + (p.day ? "" : " night"));
-        tile.appendChild(el("span", "fc-name", p.name.replace("This ", "").replace(" Night", " night")));
+        // "Saturday Night" -> "Sat night" so the name fits a narrow tile.
+        tile.appendChild(el("span", "fc-name", p.name.replace("This ", "").replace(" Night", " night")
+          .replace(/\b(Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day\b/, function (m, d) { return d.slice(0, 3); })));
         tile.appendChild(wxIcon(textIcon(p.short, p.day)));
         tile.appendChild(el("span", "fc-temp", fmt(nwsTemp(p.temp, p.unit), 0) + "°"));
         tile.appendChild(el("span", "fc-tpop", p.pop ? Math.round(p.pop) + "%" : ""));
-        tile.title = p.short;
+        tile.title = p.name + ": " + p.short;
         periods.appendChild(tile);
       });
     } else {

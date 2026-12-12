@@ -104,7 +104,7 @@ def parse_open_meteo(js: dict) -> tuple[dict, dict]:
             if _num(p) is not None and 0 <= p <= 100]
     codes = (hourly.get("weather_code") or [])[:12]
     probs = (hourly.get("precipitation_probability") or [])[:12]
-    likely = [wmo_type(c) for c, p in zip(codes, probs) if _num(p) is not None and p >= 30]
+    likely = [wmo_type(c) for c, p in zip(codes, probs, strict=False) if _num(p) is not None and p >= 30]
     forecast = {"local": None, "alerts": [],
                 "next12": {"pop": int(max(pops)) if pops else None,
                            "type": worst(likely) or worst(wmo_type(c) for c in codes)}}

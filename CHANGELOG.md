@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Fix: the dashboard's Feels like / Dew point / High / Low boxes were squeezed into two uneven columns (a style from the new display Status card leaked onto them).
+- Fix: on a phone, gauge numbers overlapped their dials and ran out of the card; they now scale to the gauge. Cards also fill the gap left beside the barometer.
+- Forecast tiles say "Sat night" instead of a cut-off "Saturday ..."; hover shows the full name and forecast.
+- Display settings: the Status card refreshes itself every 10 seconds. Looking up a town keeps what you'd typed on the page, and "Use this" saves the page together with the chosen place (it used to drop unsaved changes).
+- Display: an NWS warning no longer sounds a second time when the display switches between the station and the backup source, and a late message from an old station connection can't overwrite the new connection's status.
 - Docs: exports and NAS backups for a Lite station are set up on the indoor Pi Zero (it keeps the readings). `weatherctl exports` on a display-only Pi now says where to run it instead of "on the outdoor station".
 - Indoor display settings page has every option now: a **Status** card (what's showing, station connection, last reading, backup source); **Station connection** for a display-only Pi (host, port, topic, TLS, paste the station's CA certificate, username and password), which the display picks up and reconnects to by itself; which readings to show; and how long before `OLD`. A display with no station set, or one it can't reach, keeps running instead of exiting.
 - Backup weather source for the indoor display: when the station has been quiet for a set time (10 minutes by default), the display shows free online readings for your location from Open-Meteo (worldwide, the default) or the National Weather Service (US, including its warnings), marked by a `SRC WEB` page and a blue left LED, until station readings come back. A town lookup on the settings page fills in the latitude and longitude. **Use it first** makes the online source the main one, with the station as the fallback.

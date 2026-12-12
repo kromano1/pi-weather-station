@@ -15,7 +15,6 @@ from __future__ import annotations
 
 import json
 import math
-import time
 
 
 MAX_PAYLOAD = 1024

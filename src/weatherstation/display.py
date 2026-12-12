@@ -296,7 +296,7 @@ class Display:
         self.text_level: int | None = None
         self.last_alert = 0.0
         self.forecast: dict | None = None
-        self.warned: set[str] = set()
+        self.warned: dict[str, float] = {}   # warning id -> when first seen
 
         rh.touch.A.press()(self._press_a)
         rh.touch.B.press()(self._press_b)
@@ -363,9 +363,14 @@ class Display:
 
     def _maybe_warn(self, fc: dict):
         """Two-tone alarm once per new NWS warning."""
-        new = [a for a in fc["alerts"] if a["warning"] and a["id"] not in self.warned]
+        now = time.time()
         with self.lock:
-            self.warned = {a["id"] for a in fc["alerts"]} | {a["id"] for a in new}
+            # Remember warnings for 2 days, so a switch between the station and the
+            # backup source (which may not list the same alerts) doesn't sound one again.
+            self.warned = {k: t for k, t in self.warned.items() if now - t < 2 * 86400}
+            new = [a for a in fc["alerts"] if a["warning"] and a["id"] not in self.warned]
+            for a in fc["alerts"]:
+                self.warned.setdefault(a["id"], now)
         if not new:
             return
         log.info("new weather warning: %s", ", ".join(a["event"] for a in new))
@@ -512,6 +517,7 @@ class Supervisor(threading.Thread):
         self.link = {"host": "", "topic": "", "connected": False, "error": "", "since": None}
         self.bk = {"provider": "", "place": "", "updated": None, "error": "", "next": 0.0, "key": None}
         self.cache: dict = {}
+        self.gen = 0          # bumped on each reconnect; callbacks from older clients are ignored
         self.stop = threading.Event()
 
     # ---- MQTT link -----------------------------------------------------------------
@@ -552,13 +558,19 @@ class Supervisor(threading.Thread):
             self.link["error"] = "no station set"
             return
         log.info("connecting to the station at %s:%d (topic %s)", cfg.host, cfg.port, cfg.topic)
+        self.gen += 1
+        gen = self.gen
+
+        def current(fn):
+            return lambda *a: fn(*a) if gen == self.gen else None
+
         try:
             from .mqttutil import make_client
             client = make_client(cfg, "display")
-            client.on_connect = self._on_connect
-            client.on_disconnect = self._on_disconnect
-            client.on_connect_fail = self._on_connect_fail
-            client.on_message = self.disp.on_message
+            client.on_connect = current(self._on_connect)
+            client.on_disconnect = current(self._on_disconnect)
+            client.on_connect_fail = current(self._on_connect_fail)
+            client.on_message = current(self.disp.on_message)
             client.connect_async(cfg.host, cfg.port, keepalive=60)
             client.loop_start()
             self.client = client
