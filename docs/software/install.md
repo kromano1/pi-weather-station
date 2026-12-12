@@ -164,6 +164,16 @@ Settings live in `/etc/weather/weather.conf`; change them with `weatherctl recon
 
 ## Troubleshooting
 
+**Wi-Fi power saving.** On a Pi with Wi-Fi the installer turns power saving off (`/etc/NetworkManager/conf.d/weather-wifi-powersave-off.conf`), because with it on a Pi Zero can vanish from the network for minutes at a time. To do it by hand on an older install:
+
+```bash
+printf '[connection]\nwifi.powersave = 2\n' | sudo tee /etc/NetworkManager/conf.d/weather-wifi-powersave-off.conf
+sudo nmcli general reload conf
+sudo iw wlan0 set power_save off
+iw wlan0 get power_save      # Power save: off
+```
+
+
 | Problem | Try |
 |---|---|
 | `ssh: Could not resolve hostname` | Use the Pi's IP address from your router |
@@ -171,3 +181,4 @@ Settings live in `/etc/weather/weather.conf`; change them with `weatherctl recon
 | Dashboard won't load | `sudo weatherctl status` on the station; the dashboard is `https://` on port 8443, not `http://` |
 | No readings on the dashboard | `sudo weatherctl logs publisher`; check the sensor wiring (`i2cdetect -y 1` should show 0x77 and 0x48) |
 | Display shows nothing | On the Pi Zero, `sudo weatherctl logs display`: usually the broker address, password or CA file |
+| A Pi Zero drops off the network (no ping or SSH) but is still running | Wi-Fi power saving. The installer turns it off; on a Pi installed before that, run `iw wlan0 get power_save` and see the note below |

@@ -333,6 +333,28 @@ enable_i2c() {
   fi
 }
 
+# Wi-Fi power saving makes a Pi (a Pi Zero especially) drop off the network for minutes
+# at a time: pings and SSH fail and the display or the Lite node can't reach the broker.
+# Turn it off for good on any Pi with Wi-Fi. No reconnect, so an SSH session survives.
+wifi_powersave_off() {
+  [[ -d /sys/class/net/wlan0 ]] || return 0
+  if command -v nmcli >/dev/null && systemctl is-active --quiet NetworkManager; then
+    info "Turning off Wi-Fi power saving (it makes the Pi drop off the network)"
+    install -d -m 0755 /etc/NetworkManager/conf.d
+    printf '# Pi Weather Station: keep Wi-Fi awake (power saving drops the Pi off the network)\n[connection]\nwifi.powersave = 2\n' \
+      > /etc/NetworkManager/conf.d/weather-wifi-powersave-off.conf
+    nmcli general reload conf >/dev/null 2>&1 || true
+    # a connection's own setting overrides the default: set it on each Wi-Fi connection
+    local c t
+    while IFS=: read -r c t; do
+      [[ $t == 802-11-wireless ]] && nmcli connection modify "$c" 802-11-wireless.powersave 2 >/dev/null 2>&1 || true
+    done < <(nmcli -t -f NAME,TYPE connection show 2>/dev/null)
+  else
+    warn "NetworkManager not found: turning Wi-Fi power saving off until the next reboot only."
+  fi
+  command -v iw >/dev/null && iw dev wlan0 set power_save off 2>/dev/null || true   # now, without a reconnect
+}
+
 create_user() {
   info "Service account '$SVC_USER' and folders $STATE_DIR, $CONF_DIR"
   if ! id "$SVC_USER" >/dev/null 2>&1; then
@@ -734,6 +756,7 @@ main() {
   apt_install
   # I2C for the sensors (full station) or the Rainbow HAT (display); a Lite-only station needs neither.
   [[ $ROLE == station && ${SENSOR_SOURCE:-local} == lite && $LOCAL_DISPLAY == 0 ]] || enable_i2c
+  wifi_powersave_off
   create_user
   install_app
   make_certs          # HTTPS for the dashboard, or the display's settings page

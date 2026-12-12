@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Installer turns off Wi-Fi power saving on any Pi with Wi-Fi (NetworkManager setting plus each Wi-Fi connection, applied without reconnecting). With it on, a Pi Zero could drop off the network for minutes at a time.
 - `pyproject.toml` uses an SPDX licence string (`license = "MIT"`), so installs no longer print setuptools' deprecation warnings, and keep building after setuptools drops the old form in 2027.
 - Installer shows what it's doing: numbered steps with start times and how long each took, every command it runs and its output (apt, pip, services) as it happens, the state of each service it starts, and the total time. Everything is also saved to `/var/log/weather-install.log`, which an error message points to. On a Pi Zero W/WH it says up front that installing takes 20-40 minutes.
 - Install instructions rewritten as numbered steps: the README now has a five-step summary with a table of which role to pick on which Pi, and the install guide walks through flashing the SD card, connecting, downloading and checking the release, every installer question for each role, trusting the certificate, updating and troubleshooting.
