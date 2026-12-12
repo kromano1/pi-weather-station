@@ -25,12 +25,24 @@ import sqlite3
 import time
 from datetime import datetime, timedelta
 
-from flask import (Flask, Response, abort, flash, g, jsonify, redirect,
-                   render_template, request, session, url_for)
+from flask import (
+    Flask,
+    Response,
+    abort,
+    flash,
+    g,
+    jsonify,
+    redirect,
+    render_template,
+    request,
+    session,
+    url_for,
+)
 
-from .. import __version__, db, display_settings, forecast, ui_prefs
+from .. import __version__, db, display_settings, fallback, forecast, ui_prefs
 from ..auth import AuthStore, LoginLimiter, load_or_create_secret, validate_password
 from ..config import WebConfig, read_credential
+from ..display_connection import ConnectionStore
 from ..exports.common import StatusFile
 from ..exports.nas import backup_bytes
 
@@ -74,9 +86,13 @@ def create_app(cfg: WebConfig | None = None, testing: bool = False) -> Flask:
     limiter = LoginLimiter()
     prefs = ui_prefs.PrefsStore(cfg.state_dir, cfg.units)
     dstore = display_settings.SettingsStore(cfg.state_dir) if cfg.display_mode != "off" else None
+    # The MQTT connection is only editable on a display-only Pi (a Lite station's own
+    # display talks to the broker on the same Pi).
+    cstore = ConnectionStore(cfg.state_dir) if cfg.display_mode == "only" else None
     # On a display-only Pi there's no database: only these pages exist.
     DISPLAY_ONLY_PAGES = {"login", "login_post", "logout", "dashboard", "display_page", "display_save",
-                          "display_reset", "account", "change_password", "healthz", "static"}
+                          "display_reset", "display_lookup", "display_location", "display_connection",
+                          "display_connection_reset", "account", "change_password", "healthz", "static"}
     metrics_token = read_credential("metrics_token") if os.environ.get("METRICS_ENABLED") == "1" else ""
     if metrics_token and len(metrics_token) < 16:
         log.error("metrics token is too short; /metrics disabled")
@@ -205,7 +221,17 @@ def create_app(cfg: WebConfig | None = None, testing: bool = False) -> Flask:
         return render_template("dashboard.html", ranges=list(db.RANGES))
 
     # ---- Rainbow HAT display settings ---------------------------------------
-    def display_view(s, form_errors=()):
+    def display_status() -> dict:
+        st = StatusFile.read(cfg.state_dir / "display_status.json")
+        ts = st.get("ts")
+        st["running"] = isinstance(ts, (int, float)) and time.time() - ts < 60
+        for key in ("station", "backup"):
+            if not isinstance(st.get(key), dict):
+                st[key] = {}
+        return st
+
+    def display_view(s, form_errors=(), conn_errors=(), results=None, query="", lookup_error="",
+                     status=200):
         now = datetime.now()
         level = display_settings.scheduled_level(s, now)
         metric = s.units == "metric"
@@ -215,7 +241,12 @@ def create_app(cfg: WebConfig | None = None, testing: bool = False) -> Flask:
                                gust=f"{gust:g}", frost=f"{frost:g}",
                                levels=display_settings.LEVEL_NAMES,
                                hours=[f"{h:02d}:00" for h in range(24)],
-                               only=cfg.display_mode == "only")
+                               page_names=display_settings.PAGES,
+                               only=cfg.display_mode == "only", st=display_status(),
+                               conn=cstore.settings() if cstore else {},
+                               conn_overridden=bool(cstore and cstore.overridden()),
+                               conn_errors=set(conn_errors), results=results, query=query,
+                               lookup_error=lookup_error), status
 
     @app.get("/display")
     @login_required
@@ -224,6 +255,10 @@ def create_app(cfg: WebConfig | None = None, testing: bool = False) -> Flask:
             abort(404)
         return display_view(dstore.load())
 
+    SETTING_FIELDS = ("units", "brightness", "dim_brightness", "quiet_start", "quiet_end", "night_mode",
+                      "dim_before", "wake_seconds", "page_seconds", "gust_alert_mph", "frost_alert_f",
+                      "stale_minutes", "fallback", "fallback_after", "latitude", "longitude", "place")
+
     @app.post("/display")
     @login_required
     def display_save():
@@ -231,23 +266,88 @@ def create_app(cfg: WebConfig | None = None, testing: bool = False) -> Flask:
             abort(404)
         check_csrf()
         f = request.form
-        changes = {k: f.get(k, "") for k in (
-            "units", "brightness", "dim_brightness", "quiet_start", "quiet_end", "night_mode",
-            "dim_before", "wake_seconds", "page_seconds", "gust_alert_mph", "frost_alert_f")}
+        changes = {k: f.get(k, "") for k in SETTING_FIELDS if k in f}
         changes["buzzer"] = "buzzer" in f
+        if "pages_shown" in f:
+            changes["pages"] = f.getlist("pages")
         # Alerts are entered in the display's units; stored as mph / °F.
         try:
             if f.get("alert_units") == "metric":
                 changes["gust_alert_mph"] = round(float(changes["gust_alert_mph"]) * 2.23694, 1)
                 changes["frost_alert_f"] = round(float(changes["frost_alert_f"]) * 9 / 5 + 32, 1)
-        except ValueError:
+        except (KeyError, ValueError):
             pass   # reported by validate() below
+        if (changes.get("latitude", "x") == "") != (changes.get("longitude", "x") == ""):
+            flash("Enter both the latitude and the longitude, or neither: nothing was saved.", "error")
+            return display_view(dstore.load(), ["latitude", "longitude"], status=400)
         s, errors = dstore.save(changes)
         if errors:
             flash("Check the highlighted settings: nothing was saved.", "error")
-            return display_view(s, errors), 400
+            return display_view(s, errors, status=400)
         log.info("display settings changed by %s", session["user"])
         flash("Saved. The display picks this up within a few seconds.", "ok")
+        return redirect(url_for("display_page"))
+
+    @app.post("/display/lookup")
+    @login_required
+    def display_lookup():
+        if dstore is None:
+            abort(404)
+        check_csrf()
+        query = " ".join(request.form.get("q", "").split())[:60]
+        results, error = [], ""
+        try:
+            results = fallback.geocode(query)
+        except (fallback.BackupError, OSError) as e:
+            log.warning("place lookup failed: %s", e)
+            error = "The lookup service couldn't be reached. Check this Pi's internet connection, or type the coordinates."
+        return display_view(dstore.load(), results=results, query=query, lookup_error=error)
+
+    @app.post("/display/location")
+    @login_required
+    def display_location():
+        if dstore is None:
+            abort(404)
+        check_csrf()
+        lat, lon, place = (request.form.get("pick", "").split("|", 2) + ["", "", ""])[:3]
+        _, errors = dstore.save({"latitude": lat, "longitude": lon, "place": place[:60]})
+        if errors or not lat or not lon:
+            flash("That location couldn't be used.", "error")
+        else:
+            flash(f"Location set to {place[:60]}. Other changes on the page weren't saved.", "ok")
+        return redirect(url_for("display_page"))
+
+    @app.post("/display/connection")
+    @login_required
+    def display_connection():
+        if cstore is None or dstore is None:
+            abort(404)
+        check_csrf()
+        f = request.form
+        raw = {k: f.get(k, "") for k in ("host", "port", "username", "topic", "ca")}
+        raw["tls"] = "tls" in f
+        if not raw["ca"]:
+            raw.pop("ca")
+        messages = cstore.save(raw, f.get("ca_pem", ""), f.get("password", ""))
+        if messages:
+            for m in messages:
+                flash(m, "error")
+            _, names = cstore.validate(raw)
+            if any("certificate" in m.lower() for m in messages):
+                names.append("ca_pem")
+            return display_view(dstore.load(), conn_errors=names, status=400)
+        log.info("display connection changed by %s", session["user"])
+        flash("Saved. The display reconnects within a few seconds; the status above shows how it went.", "ok")
+        return redirect(url_for("display_page"))
+
+    @app.post("/display/connection/reset")
+    @login_required
+    def display_connection_reset():
+        if cstore is None:
+            abort(404)
+        check_csrf()
+        cstore.reset()
+        flash("Connection settings reset to the installer's.", "ok")
         return redirect(url_for("display_page"))
 
     @app.post("/display/reset")

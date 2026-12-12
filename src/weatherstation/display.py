@@ -17,6 +17,15 @@ next 12 hours (RAIN, SNOW, MIX, ICE, STRM, DRY, or the barometer's FAIR/CHNG),
 then the chance of precipitation. A new NWS warning plays a two-tone alarm
 (even in quiet hours if it's Extreme), shows "WARN" and turns the last LED red
 until the warning ends.
+
+Station connection: the MQTT settings can be changed on the web page
+(display_connection.py); the display reconnects by itself when they change.
+
+Backup source: if the station sends nothing for the "use backup after" time, the
+display shows Open-Meteo or NWS readings for the location set on the web page
+(fallback.py). A "SRC WEB" page and a blue left LED mean you're seeing backup
+data. Station readings take over again as soon as they arrive. The display writes
+what it's doing to display_status.json for the settings page.
 """
 from __future__ import annotations
 
@@ -32,12 +41,25 @@ from datetime import datetime
 from pathlib import Path
 
 from .config import ConfigError, DisplayConfig
-from .display_settings import (LED_LEVELS, TEXT_LEVELS, SettingsStore, in_quiet_hours,
-                               level_index, scheduled_level)
+from .display_connection import ConnectionStore
+from .display_settings import (
+    LED_LEVELS,
+    PAGES,
+    TEXT_LEVELS,
+    SettingsStore,
+    in_quiet_hours,
+    level_index,
+    scheduled_level,
+)
 
 log = logging.getLogger("weather-display")
 
 LITE_STALE_SECONDS = 900
+STATUS_FILE = "display_status.json"
+BACKUP_EVERY = 600         # seconds between backup-source fetches
+BACKUP_RETRY = 120         # after a failed fetch
+BACKUP_MAX_AGE = 3600      # backup readings older than this aren't shown
+STATION_FORECAST_AGE = 2 * 3600
 MANUAL_LEVELS = ("normal", "dim", "off")   # what button C steps through in the daytime
 # Accepted range for each field; anything else is dropped as invalid.
 LIMITS = {
@@ -157,8 +179,14 @@ def is_lite(d: dict) -> bool:
     return (d.get("cpu_temp_c") is None and d.get("wind_ms") is None and d.get("gust_ms") is None)
 
 
-def pages(d: dict, fahrenheit: bool, inside_c: float | None, fc: dict | None = None):
-    """(label, text, numeric) tuples sized for the 4-character display."""
+PAGE_IDS = {"TEMP": "temp", "HUM": "humidity", "WIND": "wind", "GUST": "gust", "PRES": "pressure",
+            "BATT": "battery", "IN T": "inside", "FCST": "forecast", "PCPN": "precip"}
+
+
+def pages(d: dict, fahrenheit: bool, inside_c: float | None, fc: dict | None = None,
+          show=tuple(PAGES), backup: bool = False):
+    """(label, text, numeric) tuples sized for the 4-character display, limited to
+    the readings in `show`. An NWS warning and backup data get a page of their own."""
     t = c_to_f(d["temp_c"]) if fahrenheit else d["temp_c"]
     unit = "F" if fahrenheit else "C"
     conv = ms_to_mph if fahrenheit else (lambda x: x)
@@ -185,9 +213,31 @@ def pages(d: dict, fahrenheit: bool, inside_c: float | None, fc: dict | None = N
         nx = (fc or {}).get("next12") or {}
         if nx.get("pop") is not None:
             out.append(("PCPN", f"{nx['pop']}%", False))
+    out = [p for p in out if PAGE_IDS[p[0]] in show] or out[:1]
+    if backup:
+        out.insert(0, ("SRC", "WEB", False))
     if fc and any(a["warning"] for a in fc["alerts"]):
         out.insert(0, ("ALRT", "WARN", False))
     return out
+
+
+def quiet_for(now: float, station_rx: float, started: float) -> float:
+    """Seconds since the station last sent a reading (or since start, if never)."""
+    return now - (station_rx or started)
+
+
+def needs_backup(s, now: float, station_rx: float, started: float) -> bool:
+    return (s.fallback != "off" and s.latitude is not None and s.longitude is not None
+            and quiet_for(now, station_rx, started) > s.fallback_after * 60)
+
+
+def choose_source(s, now: float, station_rx: float, started: float, backup_rx: float) -> str:
+    """'station', 'backup' or 'wait' (nothing to show yet)."""
+    if station_rx and not needs_backup(s, now, station_rx, started):
+        return "station"
+    if s.fallback != "off" and backup_rx and now - backup_rx <= BACKUP_MAX_AGE:
+        return "backup"
+    return "station" if station_rx else "wait"
 
 
 def temp_colour(temp_f: float):
@@ -210,11 +260,19 @@ def current_level(settings, now: datetime, manual: int, wake_until: float, t: fl
 
 
 class Display:
-    def __init__(self, cfg: DisplayConfig, store: SettingsStore):
-        import rainbowhat as rh  # needs I2C + GPIO; imported only on the device
+    def __init__(self, cfg: DisplayConfig, store: SettingsStore, rh=None):
+        if rh is None:
+            import rainbowhat as rh  # needs I2C + GPIO; imported only on the device
         self.rh = rh
         self.cfg = cfg
         self.store = store
+        self.topic = ""
+        self.started = time.time()
+        self.backup: dict | None = None      # reading from the backup source
+        self.backup_fc: dict | None = None
+        self.backup_rx = 0.0
+        self.fc_rx = 0.0
+        self.source = "wait"
         self.settings = store.load()
         self.lock = threading.Lock()
         self.data: dict | None = None
@@ -256,7 +314,7 @@ class Display:
         if reason_code.is_failure:
             log.warning("MQTT connect refused: %s", reason_code)
             return
-        client.subscribe([(self.cfg.mqtt.topic, 1), (f"{self.cfg.mqtt.topic}/forecast", 1)])
+        client.subscribe([(self.topic, 1), (f"{self.topic}/forecast", 1)])
 
     def on_message(self, client, userdata, msg):
         if msg.topic.endswith("/forecast"):
@@ -266,6 +324,7 @@ class Display:
                 return
             with self.lock:
                 self.forecast = fc
+                self.fc_rx = time.time()
             self._maybe_warn(fc)
             return
         d = sanitize(msg.payload)
@@ -329,7 +388,17 @@ class Display:
             disp.print_str(text[:4])
         disp.show()
 
-    def leds(self, d, stale: bool, bright: float, warning: bool = False):
+    def set_backup(self, reading: dict, fc: dict):
+        """New data from the backup source (called by the Supervisor thread)."""
+        with self.lock:
+            self.backup, self.backup_fc, self.backup_rx = reading, fc, time.time()
+            use_fc = time.time() - self.fc_rx > STATION_FORECAST_AGE
+        if self.source == "backup":
+            self._maybe_alert(reading)
+            if use_fc:
+                self._maybe_warn(fc)
+
+    def leds(self, d, stale: bool, bright: float, warning: bool = False, backup: bool = False):
         rb = self.rh.rainbow
         if bright == 0:
             rb.clear()
@@ -342,30 +411,45 @@ class Display:
             if warning:  # last LED blinks red while an NWS warning is active
                 on = int(time.time()) % 2 == 0
                 rb.set_pixel(0, 255 if on else 0, 0, 0, brightness=max(bright, 0.05))
+            if backup:   # leftmost LED blue: backup source, not the station
+                rb.set_pixel(6, 0, 0, 255, brightness=bright)
         rb.show()
+
+    def snapshot(self, s, now: float):
+        """What to show right now: (reading, forecast, stale, source)."""
+        with self.lock:
+            src = choose_source(s, now, self.rx, self.started, self.backup_rx)
+            self.source = src
+            if src == "backup":
+                d = self.backup
+                fresh_fc = self.forecast if now - self.fc_rx <= STATION_FORECAST_AGE else None
+                return d, fresh_fc or self.backup_fc, False, src
+            d = self.data
+            limit = s.stale_minutes * 60
+            if d is not None and is_lite(d):
+                limit = max(limit, LITE_STALE_SECONDS)   # Lite node reports every ~5 min
+            stale = d is not None and now - self.rx > limit
+            return d, self.forecast, stale, src
 
     def run(self):
         rh = self.rh
         self.show("WAIT")
         while True:
             s = self.store.load()
+            now = time.time()
             with self.lock:
                 if s.units != self.units:      # units changed on the settings page
                     self.units, self.fahrenheit = s.units, s.units == "imperial"
                 self.settings = s
-                level = current_level(s, datetime.now(), self.bright, self.wake_until, time.time())
-                d = self.data
-                limit = self.cfg.stale_seconds
-                if d is not None and is_lite(d):
-                    limit = max(limit, LITE_STALE_SECONDS)   # Lite node reports every ~5 min
-                stale = d is not None and time.time() - self.rx > limit
+                level = current_level(s, datetime.now(), self.bright, self.wake_until, now)
                 fahrenheit, pinned = self.fahrenheit, self.pinned
-                fc = self.forecast
+            d, fc, stale, src = self.snapshot(s, now)
+            backup = src == "backup"
             idx = level_index(s, level)
             bright = LED_LEVELS[idx]
             self.set_text_level(TEXT_LEVELS[idx])
             warning = bool(fc and any(a["warning"] for a in fc["alerts"]))
-            self.leds(d, stale, bright, warning)
+            self.leds(d, stale, bright, warning, backup)
             if bright == 0:
                 rh.display.clear()
                 rh.display.show()
@@ -378,11 +462,13 @@ class Display:
             if stale:
                 self.show("OLD")
                 time.sleep(2)
-            try:
-                inside = rh.weather.temperature()
-            except OSError:
-                inside = None
-            ps = pages(d, fahrenheit, inside, fc)
+            inside = None
+            if "inside" in s.pages:
+                try:
+                    inside = rh.weather.temperature()
+                except OSError:
+                    pass
+            ps = pages(d, fahrenheit, inside, fc, s.pages, backup)
             with self.lock:
                 label, text, numeric = ps[self.page % len(ps)]
             if not pinned:
@@ -401,6 +487,125 @@ class Display:
         self.rh.rainbow.show()
 
 
+class Supervisor(threading.Thread):
+    """Keeps the MQTT link matching the saved connection settings, fetches the
+    backup source when the station is quiet, and writes display_status.json."""
+
+    def __init__(self, disp: Display, conn: ConnectionStore, state_dir: Path):
+        super().__init__(name="supervisor", daemon=True)
+        self.disp, self.conn = disp, conn
+        self.status_path = Path(state_dir) / STATUS_FILE
+        self.client = None
+        self.version = None
+        self.link = {"host": "", "topic": "", "connected": False, "error": "", "since": None}
+        self.bk = {"provider": "", "place": "", "updated": None, "error": "", "next": 0.0, "key": None}
+        self.cache: dict = {}
+        self.stop = threading.Event()
+
+    # ---- MQTT link -----------------------------------------------------------------
+    def _on_connect(self, client, userdata, flags, reason_code, properties):
+        if reason_code.is_failure:
+            self.link.update(connected=False, error=f"the station refused the login ({reason_code})")
+        else:
+            self.link.update(connected=True, error="", since=time.time())
+        self.disp.on_connect(client, userdata, flags, reason_code, properties)
+
+    def _on_disconnect(self, client, userdata, flags, reason_code, properties):
+        self.link["connected"] = False
+        if reason_code.is_failure and not self.link["error"]:
+            self.link["error"] = f"disconnected ({reason_code})"
+
+    def _on_connect_fail(self, client, userdata):
+        self.link.update(connected=False, error="can't reach the station (check the host, port and TLS)")
+
+    def stop_link(self):
+        if self.client is not None:
+            try:
+                self.client.disconnect()
+                self.client.loop_stop()
+            except Exception as e:
+                log.debug("stopping the MQTT client: %s", e)
+            self.client = None
+
+    def check_link(self):
+        version = self.conn.version()
+        if version == self.version:
+            return
+        self.version = version
+        self.stop_link()
+        cfg = self.conn.load()
+        self.disp.topic = cfg.topic
+        self.link = {"host": cfg.host, "topic": cfg.topic, "connected": False, "error": "", "since": None}
+        if not cfg.enabled:
+            self.link["error"] = "no station set"
+            return
+        log.info("connecting to the station at %s:%d (topic %s)", cfg.host, cfg.port, cfg.topic)
+        try:
+            from .mqttutil import make_client
+            client = make_client(cfg, "display")
+            client.on_connect = self._on_connect
+            client.on_disconnect = self._on_disconnect
+            client.on_connect_fail = self._on_connect_fail
+            client.on_message = self.disp.on_message
+            client.connect_async(cfg.host, cfg.port, keepalive=60)
+            client.loop_start()
+            self.client = client
+        except Exception as e:
+            log.warning("can't start the MQTT connection: %s", e)
+            self.link["error"] = f"can't start the connection: {str(e)[:120]}"
+
+    # ---- backup source -------------------------------------------------------------
+    def check_backup(self, now: float):
+        from . import fallback
+        d, s = self.disp, self.disp.store.load()
+        key = (s.fallback, s.latitude, s.longitude)
+        if key != self.bk["key"]:          # source or location changed: fetch afresh
+            self.bk.update(key=key, next=0.0, error="", updated=None)
+            with d.lock:
+                d.backup_rx = 0.0
+        self.bk["provider"], self.bk["place"] = fallback.NAMES.get(s.fallback, ""), s.place
+        if s.fallback != "off" and (s.latitude is None or s.longitude is None):
+            self.bk["error"] = "set a location to use it"
+            return
+        if not needs_backup(s, now, d.rx, d.started) or now < self.bk["next"]:
+            return
+        try:
+            reading, fc = fallback.fetch(s.fallback, s.latitude, s.longitude, self.cache)
+            d.set_backup(reading, fc)
+            self.bk.update(updated=now, error="", next=now + BACKUP_EVERY)
+            log.info("backup readings from %s", self.bk["provider"])
+        except (fallback.BackupError, OSError, ValueError) as e:
+            self.bk.update(error=str(e)[:160], next=now + BACKUP_RETRY)
+            log.warning("backup source %s: %s", self.bk["provider"], e)
+
+    def write_status(self, now: float):
+        from .auth import _write_private
+        d = self.disp
+        status = {"ts": int(now), "source": d.source,
+                  "station": {**self.link, "last_message": int(d.rx) if d.rx else None},
+                  "backup": {k: self.bk[k] for k in ("provider", "place", "updated", "error")},
+                  "backup_active": d.source == "backup"}
+        try:
+            _write_private(self.status_path, json.dumps(status).encode())
+        except OSError as e:
+            log.debug("couldn't write %s: %s", self.status_path, e)
+
+    def run(self):
+        last_status = 0.0
+        while not self.stop.is_set():
+            now = time.time()
+            try:
+                self.check_link()
+                self.check_backup(now)
+                if now - last_status >= 10:
+                    self.write_status(now)
+                    last_status = now
+            except Exception:
+                log.exception("supervisor error")
+            self.stop.wait(3)
+        self.stop_link()
+
+
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     try:
@@ -409,13 +614,10 @@ def main() -> None:
         log.error("configuration error: %s", e)
         raise SystemExit(2)
 
-    from .mqttutil import make_client
-    disp = Display(cfg, SettingsStore(Path(os.environ.get("STATE_DIR", "/var/lib/weather"))))
-    client = make_client(cfg.mqtt, "display")
-    client.on_connect = disp.on_connect
-    client.on_message = disp.on_message
-    client.connect_async(cfg.mqtt.host, cfg.mqtt.port, keepalive=60)
-    client.loop_start()
+    state_dir = Path(os.environ.get("STATE_DIR", "/var/lib/weather"))
+    disp = Display(cfg, SettingsStore(state_dir))
+    sup = Supervisor(disp, ConnectionStore(state_dir), state_dir)
+    sup.start()
     # systemd stops services with SIGTERM; exit cleanly so the display is cleared.
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
     try:
@@ -423,7 +625,8 @@ def main() -> None:
     except KeyboardInterrupt:
         pass
     finally:
-        client.loop_stop()
+        sup.stop.set()
+        sup.stop_link()
         disp.close()
 
 

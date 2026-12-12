@@ -23,6 +23,11 @@
 </label>
 {%- endmacro %}
 {% set LEVELS = {'1': 'Lowest', '2': 'Low', '3': 'Medium', '4': 'High'} %}
+{% macro text(name, value, label, errs, placeholder='', maxlen=60, type='text') -%}
+<label class="field{% if name in errs %} invalid{% endif %}">{{ label }}
+  <input name="{{ name }}" type="{{ type }}" value="{{ value }}" maxlength="{{ maxlen }}" placeholder="{{ placeholder }}" autocomplete="off" spellcheck="false">
+</label>
+{%- endmacro %}
 {% block content %}
 <div class="page-head">
   <h1>Display</h1>
@@ -30,9 +35,37 @@
   Right now the display is <strong>{{ NOW[now_level] }}</strong>.</p>
 </div>
 
+
+<section class="card status">
+  <h2>{{ icon('server') }} Status</h2>
+  {% if not st.running %}
+  <p><span class="chip warn">{{ icon('alert') }} Display program not running</span></p>
+  <p class="muted">Nothing heard from the display program in the last minute. Check it with <code>sudo weatherctl logs display</code>.</p>
+  {% else %}
+  <dl class="facts">
+    <dt>Showing</dt>
+    <dd>{% if st.source == 'station' %}<span class="chip good">Station readings</span>
+        {% elif st.source == 'backup' %}<span class="chip warn">Backup: {{ st.backup.provider }}{% if st.backup.place %} for {{ st.backup.place }}{% endif %}</span>
+        {% else %}<span class="chip">Waiting for data</span>{% endif %}</dd>
+    <dt>Station</dt>
+    <dd>{% if st.station.connected %}<span class="chip good">Connected</span> {{ st.station.host }}
+        {% elif st.station.host %}<span class="chip bad">Not connected</span> {{ st.station.host }}{% if st.station.error %}: {{ st.station.error }}{% endif %}
+        {% else %}<span class="chip">None set</span>{% endif %}</dd>
+    <dt>Last station reading</dt><dd>{{ st.station.last_message|ago }}</dd>
+    {% if s.fallback != 'off' %}
+    <dt>Backup source</dt>
+    <dd>{% if st.backup.error %}<span class="chip bad">{{ st.backup.error }}</span>
+        {% elif st.backup.updated %}updated {{ st.backup.updated|ago }}
+        {% else %}standing by (used after {{ s.fallback_after }} min without station data){% endif %}</dd>
+    {% endif %}
+  </dl>
+  {% endif %}
+</section>
+
 <form method="post" action="{{ url_for('display_save') }}" class="settings">
   <input type="hidden" name="csrf" value="{{ csrf_token() }}">
   <input type="hidden" name="alert_units" value="{{ s.units }}">
+  <button type="submit" class="sr-only" tabindex="-1" aria-hidden="true">Save</button>{# Enter saves, not "Look up" #}
 
   <section class="card">
     <h2>{{ icon('sun') }} Brightness</h2>
@@ -62,7 +95,54 @@
     {{ pills('units', ['imperial', 'metric'], s.units, 'Units', {'imperial': '°F, mph', 'metric': '°C, m/s'}) }}
     <div class="three">
       {{ number('page_seconds', s.page_seconds, 'Seconds per reading', 2, 15) }}
+      {{ number('stale_minutes', s.stale_minutes, 'Show OLD after (minutes without data)', 1, 1440) }}
     </div>
+    <input type="hidden" name="pages_shown" value="1">
+    <fieldset class="field{% if 'pages' in errors %} invalid{% endif %}">
+      <legend>Readings to show{% if 'pages' in errors %} (pick at least one){% endif %}</legend>
+      <div class="checks">
+      {% for id, label in page_names.items() %}<label class="check"><input type="checkbox" name="pages" value="{{ id }}" {% if id in s.pages %}checked{% endif %}><span>{{ label }}</span></label>{% endfor %}
+      </div>
+    </fieldset>
+    <p class="muted">Wind, gusts and battery only appear when the station sends them. An NWS warning always gets a page.</p>
+  </section>
+
+  <section class="card">
+    <h2>{{ icon('globe') }} Backup weather source</h2>
+    <p class="muted">If the station stops sending, the display shows free online readings for your location instead, with a <strong>SRC WEB</strong> page and a blue left LED. Station readings take over again as soon as they come back.</p>
+    {{ pills('fallback', ['open-meteo', 'nws', 'off'], s.fallback, 'Source',
+             {'open-meteo': 'Open-Meteo (worldwide)', 'nws': 'National Weather Service (US)', 'off': 'Off'}) }}
+    <div class="three">
+      {{ number('fallback_after', s.fallback_after, 'Use it after (minutes without station data)', 1, 1440) }}
+    </div>
+    <div class="three">
+      <label class="field{% if 'latitude' in errors %} invalid{% endif %}">Latitude
+        <input name="latitude" type="number" value="{{ s.latitude if s.latitude is not none else '' }}" min="-90" max="90" step="any" inputmode="decimal" placeholder="42.5048">
+      </label>
+      <label class="field{% if 'longitude' in errors %} invalid{% endif %}">Longitude
+        <input name="longitude" type="number" value="{{ s.longitude if s.longitude is not none else '' }}" min="-180" max="180" step="any" inputmode="decimal" placeholder="-71.0723">
+      </label>
+      {{ text('place', s.place, 'Location name (for this page)', errors, 'Wakefield, MA') }}
+    </div>
+    <div class="lookup">
+      <label class="field">Don't know the coordinates? Look up your town
+        <input name="q" type="text" value="{{ query }}" maxlength="60" placeholder="Wakefield" autocomplete="off">
+      </label>
+      <button type="submit" class="ghost" id="lookup-btn" formaction="{{ url_for('display_lookup') }}" formnovalidate>{{ icon('globe') }}<span>Look up</span></button>
+    </div>
+    {% if results is not none %}
+      {% if results %}
+      <ul class="results" id="results">
+        {% for r in results %}
+        <li>
+          <span>{{ r.label }} <span class="muted">({{ '%.3f'|format(r.lat) }}, {{ '%.3f'|format(r.lon) }})</span></span>
+          <button type="submit" class="ghost" name="pick" value="{{ r.lat }}|{{ r.lon }}|{{ r.label }}" formaction="{{ url_for('display_location') }}" formnovalidate>{{ icon('check') }}<span>Use this</span></button>
+        </li>
+        {% endfor %}
+      </ul>
+      {% else %}<p class="muted" id="results">{{ lookup_error or 'No places found by that name.' }}</p>{% endif %}
+    {% endif %}
+    <p class="muted">Open-Meteo is weather-model data; the NWS uses the nearest official station (usually an airport) and adds its warnings.</p>
   </section>
 
   <section class="card">
@@ -79,8 +159,53 @@
   </div>
 </form>
 
+
+{% if only %}
+<form method="post" action="{{ url_for('display_connection') }}" class="settings settings-extra">
+  <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+  <section class="card">
+    <h2>{{ icon('share') }} Station connection</h2>
+    <p class="muted">Where this display gets the station's readings (its MQTT broker). The display reconnects within a few seconds of saving{% if conn_overridden %}; these settings replace the installer's{% endif %}.</p>
+    <div class="three">
+      {{ text('host', conn.host, 'Station hostname or IP', conn_errors, 'raspi-weather-station-01.local', 253) }}
+      <label class="field{% if 'port' in conn_errors %} invalid{% endif %}">Port
+        <input name="port" type="number" value="{{ conn.port }}" min="1" max="65535" inputmode="numeric" required>
+      </label>
+      {{ text('topic', conn.topic, 'Topic', conn_errors, 'weather/outdoor', 128) }}
+    </div>
+    <p class="muted">Use the station's name with <code>.local</code> on the end, or its IP address. Leave it blank to use only the backup source.</p>
+    <label class="check toggle"><input type="checkbox" name="tls" {% if conn.tls %}checked{% endif %}><span>Encrypted (TLS, usually port 8883; without it, port 1883)</span></label>
+    {{ pills('ca', (['installer'] if conn.installer_ca else []) + ['uploaded', 'system'], conn.ca, 'Trust',
+             {'installer': 'The certificate set in the installer', 'uploaded': 'The station certificate pasted below', 'system': 'Public certificates only'}) }}
+    <label class="field{% if 'ca_pem' in conn_errors %} invalid{% endif %}">Station CA certificate (paste the contents of <code>/etc/weather/tls/ca.crt</code> from the station{% if conn.ca == 'uploaded' %}; leave blank to keep the saved one{% endif %})
+      <textarea name="ca_pem" rows="5" spellcheck="false" placeholder="-----BEGIN CERTIFICATE-----"></textarea>
+    </label>
+    <p class="muted">On the station, <code>sudo cat /etc/weather/tls/ca.crt</code> prints it.</p>
+    <div class="three">
+      {{ text('username', conn.username, 'Username', conn_errors, 'display', 64) }}
+      <label class="field">Password
+        <input name="password" type="password" value="" maxlength="256" autocomplete="new-password" placeholder="{{ 'Saved; leave blank to keep it' if conn.has_password else 'The station\'s display password' }}">
+      </label>
+    </div>
+    <p class="muted">The station prints the display password when it's installed; <code>sudo weatherctl reconfigure</code> on the station makes a new one.</p>
+  </section>
+  <div class="savebar">
+    <button type="submit">{{ icon('check') }}<span>Save connection</span></button>
+  </div>
+</form>
+{% if conn_overridden %}
+<form method="post" action="{{ url_for('display_connection_reset') }}" class="reset">
+  <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+  <button type="submit" class="link danger">Go back to the installer's connection settings</button>
+</form>
+{% endif %}
+{% endif %}
+
 <form method="post" action="{{ url_for('display_reset') }}" class="reset">
   <input type="hidden" name="csrf" value="{{ csrf_token() }}">
-  <button type="submit" class="link danger">Reset to the installer's settings</button>
+  <button type="submit" class="link danger">Reset the display settings to the installer's</button>
 </form>
+{% endblock %}
+{% block scripts %}
+<script src="{{ url_for('static', filename='display.js') }}"></script>
 {% endblock %}

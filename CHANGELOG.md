@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Indoor display settings page has every option now: a **Status** card (what's showing, station connection, last reading, backup source); **Station connection** for a display-only Pi (host, port, topic, TLS, paste the station's CA certificate, username and password), which the display picks up and reconnects to by itself; which readings to show; and how long before `OLD`. A display with no station set, or one it can't reach, keeps running instead of exiting.
+- Backup weather source for the indoor display: when the station has been quiet for a set time (10 minutes by default), the display shows free online readings for your location from Open-Meteo (worldwide, the default) or the National Weather Service (US, including its warnings), marked by a `SRC WEB` page and a blue left LED, until station readings come back. A town lookup on the settings page fills in the latitude and longitude.
 - Fix: choosing a web port below 1024 (such as 443) left the dashboard or settings page down, because the hardened service may not bind privileged ports. The installer now grants `weather-web` only `CAP_NET_BIND_SERVICE` for such a port (a systemd drop-in, removed again for higher ports or on uninstall), and if the web page doesn't start it prints the reason.
 - Installer turns off Wi-Fi power saving on any Pi with Wi-Fi (NetworkManager setting plus each Wi-Fi connection, applied without reconnecting). With it on, a Pi Zero could drop off the network for minutes at a time.
 - `pyproject.toml` uses an SPDX licence string (`license = "MIT"`), so installs no longer print setuptools' deprecation warnings, and keep building after setuptools drops the old form in 2027.

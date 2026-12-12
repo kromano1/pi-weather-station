@@ -138,22 +138,21 @@ class StationConfig:
 
 @dataclass(frozen=True)
 class DisplayConfig:
+    """Installer values for the display. The MQTT connection is read separately
+    (display_connection.ConnectionStore), so a display with no station set, or one
+    that can't reach it, still runs and can show the backup weather source."""
     units: str
     gust_alert_mph: float
     frost_alert_f: float
     quiet_start: int
     quiet_end: int
     stale_seconds: int
-    mqtt: MqttConfig
 
     @classmethod
     def from_env(cls) -> "DisplayConfig":
         units = _str("UNITS", "imperial").lower()
         if units not in ("imperial", "metric"):
             raise ConfigError("UNITS must be imperial or metric")
-        mqtt = MqttConfig.from_env()
-        if not mqtt.enabled:
-            raise ConfigError("MQTT_HOST is required for the display")
         return cls(
             units=units,
             gust_alert_mph=_float("GUST_ALERT_MPH", 40.0, 1.0, 200.0),
@@ -161,7 +160,6 @@ class DisplayConfig:
             quiet_start=_int("QUIET_START", 22, 0, 23),
             quiet_end=_int("QUIET_END", 7, 0, 23),
             stale_seconds=_int("STALE_SECONDS", 300, 60, 86400),
-            mqtt=mqtt,
         )
 
 

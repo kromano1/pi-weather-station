@@ -7,6 +7,11 @@ hours you already set stay in force until you change them on the page.
 Night schedule: during quiet hours the display does NIGHT_MODE (off, dim, or
 normal), and for DIM_BEFORE minutes before quiet hours start it's dimmed. Button C
 wakes it at normal brightness for WAKE_SECONDS.
+
+Readings: PAGES picks which readings the display cycles through. Data older than
+STALE_MINUTES shows "OLD". Backup source: when the station has sent nothing for
+FALLBACK_AFTER minutes, the display shows readings for LATITUDE/LONGITUDE from
+Open-Meteo (free, worldwide) or the US National Weather Service instead.
 """
 from __future__ import annotations
 
@@ -26,6 +31,13 @@ NIGHT_MODES = ("off", "dim", "normal")
 TEXT_LEVELS = (0, 1, 4, 8, 15)
 LED_LEVELS = (0.0, 0.02, 0.05, 0.1, 0.2)
 LEVEL_NAMES = ("off", "lowest", "low", "medium", "high")
+# Readings the display can show, in display order.
+PAGES = {
+    "temp": "Temperature", "humidity": "Humidity", "wind": "Wind", "gust": "Gusts",
+    "pressure": "Pressure", "battery": "Lite node battery", "inside": "Indoor temperature (HAT sensor)",
+    "forecast": "Forecast word (RAIN, SNOW, DRY...)", "precip": "Chance of precipitation",
+}
+FALLBACKS = ("off", "open-meteo", "nws")
 
 
 @dataclass(frozen=True)
@@ -42,6 +54,13 @@ class DisplaySettings:
     buzzer: bool = True               # gust/frost beeps and NWS warning alarms
     gust_alert_mph: float = 40.0
     frost_alert_f: float = 32.0
+    pages: tuple = tuple(PAGES)       # readings to show
+    stale_minutes: int = 5            # older data shows "OLD"
+    fallback: str = "open-meteo"      # backup source when the station is quiet
+    fallback_after: int = 10          # minutes without station data before using it
+    latitude: float | None = None     # backup source location
+    longitude: float | None = None
+    place: str = ""                   # name shown for that location
 
 
 # name: (type, min, max) for numbers; tuple of choices for strings
@@ -58,7 +77,23 @@ _RULES = {
     "buzzer": (bool,),
     "gust_alert_mph": (float, 1.0, 200.0),
     "frost_alert_f": (float, -60.0, 60.0),
+    "pages": ("pages",),
+    "stale_minutes": (int, 1, 1440),
+    "fallback": FALLBACKS,
+    "fallback_after": (int, 1, 1440),
+    "latitude": ("optional", -90.0, 90.0),
+    "longitude": ("optional", -180.0, 180.0),
+    "place": ("text", 60),
 }
+
+
+def clean_text(v, limit: int) -> str:
+    if not isinstance(v, str):
+        raise ValueError
+    text = " ".join("".join(ch for ch in v if ch.isprintable()).split())
+    if len(text) > limit:
+        raise ValueError
+    return text
 
 
 def validate(raw: dict) -> tuple[dict, list[str]]:
@@ -69,17 +104,29 @@ def validate(raw: dict) -> tuple[dict, list[str]]:
             continue
         v = raw[name]
         try:
-            if rule == (bool,):
+            if rule == ("pages",):
+                if not isinstance(v, (list, tuple)) or not all(isinstance(x, str) for x in v):
+                    raise ValueError
+                clean[name] = tuple(k for k in PAGES if k in v)
+                if not clean[name]:
+                    del clean[name]
+                    raise ValueError   # at least one reading
+            elif rule[0] == "text":
+                clean[name] = clean_text(v, rule[1])
+            elif rule[0] == "optional" and (v is None or (isinstance(v, str) and not v.strip())):
+                clean[name] = None
+            elif rule == (bool,):
                 if isinstance(v, str):
                     v = v.lower() in ("1", "true", "on", "yes")
                 clean[name] = bool(v)
-            elif isinstance(rule[0], str):
+            elif isinstance(rule[0], str) and rule[0] != "optional":
                 v = str(v).strip().lower()
                 if v not in rule:
                     raise ValueError
                 clean[name] = v
             else:
                 typ, lo, hi = rule
+                typ = float if typ == "optional" else typ
                 if isinstance(v, bool):
                     raise ValueError
                 f = float(v)
@@ -90,7 +137,7 @@ def validate(raw: dict) -> tuple[dict, list[str]]:
                 n = int(f) if typ is int else f
                 if not lo <= n <= hi:
                     raise ValueError
-                clean[name] = n
+                clean[name] = round(n, 4) if rule[0] == "optional" else n
         except (TypeError, ValueError):
             errors.append(name)
     return clean, errors
@@ -102,7 +149,12 @@ def defaults_from_env(env=os.environ) -> DisplaySettings:
         "units": env.get("UNITS"), "quiet_start": env.get("QUIET_START"),
         "quiet_end": env.get("QUIET_END"), "gust_alert_mph": env.get("GUST_ALERT_MPH"),
         "frost_alert_f": env.get("FROST_ALERT_F"),
+        "latitude": env.get("STATION_LAT"), "longitude": env.get("STATION_LON"),
     }
+    try:
+        raw["stale_minutes"] = max(1, round(int(env.get("STALE_SECONDS", "300")) / 60))
+    except ValueError:
+        pass
     clean, _ = validate({k: v for k, v in raw.items() if v not in (None, "")})
     return replace(DisplaySettings(), **clean)
 

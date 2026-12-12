@@ -353,3 +353,22 @@ input:focus-visible, select:focus-visible, button:focus-visible, a:focus-visible
 .spark-wrap .sp-hi { top: 0; }
 .spark-wrap .sp-lo { bottom: 1.15rem; }
 .spark-wrap .sp-times { display: flex; justify-content: space-between; margin-top: .2rem; font-size: .7rem; color: var(--muted); }
+
+/* ---- display settings: status, lookup, connection ---------------------- */
+textarea { display: block; width: 100%; margin-top: .35rem; padding: .6rem .7rem; border-radius: 12px; font: .82rem/1.35 ui-monospace, SFMono-Regular, Menlo, monospace;
+           color: var(--text); background: var(--surface-solid); border: 1px solid var(--line); resize: vertical; }
+.field.invalid textarea { border-color: var(--bad); }
+.facts { display: grid; grid-template-columns: max-content 1fr; gap: .45rem 1.2rem; margin: 0; }
+.facts dt { color: var(--muted); }
+.facts dd { margin: 0; overflow-wrap: anywhere; }
+.checks { display: grid; grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); gap: .55rem 1rem; margin-top: .5rem; }
+.lookup { display: flex; gap: .8rem; align-items: flex-end; flex-wrap: wrap; margin-bottom: .6rem; }
+.lookup .field { flex: 1 1 14rem; margin: 0; }
+.results { list-style: none; margin: 1rem 0 0; padding: 0; display: grid; gap: .45rem; }
+.results li { display: flex; justify-content: space-between; align-items: center; gap: .8rem; flex-wrap: wrap;
+              padding: .45rem .55rem .45rem .8rem; border-radius: 12px; background: var(--surface-solid); border: 1px solid var(--line); }
+.settings-extra { margin-top: var(--gap); }
+.card.status { display: block; margin-bottom: var(--gap); padding: calc(var(--pad) + 4px); }
+.card.status h2 { margin-bottom: .8rem; }
+.lookup { margin-top: .4rem; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }

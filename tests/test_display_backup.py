@@ -1,0 +1,327 @@
+"""Display: settings page connection, readings choice, and the backup weather source."""
+import json
+import shutil
+import subprocess
+import time
+
+import pytest
+from conftest import PASSWORD, csrf_from, https_client, login
+
+from weatherstation import display, fallback
+from weatherstation.auth import AuthStore
+from weatherstation.config import WebConfig
+from weatherstation.display_connection import ConnectionStore, check_pem
+from weatherstation.display_settings import DisplaySettings, SettingsStore, validate
+from weatherstation.web import create_app
+
+STATION = {"temp_c": 5.0, "humidity": 80.0, "pressure_sl_hpa": 1012.0, "wind_ms": 3.0, "gust_ms": 6.0,
+           "cpu_temp_c": 40.0, "battery_v": None, "battery_pct": None}
+
+
+# ---- settings -------------------------------------------------------------------
+def test_new_settings_validate():
+    clean, errors = validate({"pages": ["wind", "temp", "bogus"], "fallback": "nws", "latitude": "42.50481",
+                              "longitude": "", "place": " Wakefield,\n MA ", "stale_minutes": "3"})
+    assert not errors
+    assert clean == {"pages": ("temp", "wind"), "fallback": "nws", "latitude": 42.5048, "longitude": None,
+                     "place": "Wakefield, MA", "stale_minutes": 3}
+    for bad in ({"pages": []}, {"pages": "temp"}, {"latitude": "91"}, {"longitude": "nan"},
+                {"fallback": "accuweather"}, {"place": "x" * 61}, {"fallback_after": "0"}):
+        assert validate(bad)[1], bad
+
+
+# ---- pages and source choice ------------------------------------------------------
+def test_pages_follow_the_chosen_readings_and_mark_backup_data():
+    labels = [p[0] for p in display.pages(STATION, True, 20.0, None, ("temp", "pressure"))]
+    assert labels == ["TEMP", "PRES"]
+    labels = [p[0] for p in display.pages(STATION, True, None, None, ("inside",), backup=True)]
+    assert labels == ["SRC", "TEMP"]          # nothing chosen is available: temperature stays
+
+
+def test_source_switches_to_backup_only_after_the_wait_and_back_when_the_station_returns():
+    s = DisplaySettings(fallback="open-meteo", fallback_after=10, latitude=42.5, longitude=-71.0)
+    t0 = 1_000_000.0
+    assert display.choose_source(s, t0 + 60, 0, t0, 0) == "wait"
+    assert not display.needs_backup(s, t0 + 599, 0, t0) and display.needs_backup(s, t0 + 601, 0, t0)
+    assert display.choose_source(s, t0 + 700, t0 + 100, t0, 0) == "station"        # quiet 10 min, no backup yet
+    assert display.choose_source(s, t0 + 800, t0 + 100, t0, t0 + 750) == "backup"
+    assert display.choose_source(s, t0 + 900, t0 + 890, t0, t0 + 750) == "station"  # station is back
+    assert display.choose_source(s, t0 + 9000, t0 + 100, t0, t0 + 750) == "station"  # backup too old
+    off = DisplaySettings(fallback="off", latitude=42.5, longitude=-71.0)
+    assert not display.needs_backup(off, t0 + 10_000, 0, t0)
+    nowhere = DisplaySettings(fallback="open-meteo")
+    assert not display.needs_backup(nowhere, t0 + 10_000, 0, t0)
+
+
+class FakeHat:
+    class weather:
+        @staticmethod
+        def temperature():
+            return 21.0
+
+
+class Store:
+    def __init__(self, s):
+        self.s = s
+
+    def load(self):
+        return self.s
+
+
+def make_display(s):
+    from weatherstation.config import DisplayConfig
+    cfg = DisplayConfig("imperial", 40, 32, 22, 7, 300)
+    d = display.Display.__new__(display.Display)
+    # Skip the button wiring (needs the real HAT): set what run()/snapshot() use.
+    import threading
+    d.rh, d.cfg, d.store, d.settings = FakeHat, cfg, Store(s), s
+    d.lock, d.data, d.rx, d.forecast, d.fc_rx = threading.Lock(), None, 0.0, None, 0.0
+    d.backup, d.backup_fc, d.backup_rx, d.started, d.source = None, None, 0.0, time.time() - 3600, "wait"
+    d.last_alert, d.warned, d.topic = time.time(), set(), "weather/outdoor"
+    return d
+
+
+def test_display_snapshot_uses_backup_and_its_forecast_when_the_station_is_quiet():
+    s = DisplaySettings(fallback="open-meteo", fallback_after=10, latitude=42.5, longitude=-71.0)
+    d = make_display(s)
+    fc = {"local": None, "next12": {"pop": 70, "type": "snow"}, "alerts": []}
+    d.set_backup(dict(fallback.EMPTY, temp_c=-2.0), fc)
+    reading, got_fc, stale, src = d.snapshot(s, time.time())
+    assert src == "backup" and reading["temp_c"] == -2.0 and got_fc == fc and not stale
+    d.data, d.rx = dict(STATION), time.time()             # the station speaks again
+    reading, _, _, src = d.snapshot(s, time.time())
+    assert src == "station" and reading["temp_c"] == 5.0
+
+
+# ---- Open-Meteo, NWS and the place lookup -----------------------------------------
+OPEN_METEO = {
+    "current": {"time": "2026-12-12T15:00", "interval": 900, "temperature_2m": -1.4,
+                "relative_humidity_2m": 88, "pressure_msl": 1004.2, "wind_speed_10m": 4.1,
+                "wind_gusts_10m": 9.8},
+    "hourly": {"time": ["t"] * 12, "precipitation_probability": [5, 10, 20, 40, 65, 80, 80, 60, 30, 10, 0, 0],
+               "weather_code": [3, 3, 3, 71, 73, 75, 61, 61, 3, 3, 2, 1]},
+}
+
+
+def test_open_meteo_reply_becomes_a_reading_and_forecast():
+    reading, fc = fallback.parse_open_meteo(OPEN_METEO)
+    assert reading["temp_c"] == -1.4 and reading["pressure_sl_hpa"] == 1004.2 and reading["gust_ms"] == 9.8
+    assert reading["cpu_temp_c"] is None
+    assert fc["next12"] == {"pop": 80, "type": "mix"} and fc["alerts"] == []
+    assert display.forecast_word(fc) == "MIX"
+    # What the display does with it is the same as for station data.
+    assert display.sanitize(json.dumps(reading).encode())["temp_c"] == -1.4
+
+
+def test_open_meteo_bad_values_are_dropped_and_no_temperature_is_an_error():
+    js = {"current": {"temperature_2m": 9.0, "relative_humidity_2m": 140, "pressure_msl": "x"}}
+    reading, fc = fallback.parse_open_meteo(js)
+    assert reading["humidity"] is None and reading["pressure_sl_hpa"] is None and fc["next12"]["pop"] is None
+    with pytest.raises(fallback.BackupError):
+        fallback.parse_open_meteo({"current": {"temperature_2m": None}})
+
+
+def test_weather_codes():
+    assert [fallback.wmo_type(c) for c in (0, 51, 66, 73, 81, 86, 95)] == \
+        [None, "rain", "ice", "snow", "rain", "snow", "storm"]
+    assert fallback.worst(["rain", "snow"]) == "mix" and fallback.worst(["rain", "storm"]) == "storm"
+
+
+def test_nws_observation_units_are_converted():
+    js = {"properties": {
+        "temperature": {"unitCode": "wmoUnit:degC", "value": 3.3},
+        "relativeHumidity": {"unitCode": "wmoUnit:percent", "value": 71.2},
+        "seaLevelPressure": {"unitCode": "wmoUnit:Pa", "value": 101250},
+        "windSpeed": {"unitCode": "wmoUnit:km_h-1", "value": 18.0},
+        "windGust": {"unitCode": "wmoUnit:km_h-1", "value": None}}}
+    r = fallback.parse_nws_observation(js)
+    assert r["temp_c"] == 3.3 and r["pressure_sl_hpa"] == 1012.5 and r["wind_ms"] == 5.0
+    assert r["gust_ms"] == 5.0    # no gust reported: the wind speed
+    with pytest.raises(fallback.BackupError):
+        fallback.parse_nws_observation({"properties": {"temperature": {"value": None}}})
+
+
+def test_geocode_results_are_cleaned():
+    js = {"results": [
+        {"name": "Wakefield", "latitude": 42.50648, "longitude": -71.07283, "admin1": "Massachusetts",
+         "country_code": "US"},
+        {"name": "Bad", "latitude": 123, "longitude": 0},
+        {"name": "Wake\u0007field", "latitude": 53.68, "longitude": -1.49, "country_code": "GB"}]}
+    out = fallback.parse_geocode(js)
+    assert out[0] == {"label": "Wakefield, Massachusetts, US", "lat": 42.5065, "lon": -71.0728, "country": "US"}
+    assert len(out) == 2 and out[1]["label"] == "Wakefield, GB"
+
+
+# ---- the connection store -----------------------------------------------------------
+ENV = {"MQTT_HOST": "raspi-weather-station-01", "MQTT_PORT": "8883", "MQTT_TLS": "1",
+       "MQTT_USERNAME": "", "MQTT_TOPIC": "weather/outdoor", "MQTT_CA_FILE": ""}
+
+
+@pytest.fixture(scope="module")
+def ca_pem(tmp_path_factory):
+    if not shutil.which("openssl"):
+        pytest.skip("openssl not installed")
+    d = tmp_path_factory.mktemp("ca")
+    subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2",
+                    "-subj", "/CN=test-ca", "-keyout", str(d / "k.pem"), "-out", str(d / "c.pem")],
+                   check=True, capture_output=True)
+    return (d / "c.pem").read_text()
+
+
+def test_connection_defaults_come_from_the_installer(tmp_path):
+    cfg = ConnectionStore(tmp_path, ENV).load()
+    assert (cfg.host, cfg.port, cfg.tls, cfg.ca_file, cfg.username) == \
+        ("raspi-weather-station-01", 8883, True, "", "")
+    assert not ConnectionStore(tmp_path, ENV).overridden()
+
+
+def test_connection_saved_on_the_page_overrides_and_resets(tmp_path, ca_pem):
+    store = ConnectionStore(tmp_path, ENV)
+    before = store.version()
+    msgs = store.save({"host": "raspi-weather-station-01.local", "port": "8883", "tls": True,
+                       "username": "display", "topic": "weather/outdoor", "ca": "uploaded"},
+                      ca_pem, "s3cret password")
+    assert msgs == [] and store.version() != before
+    cfg = store.load()
+    assert cfg.host == "raspi-weather-station-01.local" and cfg.username == "display"
+    assert cfg.password == "s3cret password" and cfg.ca_file == str(tmp_path / "display_ca.crt")
+    for name in ("display_connection.json", "display_ca.crt", "display_mqtt_password"):
+        assert (tmp_path / name).stat().st_mode & 0o777 == 0o600
+    # Saving again with a blank password and certificate keeps both.
+    assert store.save({"host": "10.1.50.20", "port": "8883", "tls": True, "username": "display",
+                       "topic": "weather/outdoor", "ca": "uploaded"}) == []
+    cfg = store.load()
+    assert cfg.host == "10.1.50.20" and cfg.password == "s3cret password" and cfg.ca_file.endswith("display_ca.crt")
+    assert store.settings()["has_password"]
+    store.reset()
+    assert store.load().host == "raspi-weather-station-01" and not store.overridden()
+
+
+def test_connection_rejects_bad_input_and_saves_nothing(tmp_path, ca_pem):
+    store = ConnectionStore(tmp_path, ENV)
+    assert store.save({"host": "bad host!", "port": "70000", "topic": "a/#", "username": "x y"})
+    assert store.save({"host": "ok"}, ca_pem="-----BEGIN PRIVATE KEY-----\nabc")
+    assert store.save({"host": "ok", "ca": "uploaded"})          # no certificate saved or pasted
+    assert not store.overridden()
+    assert check_pem(ca_pem) is None and check_pem("hello")
+    assert check_pem("-----BEGIN CERTIFICATE-----\nnot base64\n-----END CERTIFICATE-----")
+
+
+# ---- the supervisor -----------------------------------------------------------------
+def test_supervisor_fetches_the_backup_and_writes_status(tmp_path, monkeypatch):
+    s = DisplaySettings(fallback="open-meteo", fallback_after=1, latitude=42.5, longitude=-71.0,
+                        place="Wakefield, MA")
+    d = make_display(s)
+    calls = []
+
+    def fake_fetch(provider, lat, lon, cache):
+        calls.append((provider, lat, lon))
+        return fallback.parse_open_meteo(OPEN_METEO)
+
+    monkeypatch.setattr(fallback, "fetch", fake_fetch)
+    sup = display.Supervisor(d, ConnectionStore(tmp_path, dict(ENV, MQTT_HOST="")), tmp_path)
+    sup.check_link()
+    assert sup.link["error"] == "no station set" and sup.client is None
+    now = time.time()
+    sup.check_backup(now)
+    sup.check_backup(now + 5)          # not again until BACKUP_EVERY has passed
+    assert calls == [("open-meteo", 42.5, -71.0)] and d.backup["temp_c"] == -1.4
+    d.snapshot(s, now)
+    sup.write_status(now)
+    st = json.loads((tmp_path / "display_status.json").read_text())
+    assert st["source"] == "backup" and st["backup"]["provider"] == "Open-Meteo"
+    assert st["backup"]["place"] == "Wakefield, MA" and st["station"]["error"] == "no station set"
+
+
+def test_supervisor_records_backup_errors(tmp_path, monkeypatch):
+    s = DisplaySettings(fallback="nws", fallback_after=1, latitude=42.5, longitude=-71.0)
+    d = make_display(s)
+
+    def boom(*a):
+        raise fallback.BackupError("HTTP 503")
+
+    monkeypatch.setattr(fallback, "fetch", boom)
+    sup = display.Supervisor(d, ConnectionStore(tmp_path, ENV), tmp_path)
+    sup.check_backup(time.time())
+    assert sup.bk["error"] == "HTTP 503" and d.backup is None
+
+
+# ---- the web page -------------------------------------------------------------------
+def page_app(tmp_path, mode="only"):
+    AuthStore(tmp_path).set("admin", PASSWORD)
+    cfg = WebConfig(db_path=tmp_path / "missing.db", state_dir=tmp_path, units="imperial",
+                    session_hours=12, station_name="Test", display_mode=mode)
+    c = https_client(create_app(cfg, testing=True))
+    login(c)
+    return c
+
+
+def token(c):
+    return csrf_from(c.get("/display").get_data(as_text=True))
+
+
+def test_page_saves_readings_backup_source_and_location(tmp_path):
+    c = page_app(tmp_path)
+    page = c.get("/display").get_data(as_text=True)
+    assert "Backup weather source" in page and "Station connection" in page and "Display program not running" in page
+    r = c.post("/display", data={"csrf": token(c), "pages_shown": "1", "pages": ["temp", "precip"],
+                                 "fallback": "nws", "fallback_after": "20", "stale_minutes": "8",
+                                 "latitude": "42.5065", "longitude": "-71.0728", "place": "Wakefield, MA"})
+    assert r.status_code == 302
+    s = SettingsStore(tmp_path).load()
+    assert (s.pages, s.fallback, s.fallback_after, s.stale_minutes) == (("temp", "precip"), "nws", 20, 8)
+    assert (s.latitude, s.longitude, s.place) == (42.5065, -71.0728, "Wakefield, MA")
+    # Half a location, or no readings at all, is refused.
+    assert c.post("/display", data={"csrf": token(c), "latitude": "42", "longitude": ""}).status_code == 400
+    assert c.post("/display", data={"csrf": token(c), "pages_shown": "1"}).status_code == 400
+    assert SettingsStore(tmp_path).load().pages == ("temp", "precip")
+
+
+def test_place_lookup_and_choosing_a_result(tmp_path, monkeypatch):
+    c = page_app(tmp_path, "local")
+    monkeypatch.setattr(fallback, "geocode", lambda q: [{"label": "Wakefield, Massachusetts, US",
+                                                         "lat": 42.5065, "lon": -71.0728, "country": "US"}])
+    page = c.post("/display/lookup", data={"csrf": token(c), "q": "Wakefield"}).get_data(as_text=True)
+    assert "Wakefield, Massachusetts, US" in page and "Use this" in page
+    r = c.post("/display/location", data={"csrf": token(c), "brightness": "4",
+                                          "pick": "42.5065|-71.0728|Wakefield, Massachusetts, US"})
+    s = SettingsStore(tmp_path).load()
+    assert r.status_code == 302 and (s.latitude, s.place) == (42.5065, "Wakefield, Massachusetts, US")
+    assert s.brightness == 3                     # only the location is taken from that button
+    assert c.post("/display/location", data={"csrf": token(c), "pick": "999|0|x"}).status_code == 302
+    assert SettingsStore(tmp_path).load().latitude == 42.5065
+
+    def offline(q):
+        raise OSError("no route")
+
+    monkeypatch.setattr(fallback, "geocode", offline)
+    page = c.post("/display/lookup", data={"csrf": token(c), "q": "Wakefield"}).get_data(as_text=True)
+    assert "couldn&#39;t be reached" in page or "couldn't be reached" in page
+
+
+def test_connection_form_saves_and_shows_status(tmp_path, ca_pem):
+    c = page_app(tmp_path)
+    r = c.post("/display/connection", data={"csrf": token(c), "host": "raspi-weather-station-01.local",
+                                            "port": "8883", "tls": "on", "topic": "weather/outdoor",
+                                            "username": "display", "password": "pw from station",
+                                            "ca": "uploaded", "ca_pem": ca_pem})
+    assert r.status_code == 302
+    cfg = ConnectionStore(tmp_path, {}).load()
+    assert cfg.host == "raspi-weather-station-01.local" and cfg.password == "pw from station"
+    page = c.get("/display").get_data(as_text=True)
+    assert "pw from station" not in page and "Saved; leave blank to keep it" in page
+    (tmp_path / "display_status.json").write_text(json.dumps({
+        "ts": time.time(), "source": "station",
+        "station": {"host": "raspi-weather-station-01.local", "connected": True, "last_message": time.time()},
+        "backup": {}}))
+    page = c.get("/display").get_data(as_text=True)
+    assert "Connected" in page and "Station readings" in page
+    assert c.post("/display/connection", data={"csrf": token(c), "host": "bad host", "port": "1"}).status_code == 400
+    assert c.post("/display/connection/reset", data={"csrf": token(c)}).status_code == 302
+    assert not ConnectionStore(tmp_path, {}).overridden()
+
+
+def test_connection_form_only_on_a_display_only_pi(tmp_path):
+    c = page_app(tmp_path, "local")
+    assert "Station connection" not in c.get("/display").get_data(as_text=True)
+    assert c.post("/display/connection", data={"csrf": token(c), "host": "x"}).status_code == 404

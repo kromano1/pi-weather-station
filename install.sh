@@ -447,6 +447,14 @@ write_config() {
   } > "$tmp"
   install -m 0640 -o root -g "$SVC_USER" "$tmp" "$CONF"
   rm -f "$tmp"
+  if [[ $ROLE == display ]]; then
+    # The connection just typed here wins over one saved on the settings page.
+    local f had=0
+    for f in display_connection.json display_ca.crt display_mqtt_password; do
+      [[ -e $STATE_DIR/$f ]] && { rm -f "$STATE_DIR/$f"; had=1; }
+    done
+    (( had )) && info "Cleared the station connection saved on the settings page (using the answers above)"
+  fi
 
   if [[ $ROLE == station ]]; then
     # Export settings (made with 'weatherctl exports'); created empty the first time.
