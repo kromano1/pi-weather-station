@@ -23,7 +23,7 @@ APP_DIR=/opt/weather
 VENV="$APP_DIR/venv"
 SVC_USER=weather
 
-trap 'echo; echo "ERROR: install failed at line $LINENO. Nothing further was changed." >&2' ERR
+trap 'echo; echo "ERROR: install failed at line $LINENO. Nothing further was changed." >&2; echo "Full output: /var/log/weather-install.log" >&2' ERR
 
 # ---------------------------------------------------------------------------
 # Output and prompt helpers
@@ -32,6 +32,29 @@ bold() { printf '\033[1m%s\033[0m\n' "$*"; }
 info() { printf '  %s\n' "$*"; }
 warn() { printf '\033[33mWARNING:\033[0m %s\n' "$*" >&2; }
 die()  { printf '\033[31mERROR:\033[0m %s\n' "$*" >&2; exit 1; }
+
+# Progress: numbered steps with timings, each command's output shown (indented) and
+# kept in the install log.
+LOG=/var/log/weather-install.log
+STEP=0 STEPS=0 STEP_START=0 STEP_NAME=""
+step() {
+  step_done
+  STEP=$((STEP + 1)); STEP_START=$SECONDS; STEP_NAME=$1
+  echo
+  printf '\033[1m[%d/%d] %s\033[0m  (%s)\n' "$STEP" "$STEPS" "$1" "$(date +%H:%M:%S)"
+  printf '\n[%d/%d] %s  %s\n' "$STEP" "$STEPS" "$1" "$(date '+%F %T')" >>"$LOG"
+}
+step_done() {
+  (( STEP > 0 )) || return 0
+  local t=$((SECONDS - STEP_START))
+  printf '  \033[32mdone\033[0m: %s in %dm %02ds\n' "$STEP_NAME" $((t / 60)) $((t % 60))
+}
+# run CMD...: show what's running, then its output indented; all of it also goes to $LOG
+run() {
+  printf '  \033[2m$ %s\033[0m\n' "$*"
+  printf '$ %s\n' "$*" >>"$LOG"
+  "$@" 2>&1 | tee -a "$LOG" | sed -u 's/^/    /'
+}
 
 # ask VAR "Question" "default" "regex" "hint"
 ask() {
@@ -281,22 +304,28 @@ ask_display() {
 # Install steps
 # ---------------------------------------------------------------------------
 apt_install() {
-  bold "Installing system packages"
+  step "Installing system packages"
   export DEBIAN_FRONTEND=noninteractive
-  apt-get update -qq
-  apt-get install -y -qq python3-venv python3-pip openssl i2c-tools >/dev/null
+  local apt=(apt-get -y -o Dpkg::Progress-Fancy=0 -o Dpkg::Use-Pty=0)
+  local pkgs=(python3-venv python3-pip openssl i2c-tools)
+  [[ $ROLE == display || ${LOCAL_DISPLAY:-0} == 1 ]] && pkgs+=(python3-smbus)
+  [[ ${MQTT_MODE:-} == 1 ]] && pkgs+=(mosquitto mosquitto-clients)
+  [[ ${USE_UFW:-n} == y ]] && pkgs+=(ufw)
+  info "Refreshing the package lists..."
+  run "${apt[@]}" update
+  info "Installing: ${pkgs[*]}"
+  run "${apt[@]}" install "${pkgs[@]}"
   if [[ $ROLE == display || ${LOCAL_DISPLAY:-0} == 1 ]]; then
-    apt-get install -y -qq python3-smbus >/dev/null
-    apt-get install -y -qq python3-rpi.gpio >/dev/null 2>&1 \
-      || apt-get install -y -qq python3-rpi-lgpio >/dev/null \
+    info "Installing the GPIO library for the Rainbow HAT..."
+    run "${apt[@]}" install python3-rpi.gpio \
+      || run "${apt[@]}" install python3-rpi-lgpio \
       || die "Couldn't install RPi.GPIO (python3-rpi.gpio or python3-rpi-lgpio)."
   fi
-  if [[ ${MQTT_MODE:-} == 1 ]]; then apt-get install -y -qq mosquitto mosquitto-clients >/dev/null; fi
-  if [[ ${USE_UFW:-n} == y ]]; then apt-get install -y -qq ufw >/dev/null; fi
 }
 
 enable_i2c() {
   if command -v raspi-config >/dev/null; then
+    info "Turning on I2C$([[ $ROLE == display || ${LOCAL_DISPLAY:-0} == 1 ]] && echo ' and SPI (Rainbow HAT)')"
     raspi-config nonint do_i2c 0 || warn "Couldn't enable I2C automatically; use raspi-config."
     [[ $ROLE == display || ${LOCAL_DISPLAY:-0} == 1 ]] && { raspi-config nonint do_spi 0 || true; }
   else
@@ -305,6 +334,7 @@ enable_i2c() {
 }
 
 create_user() {
+  info "Service account '$SVC_USER' and folders $STATE_DIR, $CONF_DIR"
   if ! id "$SVC_USER" >/dev/null 2>&1; then
     useradd --system --home-dir "$STATE_DIR" --no-create-home --shell /usr/sbin/nologin "$SVC_USER"
   fi
@@ -317,7 +347,8 @@ create_user() {
 }
 
 install_app() {
-  bold "Installing the application"
+  step "Installing the application (Python packages)"
+  info "Copying the software to $APP_DIR"
   install -d -m 0755 -o root -g root "$APP_DIR"
   rm -rf "$APP_DIR/src" "$APP_DIR/installer"
   install -d -m 0755 "$APP_DIR/src" "$APP_DIR/installer"
@@ -336,10 +367,17 @@ install_app() {
       rm -rf "$VENV"
     fi
   fi
-  if [[ ! -x $VENV/bin/python ]]; then python3 -m venv "${site[@]}" "$VENV"; fi
-  "$VENV/bin/pip" install -q --disable-pip-version-check --no-cache-dir --upgrade pip
-  "$VENV/bin/pip" install -q --disable-pip-version-check --no-cache-dir "${reqs[@]}"
-  "$VENV/bin/pip" install -q --disable-pip-version-check --no-cache-dir --no-deps "$APP_DIR/src"
+  if [[ ! -x $VENV/bin/python ]]; then
+    info "Creating the Python environment in $VENV"
+    run python3 -m venv "${site[@]}" "$VENV"
+  fi
+  local pip=("$VENV/bin/pip" install --disable-pip-version-check --no-cache-dir --progress-bar off)
+  info "Updating pip..."
+  run "${pip[@]}" --upgrade pip
+  info "Installing the Python libraries (the slowest part on a Pi Zero)..."
+  run "${pip[@]}" "${reqs[@]}"
+  info "Installing Pi Weather Station $APP_VERSION..."
+  run "${pip[@]}" --no-deps "$APP_DIR/src"
   install -m 0755 "$SRC_DIR/weatherctl" /usr/local/sbin/weatherctl
 }
 
@@ -418,15 +456,17 @@ copy_mqtt_ca() {
 }
 
 make_certs() {
+  step "Certificates"
   install -d -m 0755 -o root -g root "$TLS_DIR"
   case $TLS_MODE in
-    keep) return 0 ;;
+    keep) info "Keeping the existing certificate"; return 0 ;;
     own)
+      info "Installing your certificate and key"
       install -m 0644 -o root -g root "$OWN_CERT" "$TLS_DIR/server.crt"
       install -m 0600 -o root -g root "$OWN_KEY" "$TLS_DIR/server.key"
       return 0 ;;
   esac
-  bold "Creating certificates"
+  info "Creating a private certificate authority and this Pi's HTTPS certificate"
   local host; host=$(hostname -s)
   if [[ ! -f $TLS_DIR/ca.key ]]; then
     ( umask 077
@@ -443,7 +483,7 @@ make_certs() {
 
 setup_broker() {
   [[ ${MQTT_MODE:-} == 1 ]] || return 0
-  bold "Configuring the MQTT broker"
+  step "Configuring the MQTT broker"
   local regen=y
   if [[ -s /etc/mosquitto/weather.passwd && -s $CONF_DIR/mqtt_password ]]; then
     if [[ ${SENSOR_SOURCE:-local} == lite && ! -s $CONF_DIR/lite_password ]]; then
@@ -507,7 +547,7 @@ EOF
 
 setup_firewall() {
   [[ ${USE_UFW:-n} == y ]] || return 0
-  bold "Configuring the firewall"
+  step "Configuring the firewall"
   ufw default deny incoming >/dev/null
   ufw default allow outgoing >/dev/null
   ufw allow OpenSSH >/dev/null
@@ -542,7 +582,7 @@ setup_cooling() {
 }
 
 install_units() {
-  bold "Starting services"
+  step "Starting services"
   local u units=()
   if [[ $ROLE == station ]]; then
     # Same services for the full and Lite builds: weather-publisher reads SENSOR_SOURCE.
@@ -574,6 +614,7 @@ install_units() {
   for u in "${units[@]}"; do
     systemctl enable "$u" >/dev/null 2>&1
     systemctl restart "$u"
+    info "$u: $(systemctl is-active "$u" 2>/dev/null || true)"
   done
 }
 
@@ -586,6 +627,9 @@ set_web_password() {
 }
 
 summary() {
+  step_done
+  local total=$((SECONDS - INSTALL_START))
+  info "Total install time: $((total / 60))m $((total % 60))s. Full output: $LOG"
   echo
   bold "Done. Pi Weather Station $APP_VERSION ($ROLE$([[ ${LOCAL_DISPLAY:-0} == 1 ]] && echo ' + display')) is installed."
   if [[ $ROLE == station ]]; then
@@ -671,6 +715,21 @@ main() {
   echo
   ask_yn GO "Install now?" y
   [[ $GO == y ]] || die "Cancelled."
+
+  # Steps that will run: packages, application, certificates, services, plus the broker
+  # and firewall when chosen.
+  STEPS=4
+  [[ $ROLE == station && ${MQTT_MODE:-} == 1 ]] && STEPS=$((STEPS + 1))
+  [[ ${USE_UFW:-n} == y ]] && STEPS=$((STEPS + 1))
+  INSTALL_START=$SECONDS
+  : >"$LOG"; chmod 0600 "$LOG"
+  echo "Pi Weather Station $APP_VERSION install, $(date '+%F %T'), $MODEL, role $ROLE" >>"$LOG"
+  echo
+  info "Installing in $STEPS steps. Each command's output is shown below and saved to $LOG."
+  case $(uname -m) in
+    armv6l) warn "This is a Pi Zero W / WH (single core): installing takes about 20-40 minutes. Lines will keep scrolling; that's normal." ;;
+    *) [[ $MODEL == *Zero* ]] && info "On a Pi Zero 2 W this takes about 10-15 minutes." ;;
+  esac
 
   apt_install
   # I2C for the sensors (full station) or the Rainbow HAT (display); a Lite-only station needs neither.
