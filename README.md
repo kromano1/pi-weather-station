@@ -19,6 +19,31 @@ A self-hosted weather station for the Raspberry Pi, with a secure dashboard, for
 
 Each guide takes you through parts, printing, wiring, assembly and installing the software, in order.
 
+## Install the software
+
+The same installer goes on every Pi; you tell it what that Pi is for. Full steps, with every question explained: **[Install guide](docs/software/install.md)**.
+
+1. **Flash the SD card** with Raspberry Pi Imager: Raspberry Pi OS Lite (64-bit; 32-bit on a Pi Zero W/WH). In its settings, set a hostname, user, Wi-Fi and turn on SSH.
+2. **SSH in** to the Pi: `ssh pi@weather.local`
+3. **Download and check** the latest release from the [Releases page](https://github.com/kromano1/pi-weather-station/releases/latest):
+
+   ```bash
+   V=1.3.0
+   curl -LO https://github.com/kromano1/pi-weather-station/releases/download/v$V/pi-weather-station-$V.tar.gz
+   curl -LO https://github.com/kromano1/pi-weather-station/releases/download/v$V/pi-weather-station-$V.tar.gz.sha256
+   sha256sum -c pi-weather-station-$V.tar.gz.sha256 && tar xzf pi-weather-station-$V.tar.gz && cd pi-weather-station-$V
+   ```
+
+4. **Run the installer** and pick what this Pi is: `sudo ./install.sh`
+
+   | Build | Pi | Choose |
+   |---|---|---|
+   | Full | outdoor Pi 4 (install this first) | 1 Full station |
+   | Full | indoor Pi Zero + Rainbow HAT (optional) | 2 Indoor display |
+   | Lite | indoor Pi Zero + Rainbow HAT | 3 Lite station, all on this Pi |
+
+5. **Open the dashboard** at `https://weather.local:8443` and sign in.
+
 ## What it does
 
 - **Dashboard** over HTTPS with a login: current conditions, charts from 6 hours to a year, themes and layout you can change. [More](docs/software/dashboard.md)

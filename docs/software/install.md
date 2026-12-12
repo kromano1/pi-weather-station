@@ -2,34 +2,146 @@
 
 <sub>[Docs](../README.md) › Software › Install and manage</sub>
 
-The same installer sets up every role: the full build's outdoor station and indoor display, or the Lite build's all-in-one Pi Zero.
+One installer sets up every Pi in either build. You run it once on each Pi and tell it what that Pi is for.
 
-## Install
+| Your build | Run the installer on | Choose |
+|---|---|---|
+| Full station | 1. the outdoor Pi 4 | **1** Full station |
+| | 2. the indoor Pi Zero, if you have the display (after the Pi 4) | **2** Indoor display |
+| Lite station | the indoor Pi Zero with the Rainbow HAT | **3** Lite station, all on this Pi |
 
-Requirements: Raspberry Pi OS (Bookworm or newer), Lite recommended, with network access during installation.
+Each install takes about 10 minutes and needs the Pi on your network with internet access.
 
-1. Download the latest release `.tar.gz` and its `.sha256` file from the [Releases page](https://github.com/kromano1/pi-weather-station/releases/latest) onto the Pi, then verify it:
+## Step 1: Put Raspberry Pi OS on the SD card
+
+1. On your computer, install **[Raspberry Pi Imager](https://www.raspberrypi.com/software/)** and open it.
+2. Choose your Pi model, then the operating system:
+   - Pi 4 or Pi Zero 2 W: **Raspberry Pi OS Lite (64-bit)**
+   - Pi Zero W or Zero WH: **Raspberry Pi OS Lite (32-bit)** (the 64-bit one doesn't run on them)
+3. When it asks about OS customisation, choose **Edit settings** and set:
+   - a **hostname**, such as `weather` (outdoor Pi) or `weather-display` (Pi Zero);
+   - a **username and password**;
+   - your **Wi-Fi** name and password (skip on a Pi 4 that uses the PoE network cable);
+   - on the **Services** tab, **Enable SSH**.
+4. Write the card, put it in the Pi, and power it on. Give it a couple of minutes to start.
+
+## Step 2: Connect to the Pi
+
+From a terminal on your computer (Terminal on a Mac, PowerShell on Windows), using the username and hostname you set:
+
+```bash
+ssh pi@weather.local
+```
+
+If `.local` doesn't resolve, use the Pi's IP address from your router instead.
+
+## Step 3: Download the software
+
+On the Pi, download the latest release and check it arrived intact. These commands use 1.3.0; use the newest version number shown on the **[Releases page](https://github.com/kromano1/pi-weather-station/releases/latest)**.
+
+```bash
+cd ~
+V=1.3.0
+curl -LO https://github.com/kromano1/pi-weather-station/releases/download/v$V/pi-weather-station-$V.tar.gz
+curl -LO https://github.com/kromano1/pi-weather-station/releases/download/v$V/pi-weather-station-$V.tar.gz.sha256
+sha256sum -c pi-weather-station-$V.tar.gz.sha256
+tar xzf pi-weather-station-$V.tar.gz
+cd pi-weather-station-$V
+```
+
+The check must print **OK**. If it doesn't, delete the file and download it again.
+
+<details>
+<summary>Or use git instead</summary>
+
+```bash
+sudo apt-get install -y git
+git clone https://github.com/kromano1/pi-weather-station
+cd pi-weather-station
+```
+
+</details>
+
+## Step 4: Run the installer
+
+```bash
+sudo ./install.sh
+```
+
+It first asks **"What is this Pi?"**: pick the number from the table at the top. Then it asks a few questions; pressing Enter takes the default shown in brackets, which suits most people.
+
+### Full station (outdoor Pi 4), choice 1
+
+| Question | What to answer |
+|---|---|
+| Default units | Imperial or metric, for the dashboard |
+| Where are the sensors? | **1** On this Pi |
+| Station name, altitude | A name for the dashboard; your height above sea level in metres (for the pressure reading) |
+| Seconds between readings, days of history | The defaults (60 s, 730 days) are fine |
+| How should readings be published? | **1** Install a secured MQTT broker on this Pi, if you'll have the indoor display. **3** if not |
+| Dashboard: port, listen on all interfaces, login | Keep port 8443; **yes** to all interfaces; choose a username and a password (12+ characters) |
+| Certificate source | **1** Create a private certificate authority on this Pi |
+| Turn on the firewall? Cap the CPU? | **Yes** to both is recommended (the CPU cap keeps the Pi 4 cool in its box) |
+
+At the end it prints:
+- the **dashboard address**;
+- the **certificate fingerprint**;
+- if you chose the broker, the indoor display's **MQTT username and password**. These are shown only once, so save them now.
+
+If you said yes to the CPU cap, finish with `sudo reboot`.
+
+### Indoor display (Pi Zero + Rainbow HAT), choice 2
+
+Install the outdoor station first. The display needs three things from it:
+
+1. **The station's certificate authority.** Copy it onto the Pi Zero. From the Pi Zero (use your own username and hostnames in place of `pi` and `weather`):
 
    ```bash
-   sha256sum -c pi-weather-station-1.3.0.tar.gz.sha256
-   tar xzf pi-weather-station-1.3.0.tar.gz
-   cd pi-weather-station-1.3.0
-   sudo ./install.sh
+   scp pi@weather.local:/etc/weather/tls/ca.crt /home/pi/station-ca.crt
    ```
 
-   Or from a clone: `git clone https://github.com/kromano1/pi-weather-station && cd pi-weather-station && sudo ./install.sh`
+2. **The MQTT username and password** the station's installer printed. The username is `display`. Lost the password? Run `sudo weatherctl reconfigure` on the station to make a new one.
+3. **The station's hostname**, such as `weather.local`.
 
-2. Answer the prompts. The installer asks which role the Pi has:
+Then run the installer on the Pi Zero and choose **2**:
 
-   **Outdoor station** asks for the station name, altitude, reading interval, history to keep, MQTT (install a broker on this Pi / use yours / none), dashboard port and login, certificate (local CA or your own), firewall and cooling tweaks.
+| Question | What to answer |
+|---|---|
+| Gust and frost alerts, quiet hours | When it should beep, and the hours it stays quiet and dark |
+| Display settings page | Keep port 8443 and **yes** to all interfaces; choose a login for the page that sets brightness and the night schedule |
+| MQTT broker | Host `weather.local`, TLS **yes**, port **8883**, CA file `/home/pi/station-ca.crt` (the full path), username `display`, and the password from the station |
 
-   **Indoor display** asks for alert thresholds, quiet hours, the broker's address, CA file, username and password, and a login for its settings page.
+### Lite station (Pi Zero + Rainbow HAT), choice 3
 
-   **Lite station, all on this Pi** (Pi Zero 2 W + Rainbow HAT) asks the station questions and the display's alert settings. One Pi then receives the Lite node and runs the dashboard and the display. See [Lite station guide](../lite/README.md).
+This Pi receives the readings from the Pico 2 W outdoors. It also runs the dashboard and drives the Rainbow HAT. Answer the station questions as above (if it asks where the sensors are, choose **2** On a Lite node). The broker is installed automatically, and you also get the display's alert questions.
 
-3. Full build: install the station first. If you chose its built-in broker, it prints the display's MQTT password once. Copy `/etc/weather/tls/ca.crt` from the station to the display Pi, then run the installer there.
+At the end, get the settings for the Pico:
 
-4. Open `https://<station>.local:8443`. To remove the browser warning, import the station's CA certificate (`sudo weatherctl show-ca`) into your computer's trust store, after checking the fingerprint the installer printed.
+```bash
+sudo weatherctl lite              # the settings for the Pico's config.py, including its MQTT password
+sudo weatherctl lite-ca > ca.py   # the certificate file to copy onto the Pico
+```
+
+Then flash the Pico: see **[Lite station guide, step 4](../lite/README.md#4-flash-the-pico)**.
+
+## Step 5: Open the dashboard
+
+On your computer, go to **`https://weather.local:8443`** (use your hostname), or the address the installer printed, and sign in.
+
+At first the browser warns that the connection isn't private. That's expected: the station made its own certificate. To get rid of the warning:
+
+1. On the station, run `sudo weatherctl show-ca`.
+2. Save what it prints as `weather-ca.crt` on your computer.
+3. Check that its fingerprint matches the one the installer printed.
+4. Import it as a trusted certificate authority. On a Mac, open it in Keychain Access and set it to Always Trust. On Windows, import it into Trusted Root Certification Authorities.
+
+Optional extras, on the station:
+- `sudo weatherctl forecast` sets your location for the National Weather Service forecast and warnings.
+- `sudo weatherctl exports` sends readings to a NAS, Weather Underground, Home Assistant and others (see [Exports](exports.md)).
+
+## Updating
+
+Download the new release (step 3) and run `sudo ./install.sh` again. It keeps your settings and data and only asks about anything new.
 
 ## Managing it
 
@@ -43,8 +155,19 @@ sudo weatherctl forecast          Set the location for the NWS forecast and warn
 sudo weatherctl exports           Set up NAS and weather-network exports (status | test)
 sudo weatherctl renew-cert        New server certificate from the local CA
 sudo weatherctl show-ca           Print the CA certificate to trust
-sudo weatherctl reconfigure       Re-run the prompts (data kept)
+sudo weatherctl lite | lite-ca    Settings and certificate for a Lite node's Pico
+sudo weatherctl reconfigure       Re-run the questions (data kept)
 sudo weatherctl uninstall         Remove (add --purge to delete data and settings)
 ```
 
 Settings live in `/etc/weather/weather.conf`; change them with `weatherctl reconfigure`.
+
+## Troubleshooting
+
+| Problem | Try |
+|---|---|
+| `ssh: Could not resolve hostname` | Use the Pi's IP address from your router |
+| The checksum doesn't say OK | Download the file again; don't run a file that fails the check |
+| Dashboard won't load | `sudo weatherctl status` on the station; the dashboard is `https://` on port 8443, not `http://` |
+| No readings on the dashboard | `sudo weatherctl logs publisher`; check the sensor wiring (`i2cdetect -y 1` should show 0x77 and 0x48) |
+| Display shows nothing | On the Pi Zero, `sudo weatherctl logs display`: usually the broker address, password or CA file |

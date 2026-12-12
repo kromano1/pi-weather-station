@@ -175,13 +175,13 @@ The socket's bore is 18.4 mm, for a stake tube just under 18 mm (it has to fit t
 
 ## 3. Install the software on the Pi Zero 2 W
 
-Set up the Pi Zero 2 W with Raspberry Pi OS Lite (64-bit) and the Rainbow HAT fitted, then run the installer on it:
+Follow **[the install guide](../software/install.md)**, steps 1 to 5, on the Pi Zero with the Rainbow HAT fitted. In short: flash Raspberry Pi OS Lite (64-bit) with SSH and Wi-Fi turned on, SSH in, download and check the release, then run:
 
 ```bash
 sudo ./install.sh
 ```
 
-1. At **"What is this Pi?"**, choose **Lite station, all on this Pi**.
+1. At **"What is this Pi?"**, choose **3 Lite station, all on this Pi**.
 2. Answer the rest as usual (there's no gust alarm to set: no wind sensor).
 
 That one Pi then runs:
