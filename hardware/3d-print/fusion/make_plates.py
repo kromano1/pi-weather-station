@@ -19,7 +19,7 @@ BED, MARGIN, GAP = 256.0, 10.0, 3.0
 
 def stl_folder(name):
     """Which stl/ subfolder a part lives in: shared (both builds), lite or full."""
-    if name in ('shield-louver', 'shield-cap', 'display-tray'):
+    if name in ('shield-louver', 'shield-cap', 'display-tray', 'display-cover'):
         return 'shared'
     return 'lite' if name.startswith(('lite-', 'solar-')) else 'full'
 
@@ -36,6 +36,8 @@ PLATES = {
     'full-plate-4-mounts-black': [('box-bracket', C - 39, C, 0), ('display-tray', C + 79.5, C + 48, 0),
                                   ('mast-wedge', C + 54.8, C - 45, 0), ('mast-wedge', C + 80.4, C - 45, 0),
                                   ('mast-wedge', C + 106, C - 45, 0)],
+    # clear PETG: the cover for the indoor display (fits the Lite's display too)
+    'full-plate-5-display-cover-clear': [('display-cover', C, C, 0)],
     # Lite station
     'lite-plate-1-louvers-white': [('shield-louver', C - 56, C - 56, 0), ('shield-louver', C + 56, C - 56, 0),
                                    ('shield-louver', C - 56, C + 56, 0), ('shield-louver', C + 56, C + 56, 0)],

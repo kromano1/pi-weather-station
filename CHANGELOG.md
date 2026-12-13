@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- New optional part: `display-cover`, a clear cover for the indoor display tray (clear PETG, printed top face down). It sits on the tray's corners, snaps on with four catches into new grooves in the tray's sides and back, and is open over the A/B/C touch pads, with room for the USB plugs and the SD card. The tray has those grooves now, so reprint it to use the cover. Plate `full-plate-5-display-cover-clear`; in both STL zips.
 - Display tray: the Pi Zero and Rainbow HAT can now be fitted. The rigid lips on all four sides wouldn't let the HAT in (the walls are too stiff to flex past them) and their sloping undersides left it loose. Now the HAT's back edge tucks under a hook on the back wall, and the front is pressed down until two snap tabs, cut free from the wall by slots, click over it (front-left corner, and the right side behind the display). Push the tabs out to take it apart.
 - Fix: the dashboard's Feels like / Dew point / High / Low boxes were squeezed into two uneven columns (a style from the new display Status card leaked onto them).
 - Fix: on a phone, gauge numbers overlapped their dials and ran out of the card; they now scale to the gauge. Cards also fill the gap left beside the barometer.

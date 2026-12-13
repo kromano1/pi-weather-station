@@ -7,7 +7,7 @@ STL = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'stl')
 
 def stl_folder(name):
     """Which stl/ subfolder a part lives in: shared (both builds), lite or full."""
-    if name in ('shield-louver', 'shield-cap', 'display-tray'):
+    if name in ('shield-louver', 'shield-cap', 'display-tray', 'display-cover'):
         return 'shared'
     return 'lite' if name.startswith(('lite-', 'solar-')) else 'full'
 

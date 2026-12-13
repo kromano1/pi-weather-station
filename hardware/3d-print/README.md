@@ -38,7 +38,8 @@ Each build's prints are also in one zip on the [Releases page](https://github.co
 | [box-bracket.stl](stl/full/box-bracket.stl) | 1 | 158 × 158 × 57 | Screws to the back of the electronics box. Two pole rings |
 | [mast-wedge.stl](stl/full/mast-wedge.stl) | **3** | 50 × 22 × 10 | Locks a pole ring (two for the bracket, one for the shield) |
 | [anemometer-adapter.stl](stl/full/anemometer-adapter.stl) | 1 | Ø100 × 46 | Push-fit sleeve over the top of the pole, slotted plate for the anemometer |
-| [display-tray.stl](stl/shared/display-tray.stl) | 1 | 71 × 62 × 23 | Indoor Pi Zero W, WH or 2 W under a Rainbow HAT; the HAT is the lid. Openings for the micro-USB plugs and the SD card; clear of the HAT's 14-pin header, touch pads and screws |
+| [display-tray.stl](stl/shared/display-tray.stl) | 1 | 71 × 62 × 23 | Indoor Pi Zero W, WH or 2 W under a Rainbow HAT; the HAT is the lid. Its back edge tucks under a hook and two snap tabs click over the front. Openings for the micro-USB plugs and the SD card; clear of the HAT's 14-pin header, touch pads and screws |
+| [display-cover.stl](stl/shared/display-cover.stl) | 1 (optional) | 75 × 66 × 16 | Clear cover over the HAT. Print in **clear PETG, top face down** on a smooth plate, 100% infill: the 1 mm top is see-through enough for the displays and LEDs. Four catches snap into the tray's wall grooves; open over the touch pads |
 
 **Ready-made plates** for a 256 × 256 mm bed (Bambu X1, P1, A1), with the parts already arranged. Open one in the slicer and print:
 
@@ -48,6 +49,7 @@ Each build's prints are also in one zip on the [Releases page](https://github.co
 | [full-plate-2-louvers-base-white.3mf](plates/full/full-plate-2-louvers-base-white.3mf) | White | 2 × shield-louver, shield-base |
 | [full-plate-3-cap-adapter-white.3mf](plates/full/full-plate-3-cap-adapter-white.3mf) | White | shield-cap, anemometer-adapter |
 | [full-plate-4-mounts-black.3mf](plates/full/full-plate-4-mounts-black.3mf) | Any colour (e.g. black) | box-bracket, 3 × mast-wedge, display-tray |
+| [full-plate-5-display-cover-clear.3mf](plates/full/full-plate-5-display-cover-clear.3mf) | Clear PETG | display-cover (optional) |
 
 The anemometer adapter can be any colour too; it's on a white plate only because it fits there.
 
@@ -58,6 +60,8 @@ The STLs open in print orientation (Z up, flat on the bed, centred), in millimet
 | ![](../../docs/images/print/shield-louver.jpg) | ![](../../docs/images/print/shield-cap.jpg) | ![](../../docs/images/print/shield-base.jpg) |
 | **Box bracket** | **Wedge** | **Anemometer adapter** |
 | ![](../../docs/images/print/box-bracket.jpg) | ![](../../docs/images/print/mast-wedge.jpg) | ![](../../docs/images/print/anemometer-adapter.jpg) |
+| **Display tray** | **Display cover (as printed)** | **Cover on the tray** |
+| ![](../../docs/images/print/display-tray.jpg) | ![](../../docs/images/print/display-cover.jpg) | ![](../../docs/images/print/display-covered.jpg) |
 
 ## Lite station
 
