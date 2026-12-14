@@ -23,10 +23,10 @@ Station connection: the MQTT settings can be changed on the web page
 
 Backup source: if the station sends nothing for the "use backup after" time, the
 display shows Open-Meteo or NWS readings for the location set on the web page
-(fallback.py). A "SRC WEB" page and a blue left LED mean you're seeing backup
+(fallback.py). A "SRC WEB" page and a magenta left LED mean you're seeing backup
 data. Station readings take over again as soon as they arrive. With "backup first"
 the online source is shown normally (no SRC page) and the station is the
-fallback; then the blue LED means you're seeing station data. The display writes
+fallback; then the magenta LED means you're seeing station data. The display writes
 what it's doing to display_status.json for the settings page.
 """
 from __future__ import annotations
@@ -463,9 +463,10 @@ class Display:
             rb.set_all(r, g, b, brightness=bright)
             if warning:  # last LED blinks red while an NWS warning is active
                 on = int(time.time()) % 2 == 0
-                rb.set_pixel(0, 255 if on else 0, 0, 0, brightness=max(bright, 0.05))
-            if backup:   # leftmost LED blue: not the usual source (backup, or station when backup is first)
-                rb.set_pixel(6, 0, 0, 255, brightness=bright)
+                rb.set_pixel(0, 255 if on else 0, 0, 0, brightness=max(bright, LED_LEVELS[1]))
+            if backup:   # leftmost LED magenta: not the usual source (backup, or station
+                # when backup is first). Magenta never appears in the temperature colours.
+                rb.set_pixel(6, 255, 0, 255, brightness=bright)
         rb.show()
 
     def snapshot(self, s, now: float):

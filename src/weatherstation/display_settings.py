@@ -29,9 +29,14 @@ log = logging.getLogger("weather-display")
 
 FILENAME = "display_settings.json"
 NIGHT_MODES = ("off", "dim", "normal")
-# Text (HT16K33, 0-15) and LED (APA102, 0-1) brightness for each of the 5 levels.
+# Text (HT16K33, 0-15) and LED brightness for each of the 5 levels.
 TEXT_LEVELS = (0, 1, 4, 8, 15)
-LED_LEVELS = (0.0, 0.02, 0.05, 0.1, 0.2)
+# The APA102 LEDs have 32 brightness steps (0-31); the Rainbow HAT library turns a 0-1
+# value into a step with int(31 * value), dropping the fraction. So each level is a
+# whole step (+0.5 so rounding can't drop it a step), doubling each time:
+# lowest 1, low 2, medium 4, high 8. (The old 0.02 came out as step 0: off.)
+LED_STEPS = (0, 1, 2, 4, 8)
+LED_LEVELS = tuple(0.0 if n == 0 else (n + 0.5) / 31 for n in LED_STEPS)
 LEVEL_NAMES = ("off", "lowest", "low", "medium", "high")
 # Readings the display can show, in display order.
 PAGES = {

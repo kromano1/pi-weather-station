@@ -458,3 +458,27 @@ def test_close_never_raises():
     d = make_display(DisplaySettings())
     d.rh = type("H", (), {"display": Broken(), "rainbow": Broken()})
     d.close()
+
+
+def test_led_levels_land_on_whole_apa102_steps():
+    from weatherstation.display_settings import LED_LEVELS, LED_STEPS
+    # the Rainbow HAT library: int(31.0 * brightness) & 0b11111
+    assert [int(31.0 * v) & 0b11111 for v in LED_LEVELS] == list(LED_STEPS) == [0, 1, 2, 4, 8]
+    assert all(0 <= v <= 1 for v in LED_LEVELS)
+
+
+def test_source_led_is_magenta_and_warning_led_never_below_the_lowest_step():
+    d = make_display(DisplaySettings())
+    px = {}
+
+    class Rb:
+        def clear(self): px.clear()
+        def set_all(self, r, g, b, brightness): [px.__setitem__(i, (r, g, b, brightness)) for i in range(7)]
+        def set_pixel(self, i, r, g, b, brightness): px[i] = (r, g, b, brightness)
+        def show(self): pass
+
+    d.rh = type("H", (), {"rainbow": Rb()})
+    from weatherstation.display_settings import LED_LEVELS
+    d.leds(dict(STATION, temp_c=-10.0), False, LED_LEVELS[1], warning=True, backup=True)
+    assert px[6][:3] == (255, 0, 255) and px[3][:3] == display.temp_colour(14.0)
+    assert int(31 * px[0][3]) >= 1

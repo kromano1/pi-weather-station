@@ -4,6 +4,18 @@
 
 The Pi Zero (2 W, W or WH) with the Pimoroni Rainbow HAT shows the live readings over MQTT, colours the LEDs by temperature and beeps on high gusts or frost.
 
+## What the LEDs mean
+
+| LEDs | Meaning |
+|---|---|
+| All 7, one colour | Outside temperature: blue at 20 °F (−7 °C) or colder, then cyan, green around 55 °F (13 °C), yellow, and red at 90 °F (32 °C) or hotter |
+| Only the middle one, red | No readings yet, or the last one is older than the **Show OLD after** time |
+| Rightmost (0) blinking red | An NWS warning is active for your area (the display also shows **ALRT WARN**) |
+| Leftmost (6) magenta | Not the usual source: backup online readings (with a **SRC WEB** page), or, with **Use it first**, the station's readings because the online source is down |
+| All off | Brightness off, or quiet hours set to off |
+
+Brightness has five levels: off, lowest, low, medium and high. The LEDs have 32 brightness steps, and the levels use steps 1, 2, 4 and 8, each twice the last.
+
 ## Settings page
 
 ![Display settings page](../images/display-settings.png)
@@ -21,7 +33,7 @@ The Pi with the Rainbow HAT has a **Display** page: on its own web address for a
 
 ## Backup weather source
 
-If the station stops sending (it's off, out of range, or the connection is wrong), the display can show free online weather for your location instead. After **Use it after** minutes without station data (10 by default), it switches to the backup. You can tell because a **SRC WEB** page comes first and the leftmost LED turns blue. Station readings take over again as soon as one arrives.
+If the station stops sending (it's off, out of range, or the connection is wrong), the display can show free online weather for your location instead. After **Use it after** minutes without station data (10 by default), it switches to the backup. You can tell because a **SRC WEB** page comes first and the leftmost LED turns magenta. Station readings take over again as soon as one arrives.
 
 | Source | Covers | What you get |
 |---|---|---|
@@ -30,7 +42,7 @@ If the station stops sending (it's off, out of range, or the connection is wrong
 
 Set a location first. Type your town under **Don't know the coordinates? Look up your town**, press **Look up**, then **Use this** next to the right place, or type the latitude and longitude yourself. The backup checks for new readings every 10 minutes while it's in use, and only then; the display needs internet access for it. Choose **Off** to show `OLD` as before.
 
-**Use it first** turns this round: the display shows the online readings all the time (no SRC WEB page), and the station's only when the online source can't be reached for about 25 minutes. Then the blue LED means you're seeing station readings. Handy while the station is being built or moved, or if you'd rather see regional readings.
+**Use it first** turns this round: the display shows the online readings all the time (no SRC WEB page), and the station's only when the online source can't be reached for about 25 minutes. Then the magenta LED means you're seeing station readings. Handy while the station is being built or moved, or if you'd rather see regional readings.
 
 ## Connecting to the station
 

@@ -85,7 +85,7 @@
 
   <section class="card">
     <h2>{{ icon('globe') }} Backup weather source</h2>
-    <p class="muted">If the station stops sending, the display shows free online readings for your location instead, with a <strong>SRC WEB</strong> page and a blue left LED. Station readings take over again as soon as they come back.</p>
+    <p class="muted">If the station stops sending, the display shows free online readings for your location instead, with a <strong>SRC WEB</strong> page and a magenta left LED. Station readings take over again as soon as they come back.</p>
     {{ pills('fallback', ['open-meteo', 'nws', 'off'], s.fallback, 'Source',
              {'open-meteo': 'Open-Meteo (worldwide)', 'nws': 'National Weather Service (US)', 'off': 'Off'}) }}
     <input type="hidden" name="backup_shown" value="1">

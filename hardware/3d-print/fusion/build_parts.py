@@ -89,6 +89,27 @@ def yc(x, z, y0, y1, r, r2=None):
     return cyl((x, y0, z), (x, y1, z), r, r2)
 
 
+def rbox(x0, x1, y0, y1, z0, z1, r, top=0.0, bottom=0.0):
+    """Upright box with its four vertical edges rounded to radius r, and its top and
+    bottom outside edges chamfered at 45 degrees by `top` / `bottom` (0 = square)."""
+    b = U(bx(x0 + r, x1 - r, y0, y1, z0, z1), bx(x0, x1, y0, y1, z0 + r, z1 - r))
+    for y, c in ((y1, top), (y0, bottom)):
+        if c > 0:
+            b = D(b, diamond_z(x0, y, z0 - 1, z1 + 1, c))
+            b = D(b, diamond_z(x1, y, z0 - 1, z1 + 1, c))
+            b = D(b, diamond_x(y, z0, x0 - 1, x1 + 1, c))
+            b = D(b, diamond_x(y, z1, x0 - 1, x1 + 1, c))
+    for cx in (x0 + r, x1 - r):
+        for cz in (z0 + r, z1 - r):
+            ya, yb = y0 + bottom, y1 - top
+            b = U(b, yc(cx, cz, ya, yb, r))
+            if bottom > 0:
+                b = U(b, yc(cx, cz, y0, ya + 0.001, r - bottom, r))
+            if top > 0:
+                b = U(b, yc(cx, cz, yb - 0.001, y1, r, r - top))
+    return b
+
+
 def _add(p, v, k=1.0):
     return (p[0] + v[0] * k, p[1] + v[1] * k, p[2] + v[2] * k)
 
@@ -287,7 +308,11 @@ def display_tray():
     def zx(x):                                  # Zero x (from its SD-card end) -> tray x
         return ox + 65 - x
 
-    b = bx(0, OW, 0, top, 0, OL)
+    # walls with rounded corners, inset by the cover's wall, on a base band that
+    # lines up with the cover's outside (the chamfers on both make the seam line)
+    E = COVER_GAP + COVER_WALL
+    b = U(rbox(0, OW, 0, top, 0, OL, COVER_R - E),
+          rbox(-E, OW + E, 0, BASE_H, -E, OL + E, COVER_R, top=SEAM_C, bottom=0.4))
     b = D(b, bx(wt, wt + IW, fl, top + 1, wt, wt + IL))
     # Zero: two front posts with locating pins, and two back posts that are rings: the
     # screws joining the Zero to the HAT go through its back holes, and their heads sit
@@ -327,9 +352,9 @@ def display_tray():
     catch = D(bx(wt - 0.01, wt + c, y0, y0 + c, rz0, rz1),
               diamond_z(wt + c, y0 + c, rz0 - 1, rz1 + 1, c))
     b = U(b, catch)
-    # pockets for the clear cover's snap catches (see display_cover)
-    for g in cover_catches():
-        b = D(b, g["pocket"])
+    # grooves for the clear cover's catches, just above the base band
+    for c in cover_catches():
+        b = D(b, c["groove"])
     # room for the screw heads on the HAT's two back corners
     for hx in (3.5, 61.5):
         b = D(b, yc(ox + hx, oz + 52.5, hat_top, top + 1, 3.8))
@@ -339,7 +364,7 @@ def display_tray():
     # SD card, left wall (seen from the front): the card sits ~17 mm from the Zero's port
     # edge and sticks out past the board; a 22 mm opening down to the floor leaves room for
     # a finger and thumb to pull it straight out without lifting the HAT
-    b = D(b, bx(wt + IW - 0.01, OW + 1, fl, top + 1, oz + 42.9 - 11, oz + 42.9 + 11))
+    b = D(b, bx(wt + IW - 0.01, OW + COVER_GAP + COVER_WALL + 1, fl, top + 1, oz + 42.9 - 11, oz + 42.9 + 11))
     return b
 
 
@@ -371,89 +396,95 @@ def box_bracket():
     return b
 
 
-# ---- clear cover for the display tray -------------------------------------------
-TRAY_OW, TRAY_OL, TRAY_TOP = 71.0, 62.0, 23.4     # display_tray() outside size
-COVER_GAP = 0.25          # cover skirt to tray wall, each side
-COVER_SKIRT_T = 1.6       # skirt thickness
+# ---- clear cover and light tunnel for the display tray ---------------------------
+TRAY_OW, TRAY_OL, TRAY_TOP = 71.0, 62.0, 23.4     # display_tray() walls, outside
+COVER_GAP = 0.25          # cover wall to tray wall
+COVER_WALL = 1.8          # cover wall thickness
+COVER_R = 4.5             # outside corner radius of the cover and the tray's base band
+BASE_H = 3.0              # tray base band: the cover stands on it, flush with it
+SEAM_C = 0.5              # chamfer on both sides of the seam: a fine shadow line
 COVER_TOP_T = 1.0         # see-through top: printed face down on the bed
-COVER_CEIL = 31.0         # inside height (tray coords): 10 mm above the HAT, over
-                          # the 4-digit display and the 14-pin breakout header
-CATCH_Y = 19.6            # catch / groove height on the tray walls
-CATCH_IN = 0.85           # catch reaches this far in from the skirt (0.6 into the groove)
-GROOVE_D = 0.7            # groove depth in the tray wall
-SKIRT_Y0 = 16.0           # skirt bottom edge (clear of the USB plugs)
+COVER_CEIL = 31.0         # inside height: 10 mm above the HAT, over the 4-digit display
+                          # and the 14-pin breakout header
+CATCH_Y = BASE_H + 2.2    # catch / groove height: just above the seam
+CATCH_IN = 0.8            # catch reaches 0.55 mm into its groove
+# Rainbow HAT LEDs 6..0 (tray x, z), measured from a photo against the HAT's
+# mounting holes and made symmetric about the HAT's centre line
+_LED = ((21.3, 43.0), (14.6, 46.3), (7.4, 48.2), (0.0, 48.7))
+LEDS = tuple((35.5 + dx, z) for dx, z in _LED[:3]) + ((35.5, 48.7),) + \
+    tuple((35.5 - dx, z) for dx, z in reversed(_LED[:3]))
+LED_TOP = 21.0 + 1.6      # HAT top + APA102 height
+TUNNEL_Y0 = LED_TOP + 0.4  # tunnel bottom, just clear of the LEDs
+TUNNEL_R, TUNNEL_BORE, TUNNEL_DOT = 4.2, 3.2, 2.6
+TUNNEL_FIT = 0.1          # tunnel in the cover's rim
 
 
 def cover_catches():
-    """Where the cover's four snap catches sit, and the matching tray pockets.
-    Each catch is on a tab of the skirt cut free by two slots, so it can bend out."""
-    o, w = COVER_GAP, 12.0
-    out = []
-    # left and right walls, in front of the SD opening and the tray's right snap tab
-    for x_wall, sgn in ((TRAY_OW, 1), (0.0, -1)):
-        z0, z1 = 12.0, 12.0 + w
-        out.append(dict(axis="x", wall=x_wall, sgn=sgn, a0=z0, a1=z1,
-                        pocket=bx(x_wall - GROOVE_D if sgn > 0 else -1, x_wall + 1 if sgn > 0 else GROOVE_D,
-                                  CATCH_Y - 1.1, CATCH_Y + 1.1, z0 - 0.75, z1 + 0.75)))
-    # back wall, between the screw-head notches
-    for x0 in (16.0, TRAY_OW - 16.0 - w):
-        out.append(dict(axis="z", wall=TRAY_OL, sgn=1, a0=x0, a1=x0 + w,
-                        pocket=bx(x0 - 0.75, x0 + w + 0.75, CATCH_Y - 1.1, CATCH_Y + 1.1,
-                                  TRAY_OL - GROOVE_D, TRAY_OL + 1)))
+    """The cover's three catches, on the inside of its walls just above the seam, and
+    the matching V grooves in the tray. The cover's thin walls bend out over the tray
+    as it goes on, so the catches need no slots."""
+    g, out = COVER_GAP, []
+    for axis, wall, sgn, a0, a1 in (("x", TRAY_OW, 1, 8.0, 22.0),    # left, in front of the SD card
+                                    ("x", 0.0, -1, 14.0, 28.0),      # right
+                                    ("z", TRAY_OL, 1, 29.5, 41.5)):  # back, in the middle
+        face = wall + sgn * g                                       # cover wall, inside
+        lo, hi = sorted((face, face - sgn * CATCH_IN))
+        if axis == "x":
+            catch = I(diamond_z(face, CATCH_Y, a0, a1, CATCH_IN),
+                      bx(lo, hi, CATCH_Y - 2, CATCH_Y + 2, a0, a1))
+            groove = diamond_z(wall + sgn * 0.45, CATCH_Y, a0 - 0.75, a1 + 0.75, 1.1)
+        else:
+            catch = I(diamond_x(CATCH_Y, face, a0, a1, CATCH_IN),
+                      bx(a0, a1, CATCH_Y - 2, CATCH_Y + 2, lo, hi))
+            groove = diamond_x(CATCH_Y, wall + sgn * 0.45, a0 - 0.75, a1 + 0.75, 1.1)
+        out.append(dict(catch=catch, groove=groove))
     return out
 
 
+def _round_union(r, y0, y1):
+    b = None
+    for x, z in LEDS:
+        c = yc(x, z, y0, y1, r)
+        b = c if b is None else U(b, c)
+    return b
+
+
 def display_cover():
-    """Clear cover over the Rainbow HAT. It sits on the tray's walls, its skirt runs
-    down their outside, and four catches snap into pockets in the walls. The front is
-    cut away over the A/B/C touch pads so they're touched directly; the skirt over
-    the SD opening is cut away so the card still comes out. It also stops the tray's
-    snap tabs bending, so the HAT can't come out while the cover is on.
-    Built in place over the tray, then turned over so the top prints on the bed."""
-    g, t = COVER_GAP, COVER_SKIRT_T
-    x0, x1, z0, z1 = -g - t, TRAY_OW + g + t, -g - t, TRAY_OL + g + t
+    """Clear cover over the Rainbow HAT and the tray. It stands on the tray's base
+    band, its rounded outside flush with it, and three catches just above the seam snap
+    into grooves in the tray's walls. Open at the front over the A/B/C touch pads and
+    the USB plugs, and on the left over the SD card. A rim under the top holds the light
+    tunnel. Built in place over the tray, then turned over so the top prints on the bed."""
+    E, g = COVER_GAP + COVER_WALL, COVER_GAP
     top = COVER_CEIL + COVER_TOP_T
-    # shell: a thin wall all round (the skirt carries on up to the top) and the top
-    b = bx(x0, x1, SKIRT_Y0, top, z0, z1)
-    b = D(b, bx(-g, TRAY_OW + g, SKIRT_Y0 - 1, COVER_CEIL, -g, TRAY_OL + g))
-    # it rests on the tray's walls at the four corners only (L-shaped pads over the
-    # wall tops, clear of the HAT's back screw heads), so the walls stay thin and springy
-    pad, arm = 2.0, 9.0
-    for cx, sx in ((-g, 1), (TRAY_OW + g, -1)):
-        for cz, sz in ((-g, 1), (TRAY_OL + g, -1)):
-            xa, xb = sorted((cx, cx + sx * (g + pad)))
-            za, zb = sorted((cz, cz + sz * (g + arm)))
-            b = U(b, bx(xa, xb, TRAY_TOP + 0.1, COVER_CEIL + 0.01, za, zb))
-            xa, xb = sorted((cx, cx + sx * (g + arm)))
-            za, zb = sorted((cz, cz + sz * (g + pad)))
-            b = U(b, bx(xa, xb, TRAY_TOP + 0.1, COVER_CEIL + 0.01, za, zb))
-    # touch pads (front 3-7 mm, across 8.5-62.5 mm): top and front cut away, the
-    # front right down (no catches there, and no long bridge to print)
-    b = D(b, bx(7.0, 64.0, SKIRT_Y0 - 1, top + 1, z0 - 1, 8.0))
-    # SD card opening in the tray's left wall: skirt cut away below the tray top
-    b = D(b, bx(TRAY_OW - 1, x1 + 1, SKIRT_Y0 - 1, TRAY_TOP + 0.1, 31.9, 53.9))
-    # snap catches, each on a slotted tab of the skirt
-    slot, slot_top = 1.2, COVER_CEIL - 2.0           # tabs bend from 2 mm under the top
+    b = rbox(-E, TRAY_OW + E, BASE_H, top, -E, TRAY_OL + E, COVER_R, top=1.2, bottom=SEAM_C)
+    b = D(b, rbox(-g, TRAY_OW + g, BASE_H - 1, COVER_CEIL, -g, TRAY_OL + g, COVER_R - COVER_WALL))
+    # front open over the touch pads (front 3-7 mm, across 8.5-62.5 mm) and the USB
+    # plugs; the top stops 8 mm in, its edge softened
+    b = D(b, bx(7.0, 64.0, BASE_H - 1, top + 1, -E - 1, 8.0))
+    b = D(b, diamond_x(top, 8.0, 6.0, 65.0, 1.0))
+    # SD card (the tray's left wall opening)
+    b = D(b, bx(TRAY_OW - 1, TRAY_OW + E + 1, BASE_H - 1, 16.0, 31.9, 53.9))
     for c in cover_catches():
-        a0, a1 = c["a0"], c["a1"]
-        if c["axis"] == "x":
-            xin = c["wall"] + g * c["sgn"]                  # skirt inner face
-            if c["sgn"] > 0:    # left wall (seen from the front): skirt outside x = 71
-                skirt, lip = (xin - 0.1, xin + t + 1), (xin - CATCH_IN, xin)
-            else:               # right wall: skirt outside x = 0
-                skirt, lip = (xin - t - 1, xin + 0.1), (xin, xin + CATCH_IN)
-            for sa in (a0 - slot, a1):
-                b = D(b, bx(skirt[0], skirt[1], SKIRT_Y0 - 1, slot_top, sa, sa + slot))
-            ridge = diamond_z(xin, CATCH_Y, a0, a1, CATCH_IN)
-            b = U(b, I(ridge, bx(lip[0], lip[1], CATCH_Y - 2, CATCH_Y + 2, a0, a1)))
-        else:
-            zin = c["wall"] + g
-            for sa in (a0 - slot, a1):
-                b = D(b, bx(sa, sa + slot, SKIRT_Y0 - 1, slot_top, zin - 0.1, zin + t + 1))
-            ridge = diamond_x(CATCH_Y, zin, a0, a1, CATCH_IN)
-            b = U(b, I(ridge, bx(a0, a1, CATCH_Y - 2, CATCH_Y + 2, zin - CATCH_IN, zin)))
+        b = U(b, c["catch"])
+    # rim that the light tunnel pushes into
+    rim_in = TUNNEL_R + TUNNEL_FIT
+    b = U(b, D(_round_union(rim_in + 1.0, COVER_CEIL - 1.5, COVER_CEIL + 0.01),
+               _round_union(rim_in, COVER_CEIL - 2, COVER_CEIL + 0.02)))
     # turn it over: the see-through top goes on the bed
     return xform(b, ((1, 0, 0), (0, -1, 0), (0, 0, -1)), (0, top, TRAY_OL))
+
+
+def display_light_tunnel():
+    """Black tubes over the HAT's 7 LEDs, so each shows as a sharp dot on the clear
+    cover instead of a glow. Pushes into the rim under the cover's top and stops just
+    above the LEDs. Print in black (or any opaque) filament, this way up."""
+    y0, y1 = TUNNEL_Y0, COVER_CEIL
+    b = _round_union(TUNNEL_R, y0, y1)
+    for x, z in LEDS:
+        b = D(b, yc(x, z, y0 - 1, y1 - 1.5, TUNNEL_BORE))
+        b = D(b, yc(x, z, y1 - 1.5 - 0.001, y1 + 1, TUNNEL_BORE, TUNNEL_DOT))
+    return xform(b, ((1, 0, 0), (0, 1, 0), (0, 0, 1)), (0, -y0, 0))
 
 
 PARTS = [
@@ -466,6 +497,7 @@ PARTS = [
     ('anemometer-adapter', anemometer_adapter, 1),
     ('display-tray', display_tray, 1),
     ('display-cover', display_cover, 1),
+    ('display-light-tunnel', display_light_tunnel, 1),
 ]
 
 

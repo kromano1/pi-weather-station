@@ -21,7 +21,7 @@ C = {
     'shield-louver': (0.55, 0.80, 0.90), 'shield-cap': (0.95, 0.52, 0.35),
     'shield-base': (0.93, 0.66, 0.30), 'box-bracket': (0.92, 0.62, 0.52),
     'mast-wedge': (0.72, 0.50, 0.85), 'anemometer-adapter': (0.93, 0.66, 0.30),
-    'display-tray': (0.55, 0.75, 0.55), 'display-cover': (0.72, 0.88, 0.95), 'lite-base': (0.93, 0.66, 0.30),
+    'display-tray': (0.55, 0.75, 0.55), 'display-cover': (0.72, 0.88, 0.95), 'display-light-tunnel': (0.25, 0.25, 0.28), 'lite-base': (0.93, 0.66, 0.30),
     'lite-pod': (0.55, 0.60, 0.70), 'solar-mount': (0.92, 0.62, 0.52),
     'lite-pod-pole': (0.55, 0.60, 0.70), 'solar-mount-pole': (0.92, 0.62, 0.52),
     'pole': (0.62, 0.64, 0.66),
@@ -51,6 +51,10 @@ def jobs():
     on = np.eye(4)                                                        # cover turned back over the tray
     on[1, 1], on[2, 2], on[1, 3], on[2, 3] = -1, -1, 32.0, 62.0
     J['display-covered'] = ([('display-tray', I4), ('display-cover', on)], dict(az=150, el=30))
+    J['display-light-tunnel'] = ([('display-light-tunnel', I4)], dict(az=160, el=40))
+    tun = np.eye(4)                                                       # tunnel where it sits, over the LEDs
+    tun[1, 3] = 23.0
+    J['display-tunnel-placed'] = ([('display-tray', I4), ('display-light-tunnel', tun)], dict(az=160, el=45))
     J['lite-pod'] = ([('lite-pod', I4)], dict(az=-30, el=40))
     J['solar-mount'] = ([('solar-mount', I4)], dict(az=-40, el=30))
     J['lite-pod-back'] = ([('lite-pod', I4)], dict(az=150, el=25))
@@ -60,7 +64,7 @@ def jobs():
     row = []
     grid = (('shield-louver', 0, 0), ('shield-cap', 135, 0), ('shield-base', 300, 0),
             ('box-bracket', 0, 190), ('mast-wedge', 130, 175), ('anemometer-adapter', 230, 190),
-            ('display-tray', 345, 190), ('display-cover', 345, 275))
+            ('display-tray', 345, 190), ('display-cover', 345, 275), ('display-light-tunnel', 430, 190))
     for p, gx, gz in grid:
         M = np.eye(4)
         M[0, 3], M[2, 3] = gx, gz
