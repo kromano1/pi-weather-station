@@ -269,10 +269,36 @@ def current_level(settings, now: datetime, manual: int, wake_until: float, t: fl
     return MANUAL_LEVELS[manual]
 
 
+class CommandByteBus:
+    """Wraps the I2C bus the Rainbow HAT's 4-digit display uses. Its driver sends each
+    command (oscillator on, blink, brightness) as a zero-length block write, which the
+    I2C driver on newer kernels (Raspberry Pi OS Trixie) refuses with "[Errno 22]
+    Invalid argument", so the display never started. A one-byte write puts the same
+    bytes on the wire (address, then command), so those go out that way instead."""
+
+    def __init__(self, bus):
+        self._bus = bus
+
+    def write_i2c_block_data(self, addr, cmd, data):
+        if not data:
+            return self._bus.write_byte(addr, cmd)
+        return self._bus.write_i2c_block_data(addr, cmd, data)
+
+    def __getattr__(self, name):
+        return getattr(self._bus, name)
+
+
+def fix_display_bus(rh) -> None:
+    dev = getattr(getattr(rh, "display", None), "_device", None)
+    if dev is not None and not isinstance(dev, CommandByteBus):
+        rh.display._device = CommandByteBus(dev)
+
+
 class Display:
     def __init__(self, cfg: DisplayConfig, store: SettingsStore, rh=None):
         if rh is None:
             import rainbowhat as rh  # needs I2C + GPIO; imported only on the device
+            fix_display_bus(rh)
         self.rh = rh
         self.cfg = cfg
         self.store = store
@@ -510,10 +536,14 @@ class Display:
                     self.page += 1
 
     def close(self):
-        self.rh.display.clear()
-        self.rh.display.show()
-        self.rh.rainbow.clear()
-        self.rh.rainbow.show()
+        """Blank the display and LEDs on the way out. Never raises: an error here
+        would hide whatever made the program stop."""
+        for part in (self.rh.display, self.rh.rainbow):
+            try:
+                part.clear()
+                part.show()
+            except Exception as e:   # noqa: BLE001
+                log.warning("couldn't blank the HAT on exit: %s", e)
 
 
 class Supervisor(threading.Thread):

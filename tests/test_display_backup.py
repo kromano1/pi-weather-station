@@ -420,3 +420,41 @@ def test_status_is_written_even_when_another_supervisor_job_fails(tmp_path, monk
     monkeypatch.setattr(sup.stop, "wait", lambda t: sup.stop.set())   # one pass only
     sup.run()
     assert (tmp_path / "display_status.json").exists()
+
+
+def test_display_commands_go_out_as_single_bytes():
+    sent = []
+
+    class Bus:   # behaves like the Trixie I2C driver: no empty block writes
+        def write_i2c_block_data(self, addr, cmd, data):
+            if not data:
+                raise OSError(22, "Invalid argument")
+            sent.append(("block", addr, cmd, list(data)))
+
+        def write_byte(self, addr, b):
+            sent.append(("byte", addr, b))
+
+        def write_byte_data(self, addr, reg, v):
+            sent.append(("data", addr, reg, v))
+
+    hat = type("Hat", (), {"display": type("D", (), {"_device": Bus()})()})
+    display.fix_display_bus(hat)
+    display.fix_display_bus(hat)                     # twice: wrapped only once
+    dev = hat.display._device
+    dev.write_i2c_block_data(0x70, 0x21, [])         # oscillator on, as the driver sends it
+    dev.write_i2c_block_data(0x70, 0x00, [1, 2])
+    dev.write_byte_data(0x70, 4, 9)                  # anything else passes straight through
+    assert sent == [("byte", 0x70, 0x21), ("block", 0x70, 0x00, [1, 2]), ("data", 0x70, 4, 9)]
+
+
+def test_close_never_raises():
+    class Broken:
+        def clear(self):
+            raise OSError(22, "Invalid argument")
+
+        def show(self):
+            pass
+
+    d = make_display(DisplaySettings())
+    d.rh = type("H", (), {"display": Broken(), "rainbow": Broken()})
+    d.close()
