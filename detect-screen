@@ -1,0 +1,76 @@
+#!/usr/bin/env bash
+# detect-screen: look for an indoor screen on this Pi and suggest a DISPLAY_TYPE.
+#
+#   detect-screen          what was found, for people
+#   detect-screen --env    DETECTED_TYPE=..., DETECTED_OLED_ADDRESS=..., DETECTED_NOTE=...
+#
+# Read-only: it lists the I2C bus with i2cdetect (which only reads at the EEPROM
+# addresses 0x50-0x5F) and the screens the kernel reports. It never writes to a
+# device. What it can't tell: SSD1306 from SH1106 (it suggests SSD1306), and the
+# Display HAT Mini (no I2C chip, so it isn't found and stays a menu choice).
+set -uo pipefail
+
+BUS=${I2C_BUS:-1}
+SYSFS=${DRM_DIR:-/sys/class/drm}
+I2C_DEV=${I2C_DEV:-/dev/i2c-$BUS}    # DRM_DIR and I2C_DEV are for the tests
+
+i2c_addresses() {   # the addresses that answer, as "50 70 77"
+  command -v i2cdetect >/dev/null 2>&1 || return 1
+  [[ -e $I2C_DEV ]] || return 1
+  i2cdetect -y "$BUS" 2>/dev/null | awk 'NR > 1 { for (i = 2; i <= NF; i++) if ($i ~ /^[0-9a-f][0-9a-f]$/) print $i }'
+}
+
+screens_connected() {   # DSI first (the Touch Display), then HDMI
+  local f kind
+  for kind in DSI HDMI; do
+    for f in "$SYSFS"/card*-"$kind"-*/status; do
+      [[ -r $f ]] && [[ $(<"$f") == connected ]] && basename "$(dirname "$f")" | sed 's/^card[0-9]*-//'
+    done
+  done
+}
+
+TYPE="" ADDR="" NOTE="" I2C_OK=1 found=()
+if addrs=$(i2c_addresses); then
+  has() { grep -qx "$1" <<<"$addrs"; }
+  if has 70; then
+    TYPE=rainbowhat; NOTE="Rainbow HAT (4-digit display at 0x70)"
+  elif has 50; then
+    TYPE=inky; NOTE="Inky e-paper (ID chip at 0x50)"
+  elif has 3c || has 3d; then
+    TYPE=oled; ADDR=$(has 3c && echo 0x3C || echo 0x3D); NOTE="OLED at $ADDR"
+  fi
+  [[ -n $addrs ]] && found+=("I2C: $(tr '\n' ' ' <<<"$addrs" | sed 's/ $//; s/\([0-9a-f][0-9a-f]\)/0x\1/g')")
+else
+  I2C_OK=0
+fi
+mapfile -t outs < <(screens_connected)
+if (( ${#outs[@]} )); then
+  found+=("screen: ${outs[*]}")
+  if [[ -z $TYPE ]]; then
+    TYPE=kiosk
+    if [[ ${outs[0]} == DSI-* ]]; then NOTE="touchscreen (${outs[0]})"; else NOTE="monitor (${outs[0]})"; fi
+  fi
+fi
+
+if [[ ${1:-} == --env ]]; then
+  printf 'DETECTED_TYPE=%s\nDETECTED_OLED_ADDRESS=%s\nDETECTED_NOTE=%s\nDETECTED_I2C=%s\n' \
+    "$TYPE" "$ADDR" "$NOTE" "$I2C_OK"
+  exit 0
+fi
+
+if [[ -n $TYPE ]]; then
+  echo "Found: $NOTE"
+  echo "Suggested setting: DISPLAY_TYPE=$TYPE${ADDR:+  OLED_ADDRESS=$ADDR}"
+  [[ $TYPE == oled ]] && echo "If the picture is shifted or garbled, the chip is an SH1106: set OLED_DRIVER=sh1106."
+else
+  echo "No screen found."
+  echo "A Display HAT Mini can't be detected (it has no I2C chip): choose it in the installer."
+fi
+if (( ${#found[@]} )); then printf '  (%s)\n' "${found[@]}"; fi
+if (( !I2C_OK )); then
+  echo "I2C is off or i2c-tools isn't installed, so HATs and OLEDs weren't checked."
+  echo "Turn it on with: sudo raspi-config nonint do_i2c 0"
+fi
+if [[ $TYPE == kiosk && -n ${outs[0]:-} && ${outs[0]} == HDMI-* ]]; then
+  echo "Note: an HDMI monitor plugged in just for setting up is found too."
+fi

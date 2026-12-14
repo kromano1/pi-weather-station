@@ -41,6 +41,7 @@ Usage: sudo weatherctl COMMAND
   lite-ca             Print ca.py (the broker's CA) to copy onto the Lite node
   renew-cert          Issue a new HTTPS/MQTT server certificate from the local CA
   show-ca             Print the local CA certificate to import into browsers
+  detect-screen       Look for an indoor screen and suggest the DISPLAY_TYPE setting
   reconfigure         Re-run the installer prompts; data is kept
   uninstall [--purge] Remove the software (--purge also deletes data and settings)
   version             Show the installed version
@@ -215,6 +216,7 @@ main() {
     lite) need_root lite; cmd_lite ;;
     lite-ca) cmd_lite_ca ;;
     show-ca) cmd_show_ca ;;
+    detect-screen) need_root detect-screen; exec "$APP_DIR/installer/detect-screen" ;;
     reconfigure) need_root reconfigure; cmd_reconfigure ;;
     uninstall) need_root uninstall; cmd_uninstall "$@" ;;
     version) cmd_version ;;

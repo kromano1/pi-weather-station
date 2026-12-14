@@ -136,7 +136,7 @@ preflight() {
   os_ids=$( [[ -r /etc/os-release ]] && . /etc/os-release && echo "${ID:-} ${ID_LIKE:-}" ) || true
   [[ " $os_ids " == *" debian "* || " $os_ids " == *" raspbian "* ]] \
     || die "This installer supports Raspberry Pi OS / Debian only."
-  for f in pyproject.toml requirements/station.txt requirements/display.txt systemd/weather-web.service weatherctl; do
+  for f in pyproject.toml requirements/station.txt requirements/display.txt systemd/weather-web.service weatherctl detect-screen; do
     [[ -f $SRC_DIR/$f ]] || die "Missing $f. Run install.sh from inside the extracted folder."
   done
   MODEL=$( { tr -d '\0' < /proc/device-tree/model; } 2>/dev/null || echo "unknown")
@@ -274,12 +274,39 @@ ask_mqtt_client() {
   fi
 }
 
+# Look for the screen (see detect-screen) so the menu can suggest it. Turns I2C on
+# for now if it's off: a display role turns it on for good later anyway.
+detect_screen() {
+  DETECTED_TYPE="" DETECTED_OLED_ADDRESS="" DETECTED_NOTE="" DETECTED_I2C=0
+  if [[ ! -e /dev/i2c-1 ]] && command -v dtparam >/dev/null; then
+    dtparam i2c_arm=on >/dev/null 2>&1 && modprobe i2c-dev >/dev/null 2>&1 && sleep 1
+  fi
+  local k v
+  while IFS='=' read -r k v; do
+    case $k in
+      DETECTED_TYPE) [[ $v =~ ^(rainbowhat|kiosk|inky|oled)$ ]] && DETECTED_TYPE=$v ;;
+      DETECTED_OLED_ADDRESS) [[ $v =~ ^0x3[CD]$ ]] && DETECTED_OLED_ADDRESS=$v ;;
+      DETECTED_NOTE) DETECTED_NOTE=$v ;;
+      DETECTED_I2C) DETECTED_I2C=$v ;;
+    esac
+  done < <("$SRC_DIR/detect-screen" --env 2>/dev/null)
+  if [[ -n $DETECTED_TYPE ]]; then
+    info "Found: $DETECTED_NOTE (suggested below; a monitor plugged in just for set-up is found too)"
+  elif [[ $DETECTED_I2C == 1 ]]; then
+    info "No screen found (a Display HAT Mini can't be detected; choose it below)."
+  else
+    info "Couldn't check for HATs or an OLED (I2C is off); choose the screen below."
+  fi
+}
+
 # Which indoor screen. Sets DISPLAY_TYPE (rainbowhat|kiosk|inky|oled|lcd), and for an
 # OLED its chip and address, for the kiosk the desktop user that shows it.
 ask_display_type() {
   bold "Indoor screen"
-  local types=(rainbowhat kiosk inky oled lcd) def=1 i
-  for i in "${!types[@]}"; do [[ ${types[$i]} == $(old DISPLAY_TYPE rainbowhat) ]] && def=$((i + 1)); done
+  detect_screen
+  local types=(rainbowhat kiosk inky oled lcd) def=1 i want
+  want=${DETECTED_TYPE:-$(old DISPLAY_TYPE rainbowhat)}
+  for i in "${!types[@]}"; do [[ ${types[$i]} == "$want" ]] && def=$((i + 1)); done
   choose DTYPE_CHOICE "Which screen is on this Pi?" "$def" \
     "Pimoroni Rainbow HAT (4 characters, 7 LEDs, buzzer)" \
     "Touchscreen or HDMI monitor (e.g. Raspberry Pi Touch Display 2): full-screen page; needs Raspberry Pi OS with desktop" \
@@ -287,7 +314,8 @@ ask_display_type() {
     "Small OLED, 128x64 I2C (SSD1306 or SH1106)" \
     "Pimoroni Display HAT Mini (2-inch colour LCD)"
   DISPLAY_TYPE=${types[$((DTYPE_CHOICE - 1))]}
-  OLED_DRIVER=$(old OLED_DRIVER ssd1306); OLED_ADDRESS=$(old OLED_ADDRESS 0x3C)
+  OLED_DRIVER=$(old OLED_DRIVER ssd1306)
+  OLED_ADDRESS=${DETECTED_OLED_ADDRESS:-$(old OLED_ADDRESS 0x3C)}
   if [[ $DISPLAY_TYPE == oled ]]; then
     choose OLED_CHOICE "OLED chip (most 0.96-inch boards are SSD1306, most 1.3-inch SH1106)" \
       "$([[ $OLED_DRIVER == sh1106 ]] && echo 2 || echo 1)" "SSD1306" "SH1106"
@@ -476,6 +504,7 @@ install_app() {
   info "Installing Pi Weather Station $APP_VERSION..."
   run "${pip[@]}" --no-deps "$APP_DIR/src"
   install -m 0755 "$SRC_DIR/weatherctl" /usr/local/sbin/weatherctl
+  chmod 0755 "$APP_DIR/installer/detect-screen"
 }
 
 write_config() {

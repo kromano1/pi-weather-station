@@ -6,7 +6,7 @@ The indoor Pi shows the live readings over MQTT. The original screen is the Pimo
 
 ## Which screen
 
-The installer asks which one is fitted (`DISPLAY_TYPE` in `/etc/weather/weather.env`; change it with `sudo weatherctl reconfigure`). All of them use the same settings page, backup weather source, night schedule and NWS warnings.
+The installer looks for the screen and suggests it, then asks which one is fitted (`DISPLAY_TYPE`; change it with `sudo weatherctl reconfigure`). `sudo weatherctl detect-screen` runs the same check any time. It finds the Rainbow HAT (I2C 0x70), an Inky (its ID chip at 0x50), an OLED and its address (0x3C or 0x3D), and a touchscreen or monitor the Pi reports as connected; it only reads, never writes to a device. It can't tell an SSD1306 OLED from an SH1106 (it suggests SSD1306), it can't detect the Display HAT Mini, and an HDMI monitor plugged in just for set-up counts too, so check the suggestion. All of them use the same settings page, backup weather source, night schedule and NWS warnings.
 
 | Screen | Recommended model | What it shows | Pi |
 |---|---|---|---|
