@@ -630,14 +630,19 @@ class Supervisor(threading.Thread):
         last_status = 0.0
         while not self.stop.is_set():
             now = time.time()
-            try:
-                self.check_link()
-                self.check_backup(now)
-                if now - last_status >= 10:
+            # Each job on its own: an error in one must not stop the others (above
+            # all the status file, which is how the settings page knows we're alive).
+            for job in (self.check_link, lambda: self.check_backup(now)):
+                try:
+                    job()
+                except Exception:
+                    log.exception("supervisor error")
+            if now - last_status >= 10:
+                try:
                     self.write_status(now)
                     last_status = now
-            except Exception:
-                log.exception("supervisor error")
+                except Exception:
+                    log.exception("couldn't write the status file")
             self.stop.wait(3)
         self.stop_link()
 

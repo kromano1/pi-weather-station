@@ -407,3 +407,16 @@ def test_display_keeps_running_when_the_touch_pads_cant_be_watched(tmp_path):
     hat = type("Hat", (), {"touch": type("T", (), {"A": Pad(), "B": Pad(), "C": Pad()})})
     d = display.Display(DisplayConfig("imperial", 40, 32, 22, 7, 300), SettingsStore(tmp_path), rh=hat)
     assert d.buttons is False
+
+
+def test_status_is_written_even_when_another_supervisor_job_fails(tmp_path, monkeypatch):
+    d = make_display(DisplaySettings())
+    sup = display.Supervisor(d, ConnectionStore(tmp_path, dict(ENV, MQTT_HOST="")), tmp_path)
+
+    def boom(*a):
+        raise ValueError("bad settings")
+
+    monkeypatch.setattr(sup, "check_backup", boom)
+    monkeypatch.setattr(sup.stop, "wait", lambda t: sup.stop.set())   # one pass only
+    sup.run()
+    assert (tmp_path / "display_status.json").exists()
