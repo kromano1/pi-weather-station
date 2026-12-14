@@ -480,6 +480,7 @@ class Display(Feed):
         self.rh = rh
         self.text_level: int | None = None
         self.buttons = self._setup_buttons(rh)
+        self.leds_ok = True
 
     def _setup_buttons(self, rh) -> bool:
         """Wire up the A/B/C touch pads. If the GPIO library can't watch the pins
@@ -547,6 +548,30 @@ class Display(Feed):
         disp.show()
 
     def leds(self, d, stale: bool, bright: float, warning: bool = False, backup: bool = False):
+        """Set the 7 LEDs. If they can't be driven, say why once and carry on without
+        them: the readings matter more than the LEDs."""
+        if not getattr(self, "leds_ok", True):
+            return
+        try:
+            self._leds(d, stale, bright, warning, backup)
+        except Exception as e:   # noqa: BLE001 - lgpio.error isn't an OSError
+            self.leds_ok = False
+            self._forget_led_exit()
+            spi = os.path.exists("/dev/spidev0.0")
+            log.error("can't drive the Rainbow HAT's LEDs (%s); carrying on without them.%s", e,
+                      " SPI is on, and its driver holds GPIO 8, 10 and 11, which the LEDs use:"
+                      " turn it off with 'sudo raspi-config nonint do_spi 1' and reboot"
+                      " (sudo ./install.sh --upgrade does this)." if spi else "")
+
+    def _forget_led_exit(self):
+        """The LED library blanks the LEDs when Python exits; with the pins unusable that
+        only prints another traceback, so drop it."""
+        import atexit
+        mod = sys.modules.get("rainbowhat.apa102")
+        if mod is not None and hasattr(mod, "_exit"):
+            atexit.unregister(mod._exit)
+
+    def _leds(self, d, stale: bool, bright: float, warning: bool, backup: bool):
         rb = self.rh.rainbow
         if bright == 0:
             rb.clear()
@@ -602,7 +627,8 @@ class Display(Feed):
     def close(self):
         """Blank the display and LEDs on the way out. Never raises: an error here
         would hide whatever made the program stop."""
-        for part in (self.rh.display, self.rh.rainbow):
+        parts = (self.rh.display, self.rh.rainbow) if getattr(self, "leds_ok", True) else (self.rh.display,)
+        for part in parts:
             try:
                 part.clear()
                 part.show()

@@ -420,11 +420,37 @@ apt_install() {
 
 enable_i2c() {
   if command -v raspi-config >/dev/null; then
-    info "Turning on I2C$([[ $ROLE == display || ${LOCAL_DISPLAY:-0} == 1 ]] && echo ' and SPI (for the screen)')"
+    info "Turning on I2C"
     raspi-config nonint do_i2c 0 || warn "Couldn't enable I2C automatically; use raspi-config."
-    [[ $ROLE == display || ${LOCAL_DISPLAY:-0} == 1 ]] && { raspi-config nonint do_spi 0 || true; }
   else
     warn "raspi-config not found; make sure I2C is enabled."
+  fi
+  set_spi_for_screen
+}
+
+# SPI: on for the screens that use it (Inky, Display HAT Mini, Waveshare e-paper), and
+# OFF for the Rainbow HAT, whose LEDs are driven on GPIO 8, 10 and 11: SPI's own pins,
+# which the SPI driver holds while it's on (with rpi-lgpio the LEDs then fail with
+# "GPIO not allocated"). Other screens leave SPI as it is. Takes effect after a reboot.
+set_spi_for_screen() {
+  [[ $ROLE == display || ${LOCAL_DISPLAY:-0} == 1 ]] || return 0
+  command -v raspi-config >/dev/null || return 0
+  local want
+  case ${DISPLAY_TYPE:-rainbowhat} in
+    rainbowhat) want=1 ;;                 # raspi-config: 1 = off
+    inky|lcd|waveshare213) want=0 ;;      # 0 = on
+    *) return 0 ;;
+  esac
+  [[ $(raspi-config nonint get_spi 2>/dev/null) == "$want" ]] && return 0
+  if [[ $want == 1 ]]; then
+    info "Turning SPI off: the Rainbow HAT's LEDs use its pins (GPIO 8, 10 and 11)"
+  else
+    info "Turning on SPI (for the screen)"
+  fi
+  if raspi-config nonint do_spi "$want"; then
+    SPI_REBOOT=y
+  else
+    warn "Couldn't change SPI automatically; use sudo raspi-config (Interface Options, SPI)."
   fi
 }
 
@@ -918,6 +944,7 @@ summary() {
   fi
   info "Manage it with: sudo weatherctl status | logs | passwd | backup | exports | reconfigure"
   [[ ${NEEDS_REBOOT:-n} == y ]] && warn "Reboot to apply the CPU and radio changes: sudo reboot"
+  [[ ${SPI_REBOOT:-n} == y ]] && warn "Reboot to apply the SPI change for the screen: sudo reboot"
   echo
 }
 
@@ -954,6 +981,7 @@ upgrade() {
   create_user         # makes sure the folders and groups are right
   install_app
   install_units
+  set_spi_for_screen   # earlier versions turned SPI on for the Rainbow HAT too
   if [[ -f /etc/mosquitto/weather.acl ]]; then   # this Pi runs the broker: new topics
     MQTT_TOPIC=$(old MQTT_TOPIC weather/outdoor)
     write_acl
@@ -965,6 +993,8 @@ upgrade() {
   bold "Upgraded to $APP_VERSION in about $mins min."
   info "Check it with: sudo weatherctl status    Logs: sudo weatherctl logs"
   info "Change settings with: sudo weatherctl reconfigure"
+  [[ ${SPI_REBOOT:-n} == y ]] && warn "Reboot to apply the SPI change for the screen: sudo reboot"
+  return 0
 }
 
 main() {

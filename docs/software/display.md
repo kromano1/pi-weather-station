@@ -39,6 +39,8 @@ Upside down? Add `DISPLAY_FLIP=1` to `/etc/weather/weather.conf` and run `sudo s
 
 Units follow the settings page: °F, mph and inHg, or °C, m/s and hPa (the Rainbow HAT shows hPa either way). If the chosen screen can't be started (not fitted, I2C or SPI off), the display keeps the readings and backup source going without it, and the settings page's Status card says **Screen not working** with the reason.
 
+**SPI and the Rainbow HAT.** The Inky, Display HAT Mini and Waveshare e-paper need SPI, and the installer turns it on for them. The Rainbow HAT needs it **off**: its LEDs are driven on GPIO 8, 10 and 11, which are SPI's own pins, and the SPI driver holds them while it's on. The installer and `--upgrade` turn it off for the Rainbow HAT and ask for a reboot. If the LEDs still can't be driven, the display carries on without them and its log says why.
+
 Only the Rainbow HAT has a buzzer, so the gust and frost alert questions and the Buzzer card are for it alone; the other screens show NWS warnings in a red bar.
 
 ## What the LEDs mean
