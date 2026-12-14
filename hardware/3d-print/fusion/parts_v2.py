@@ -223,7 +223,10 @@ def anemometer_adapter():
 
 PIN_R = 1.0          # locating pins for the 2.75 mm holes: 2.0 mm, loose enough as printed
 SCREW_HEAD_R = 3.1   # clears an M2.5 pan or cheese head (up to ~5.5 mm across, 2.5 mm tall)
-HOOK_GAP = 0.3       # back hook underside above the HAT (room to tuck the edge in)
+HOOK_GAP = 0.8       # back hook underside above the HAT: room to tuck the edge in at an angle,
+                     # allowing for the underside sagging a little as it prints (was 0.3: too tight)
+HOOK_DEPTH = 1.8     # how far the hook reaches in from the back wall (over 1.3 mm of the HAT)
+HOOK_LEAD = 1.0      # 45-degree lead-in on the hook's lower front edge
 SNAP_CATCH = 2.2     # snap tab catch depth: reaches 1.2 mm over the HAT's edge
 SNAP_SLOT = 1.2      # slots that free the snap tabs from the wall
 
@@ -270,9 +273,12 @@ def display_tray():
     b = U(b, bx(wt, ox + 2.3, fl, hat_bottom, wt, oz + 8))
     # Fitting: tuck the HAT's back edge under the back hook, then press the front down
     # until the two snap tabs click over it. To take it out, push the tabs outwards.
-    # Back hook: flat underside just above the HAT, the full width of the back wall.
+    # Back hook: flat underside just above the HAT, the full width of the back wall, with
+    # a lead-in on its lower front edge so the HAT's edge rides in under it.
     back_z = wt + IL
-    b = U(b, bx(wt, wt + IW, hat_top + HOOK_GAP, top, back_z - 2.5, back_z))
+    hook_y, hook_z = hat_top + HOOK_GAP, back_z - HOOK_DEPTH
+    b = U(b, D(bx(wt, wt + IW, hook_y, top, hook_z, back_z),
+               diamond_x(hook_y, hook_z, wt - 1, wt + IW + 1, HOOK_LEAD)))
     # Snap tabs: a piece of wall cut free on both sides by slots, so it bends outwards,
     # with a 45-degree catch at the top: the HAT's edge pushes the ramp out of the way,
     # then the flat underside holds it down.

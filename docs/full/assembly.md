@@ -122,7 +122,7 @@ Works with a Pi Zero W, Zero WH or Zero 2 W (it needs a GPIO header: the WH has 
 
 1. Plug the Zero's header into the HAT. If you've screwed the two together through their back corner holes (screws and standoffs, as in Pimoroni's kit), leave them in: the two back posts are rings, so the screw heads sit inside them while the Zero rests on the rims.
 2. Hold the pair with the touch pads toward you. The Zero's micro-USB ports then face the wide opening in the front wall, and its SD card the opening in the left wall.
-3. Tilt the pair so the front is raised a little (about the thickness of a finger, 6–8 mm), and slide the HAT's back edge in under the hook along the back wall.
+3. Tilt the pair so the front is raised a little (about the thickness of a finger, 6–8 mm, or up to about 15 mm), and slide the HAT's back edge in under the hook along the back wall. It should go in without forcing; the hook's angled lower edge guides it under. (Trays printed before the hook was loosened, in 1.3.0 and earlier, are a tight fit here: reprint `display-tray.stl`.)
 4. Swing the front down. The Zero's front holes drop onto the two short pins (2 mm, a loose fit), the HAT's front corners sit on the tall post and the corner block, and the two snap tabs (front-left corner and right side, behind the display) click over the HAT's edges. The HAT's 14-pin header, its touch pads and the screw heads stay uncovered.
 5. Power it through the front opening. The SD card comes straight out through the left opening without taking anything apart.
 6. To take it out, push the two snap tabs outwards with a fingernail, lift the front and slide the back edge out from under the hook.
