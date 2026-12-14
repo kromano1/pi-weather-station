@@ -98,6 +98,13 @@
       <p class="dial-value"><span id="c-cpu">–</span><small id="c-cpu-unit">°C</small></p></div>
     <p class="sub" id="c-throttle">–</p>
   </article>
+  {% elif id == 'indoor' %}
+  <article class="card meter" data-card="indoor">
+    <header><h3>{{ icon('thermo') }} Indoors</h3><span class="chip" id="c-in-age">–</span></header>
+    <p class="big"><span id="c-in-temp">–</span><small id="c-in-unit"></small></p>
+    <p class="sub">Pressure <b id="c-in-pres">–</b> · <b id="c-in-diff">–</b></p>
+    <p class="sub muted" id="c-in-note">From the indoor display's Rainbow HAT.</p>
+  </article>
   {% endif %}
 {% endfor %}
 </section>

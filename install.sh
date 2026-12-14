@@ -650,32 +650,7 @@ setup_broker() {
       fi )
     mosquitto_passwd -U /etc/mosquitto/weather.passwd   # hash in place
   fi
-  cat > /etc/mosquitto/weather.acl <<EOF
-user station
-topic write ${MQTT_TOPIC}
-topic write ${MQTT_TOPIC}/status
-topic write ${MQTT_TOPIC}/forecast
-topic write homeassistant/#
-topic read ${MQTT_TOPIC}/lite
-$([[ ${LOCAL_DISPLAY:-0} == 1 ]] && printf '%s\n' "# The Rainbow HAT display on this Pi reads with the station's login." \
-  "topic read ${MQTT_TOPIC}" "topic read ${MQTT_TOPIC}/status" "topic read ${MQTT_TOPIC}/forecast")
-
-# The Lite sensor node may only send raw readings (unused without one).
-user lite
-topic write ${MQTT_TOPIC}/lite
-
-user display
-topic read ${MQTT_TOPIC}
-topic read ${MQTT_TOPIC}/status
-topic read ${MQTT_TOPIC}/forecast
-
-# Only used if a 'homeassistant' login is created with 'weatherctl exports'.
-user homeassistant
-topic read ${MQTT_TOPIC}
-topic read ${MQTT_TOPIC}/status
-topic read ${MQTT_TOPIC}/forecast
-topic readwrite homeassistant/#
-EOF
+  write_acl
   chown root:mosquitto /etc/mosquitto/weather.passwd /etc/mosquitto/weather.acl
   chmod 0640 /etc/mosquitto/weather.passwd /etc/mosquitto/weather.acl
   install -d -m 0750 -o mosquitto -g mosquitto /etc/mosquitto/certs
@@ -684,6 +659,44 @@ EOF
   install -m 0644 "$SRC_DIR/mosquitto/weather.conf" /etc/mosquitto/conf.d/weather.conf
   systemctl enable mosquitto >/dev/null 2>&1
   systemctl restart mosquitto
+}
+
+# The broker's permissions: who may send and read which topics. Written by a fresh
+# install and by --upgrade (so new topics reach existing stations).
+write_acl() {
+  cat > /etc/mosquitto/weather.acl <<EOF
+user station
+topic write ${MQTT_TOPIC}
+topic write ${MQTT_TOPIC}/status
+topic write ${MQTT_TOPIC}/forecast
+topic write homeassistant/#
+topic read ${MQTT_TOPIC}/lite
+topic read ${MQTT_TOPIC}/indoor
+$([[ ${LOCAL_DISPLAY:-0} == 1 ]] && printf '%s\n' "# The indoor display on this Pi reads (and sends its indoor readings) with the station's login." \
+  "topic read ${MQTT_TOPIC}" "topic read ${MQTT_TOPIC}/status" "topic read ${MQTT_TOPIC}/forecast" \
+  "topic write ${MQTT_TOPIC}/indoor")
+
+# The Lite sensor node may only send raw readings (unused without one).
+user lite
+topic write ${MQTT_TOPIC}/lite
+
+# The indoor display reads the readings and sends its Rainbow HAT's indoor readings.
+user display
+topic read ${MQTT_TOPIC}
+topic read ${MQTT_TOPIC}/status
+topic read ${MQTT_TOPIC}/forecast
+topic write ${MQTT_TOPIC}/indoor
+
+# Only used if a 'homeassistant' login is created with 'weatherctl exports'.
+user homeassistant
+topic read ${MQTT_TOPIC}
+topic read ${MQTT_TOPIC}/status
+topic read ${MQTT_TOPIC}/forecast
+topic read ${MQTT_TOPIC}/indoor
+topic readwrite homeassistant/#
+EOF
+  chown root:mosquitto /etc/mosquitto/weather.acl
+  chmod 0640 /etc/mosquitto/weather.acl
 }
 
 setup_firewall() {
@@ -920,6 +933,11 @@ upgrade() {
   create_user         # makes sure the folders and groups are right
   install_app
   install_units
+  if [[ -f /etc/mosquitto/weather.acl ]]; then   # this Pi runs the broker: new topics
+    MQTT_TOPIC=$(old MQTT_TOPIC weather/outdoor)
+    write_acl
+    systemctl restart mosquitto && info "Broker permissions updated (indoor readings)"
+  fi
   setup_kiosk
   local mins=$(( (SECONDS - INSTALL_START + 30) / 60 ))
   echo

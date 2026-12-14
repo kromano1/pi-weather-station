@@ -14,6 +14,10 @@ FALLBACK_AFTER minutes, the display shows readings for LATITUDE/LONGITUDE from
 Open-Meteo (free, worldwide) or the US National Weather Service instead. With
 BACKUP_FIRST it's the other way round: the online source is shown normally and the
 station only when the online source can't be reached.
+
+Indoor sensor (Rainbow HAT only): the HAT's BMP280 is read once a minute, corrected
+by INDOOR_OFFSET_C (it sits just above the Pi Zero and reads warm), shown on the
+"inside" page and, with INDOOR_SEND, sent to the station to be logged.
 """
 from __future__ import annotations
 
@@ -69,6 +73,8 @@ class DisplaySettings:
     latitude: float | None = None     # backup source location
     longitude: float | None = None
     place: str = ""                   # name shown for that location
+    indoor_send: bool = True          # send the HAT's BMP280 readings to the station
+    indoor_offset_c: float = 0.0      # added to the BMP280's temperature (it reads warm)
 
 
 # name: (type, min, max) for numbers; tuple of choices for strings
@@ -93,6 +99,8 @@ _RULES = {
     "latitude": ("optional", -90.0, 90.0),
     "longitude": ("optional", -180.0, 180.0),
     "place": ("text", 60),
+    "indoor_send": (bool,),
+    "indoor_offset_c": (float, -15.0, 15.0),
 }
 
 

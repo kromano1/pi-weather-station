@@ -239,8 +239,9 @@ def create_app(cfg: WebConfig | None = None, testing: bool = False) -> Flask:
         metric = s.units == "metric"
         gust = round(s.gust_alert_mph / 2.23694, 1) if metric else s.gust_alert_mph
         frost = round((s.frost_alert_f - 32) * 5 / 9, 1) if metric else s.frost_alert_f
+        offset = s.indoor_offset_c if metric else round(s.indoor_offset_c * 9 / 5, 1)
         return render_template("display.html", s=s, errors=set(form_errors), now_level=level,
-                               gust=f"{gust:g}", frost=f"{frost:g}",
+                               gust=f"{gust:g}", frost=f"{frost:g}", indoor_offset=f"{offset:g}",
                                levels=display_settings.LEVEL_NAMES,
                                hours=[f"{h:02d}:00" for h in range(24)],
                                page_names=display_settings.PAGES,
@@ -260,6 +261,7 @@ def create_app(cfg: WebConfig | None = None, testing: bool = False) -> Flask:
 
     SETTING_FIELDS = ("units", "brightness", "dim_brightness", "quiet_start", "quiet_end", "night_mode",
                       "dim_before", "wake_seconds", "page_seconds", "gust_alert_mph", "frost_alert_f",
+                      "indoor_offset_c",
                       "stale_minutes", "fallback", "fallback_after", "latitude", "longitude", "place")
 
     def form_changes(f) -> dict:
@@ -271,6 +273,14 @@ def create_app(cfg: WebConfig | None = None, testing: bool = False) -> Flask:
             changes["pages"] = f.getlist("pages")
         if "backup_shown" in f:
             changes["backup_first"] = "backup_first" in f
+        if "indoor_shown" in f:
+            changes["indoor_send"] = "indoor_send" in f
+            # entered in the display's units (a difference: °F = °C x 9/5), stored in °C
+            try:
+                if f.get("indoor_units") == "imperial":
+                    changes["indoor_offset_c"] = round(float(changes["indoor_offset_c"]) * 5 / 9, 2)
+            except (KeyError, ValueError):
+                pass   # reported by validate() below
         # Alerts are entered in the display's units; stored as mph / °F.
         try:
             if f.get("alert_units") == "metric":
@@ -492,8 +502,11 @@ def create_app(cfg: WebConfig | None = None, testing: bool = False) -> Flask:
         now = int(time.time())
         midnight = int(datetime.now().replace(hour=0, minute=0, second=0, microsecond=0).timestamp())
         trend = db.pressure_trend_3h(conn, cur)
+        inside = db.latest_indoor(conn, max_age=900, now=now)
+        if inside:
+            inside["age_seconds"] = now - inside["ts"]
         return jsonify(latest=cur, today=db.summary_since(conn, midnight),
-                       pressure_trend_3h=trend, age_seconds=now - cur["ts"])
+                       pressure_trend_3h=trend, age_seconds=now - cur["ts"], indoor=inside)
 
     @app.get("/api/forecast")
     @login_required

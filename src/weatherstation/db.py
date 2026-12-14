@@ -25,6 +25,11 @@ CREATE TABLE IF NOT EXISTS readings (
     battery_v       REAL,
     battery_pct     REAL
 );
+CREATE TABLE IF NOT EXISTS indoor (
+    ts              INTEGER PRIMARY KEY,
+    temp_c          REAL,
+    pressure_hpa    REAL
+);
 """
 
 # Columns added after the first release, created on older databases at startup.
@@ -72,8 +77,43 @@ def insert(conn: sqlite3.Connection, ts: int, values: dict) -> None:
 def prune(conn: sqlite3.Connection, retention_days: int) -> int:
     cutoff = int(time.time()) - retention_days * 86400
     cur = conn.execute("DELETE FROM readings WHERE ts < ?", (cutoff,))
+    conn.execute("DELETE FROM indoor WHERE ts < ?", (cutoff,))
     conn.commit()
     return cur.rowcount
+
+
+# ---- indoor readings: the Rainbow HAT's BMP280, sent by the indoor display ----------
+def insert_indoor(conn: sqlite3.Connection, ts: int, temp_c, pressure_hpa) -> None:
+    conn.execute("INSERT OR REPLACE INTO indoor (ts, temp_c, pressure_hpa) VALUES (?, ?, ?)",
+                 (ts, temp_c, pressure_hpa))
+    conn.commit()
+
+
+def latest_indoor(conn: sqlite3.Connection, max_age: int | None = None, now: int | None = None) -> dict | None:
+    try:
+        row = conn.execute("SELECT * FROM indoor ORDER BY ts DESC LIMIT 1").fetchone()
+    except sqlite3.OperationalError:     # no indoor table yet (publisher not restarted)
+        return None
+    if row is None:
+        return None
+    if max_age is not None and (int(time.time()) if now is None else now) - row["ts"] > max_age:
+        return None
+    return dict(row)
+
+
+def indoor_history(conn: sqlite3.Connection, range_name: str, now: int | None = None) -> dict:
+    """Indoor temperature and pressure, bucketed like history()."""
+    if range_name not in RANGES:
+        raise ValueError(range_name)
+    span, bucket = RANGES[range_name]
+    now = int(time.time()) if now is None else now
+    try:
+        rows = conn.execute(
+            f"SELECT (ts / {bucket}) * {bucket} AS t, AVG(temp_c) AS temp_c, AVG(pressure_hpa) AS pressure_hpa "
+            "FROM indoor WHERE ts >= ? GROUP BY t ORDER BY t", (now - span,)).fetchall()
+    except sqlite3.OperationalError:
+        return {}
+    return {int(r["t"]): (r["temp_c"], r["pressure_hpa"]) for r in rows}
 
 
 def latest(conn: sqlite3.Connection) -> dict | None:
@@ -132,6 +172,11 @@ def history(conn: sqlite3.Connection, range_name: str, now: int | None = None) -
         for k in keys:
             v = r[k]
             out[k].append(round(v, 2) if isinstance(v, float) else v)
+    inside = indoor_history(conn, range_name, now)
+    out["indoor_temp_c"] = [None if t not in inside or inside[t][0] is None else round(inside[t][0], 2)
+                            for t in out["t"]]
+    # buckets with an indoor reading but no outdoor one (the station was down) are left
+    # out: the charts follow the outdoor readings
     out["bucket_seconds"] = bucket
     return out
 

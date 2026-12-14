@@ -23,5 +23,11 @@
         {% elif st.backup.updated %}updated {{ st.backup.updated|ago }}
         {% elif s.backup_first %}starting{% else %}standing by (used after {{ s.fallback_after }} min without station data){% endif %}</dd>
     {% endif %}
+    {% if st.indoor %}
+    {% set imp = s.units == 'imperial' %}
+    <dt>Indoors (HAT sensor)</dt>
+    <dd>{% if st.indoor.temp_c is not none %}{{ '%.1f'|format(st.indoor.temp_c * 9 / 5 + 32 if imp else st.indoor.temp_c) }} {{ '°F' if imp else '°C' }}{% if st.indoor.raw_temp_c is not none and s.indoor_offset_c %} <span class="muted">(sensor {{ '%.1f'|format(st.indoor.raw_temp_c * 9 / 5 + 32 if imp else st.indoor.raw_temp_c) }})</span>{% endif %}{% endif %}{% if st.indoor.pressure_hpa is not none %}, {{ '%.1f'|format(st.indoor.pressure_hpa) }} hPa{% endif %}
+        · {% if not s.indoor_send %}not sent to the station{% elif st.indoor.sent %}sent to the station {{ st.indoor.sent|ago }}{% else %}<span class="chip warn">not sent yet (station not connected)</span>{% endif %}</dd>
+    {% endif %}
   </dl>
   {% endif %}

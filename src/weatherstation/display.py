@@ -60,6 +60,7 @@ LITE_STALE_SECONDS = 900
 STATUS_FILE = "display_status.json"
 BACKUP_EVERY = 600         # seconds between backup-source fetches
 BACKUP_RETRY = 120         # after a failed fetch
+INDOOR_EVERY = 60          # seconds between indoor (BMP280) readings
 BACKUP_MAX_AGE = 3600      # backup readings older than this aren't shown
 BACKUP_FIRST_MAX_AGE = 1500  # ...or this, when the backup is the main source
 STATION_FORECAST_AGE = 2 * 3600
@@ -313,6 +314,7 @@ class Feed:
         self.lock = threading.Lock()
         self.data: dict | None = None
         self.rx = 0.0
+        self.indoor: dict | None = None      # {"ts", "temp_c", "pressure_hpa"}, corrected
         self.page = 0
         self.pinned = False
         self.units = self.settings.units
@@ -326,6 +328,17 @@ class Feed:
     def beep(self, kind: str) -> None:
         """Sound an alarm: 'alert' (gust or frost) or 'warning' (NWS). Screens without
         a buzzer leave this alone; the warning still shows on screen."""
+
+    def read_indoor(self) -> dict | None:
+        """The screen's own temperature/pressure sensor, raw: {"temp_c", "pressure_hpa"}.
+        Only the Rainbow HAT has one (a BMP280)."""
+        return None
+
+    def indoor_temp(self, now: float | None = None) -> float | None:
+        """Current corrected indoor temperature, or None."""
+        now = time.time() if now is None else now
+        i = self.indoor
+        return i["temp_c"] if i and i["temp_c"] is not None and now - i["ts"] <= 300 else None
 
     # Button actions shared by the screens that have buttons.
     def toggle_pin(self):
@@ -492,6 +505,22 @@ class Display(Feed):
     def _press_c(self, *_):
         self.wake_or_dim()
 
+    def read_indoor(self) -> dict | None:
+        """The HAT's BMP280. Its library reads the result a byte at a time, so a reading
+        can now and then mix two measurements: take the middle of three."""
+        from .indoor import median3
+        temps, pressures = [], []
+        for _ in range(3):
+            try:
+                temps.append(self.rh.weather.temperature())
+                pressures.append(self.rh.weather.pressure())
+            except (OSError, ValueError):
+                temps.append(None)
+                pressures.append(None)
+            time.sleep(0.05)
+        t, p = median3(temps), median3(pressures)
+        return None if t is None and p is None else {"temp_c": t, "pressure_hpa": p}
+
     def beep(self, kind: str) -> None:
         notes = ((84, 0.15),) if kind == "alert" else ((88, 0.25), (81, 0.25))
         for _ in range(3):
@@ -556,12 +585,7 @@ class Display(Feed):
             if stale:
                 self.show("OLD")
                 time.sleep(2)
-            inside = None
-            if "inside" in s.pages:
-                try:
-                    inside = rh.weather.temperature()
-                except OSError:
-                    pass
+            inside = self.indoor_temp() if "inside" in s.pages else None
             backup_page = f["source"] == "backup" and not f["first"]
             ps = pages(d, f["fahrenheit"], inside, fc, s.pages, backup_page)
             with self.lock:
@@ -599,6 +623,8 @@ class Supervisor(threading.Thread):
         self.link = {"host": "", "topic": "", "connected": False, "error": "", "since": None}
         self.bk = {"provider": "", "place": "", "updated": None, "error": "", "next": 0.0, "key": None}
         self.cache: dict = {}
+        self.indoor_next = 0.0
+        self.indoor_sent: float | None = None
         self.gen = 0          # bumped on each reconnect; callbacks from older clients are ignored
         self.stop = threading.Event()
 
@@ -684,6 +710,26 @@ class Supervisor(threading.Thread):
             self.bk.update(error=str(e)[:160], next=now + BACKUP_RETRY)
             log.warning("backup source %s: %s", self.bk["provider"], e)
 
+    # ---- indoor sensor (Rainbow HAT BMP280) ------------------------------------------
+    def check_indoor(self, now: float):
+        """Once a minute: read the screen's own sensor, correct the temperature, keep it
+        for the inside page, and send it to the station to be logged."""
+        if now < self.indoor_next:
+            return
+        self.indoor_next = now + INDOOR_EVERY
+        d = self.disp
+        raw = d.read_indoor()
+        if raw is None:
+            return
+        s = d.store.load()
+        t, p = raw.get("temp_c"), raw.get("pressure_hpa")
+        reading = {"temp_c": None if t is None else round(t + s.indoor_offset_c, 2),
+                   "pressure_hpa": None if p is None else round(p, 2)}
+        d.indoor = {"ts": now, **reading, "raw_temp_c": None if t is None else round(t, 2)}
+        if s.indoor_send and self.client is not None and self.link["connected"] and d.topic:
+            self.client.publish(f"{d.topic}/indoor", json.dumps(reading), qos=1, retain=True)
+            self.indoor_sent = now
+
     def write_status(self, now: float):
         from .auth import _write_private
         d = self.disp
@@ -694,12 +740,15 @@ class Supervisor(threading.Thread):
         except Exception as e:   # noqa: BLE001 - the status matters more than the view
             log.debug("couldn't build the view: %s", e)
             shown = None
+        ind = getattr(d, "indoor", None)
         status = {"ts": int(now), "source": d.source, "view": shown,
                   "display_type": d.cfg.display_type,
                   "screen_error": getattr(d, "screen_error", "") or "",
                   "station": {**self.link, "last_message": int(d.rx) if d.rx else None},
                   "backup": {k: self.bk[k] for k in ("provider", "place", "updated", "error")},
-                  "backup_active": d.source == "backup"}
+                  "backup_active": d.source == "backup",
+                  "indoor": ({**ind, "sent": int(self.indoor_sent) if self.indoor_sent else None}
+                             if ind else None)}
         try:
             _write_private(self.status_path, json.dumps(status).encode())
         except OSError as e:
@@ -711,7 +760,7 @@ class Supervisor(threading.Thread):
             now = time.time()
             # Each job on its own: an error in one must not stop the others (above
             # all the status file, which is how the settings page knows we're alive).
-            for job in (self.check_link, lambda: self.check_backup(now)):
+            for job in (self.check_link, lambda: self.check_backup(now), lambda: self.check_indoor(now)):
                 try:
                     job()
                 except Exception:

@@ -21,6 +21,7 @@ CARDS = {
     "pressure": "Barometer",
     "air": "Air quality",
     "health": "Station health",
+    "indoor": "Indoors (Rainbow HAT sensor)",
 }
 CHARTS = {
     "outlook": "Next 48 hours (NWS temperature and precipitation chance)",

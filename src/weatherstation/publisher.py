@@ -16,11 +16,55 @@ import socket
 import time
 from pathlib import Path
 
-from . import db, forecast
+from . import db, forecast, indoor
 from .config import ConfigError, StationConfig
 from .sensors import Sensors, cpu_temp_c, sea_level_hpa, throttled_flags, volts_to_ms
 
 log = logging.getLogger("weather-publisher")
+
+
+class IndoorReadings:
+    """Indoor readings from the display's Rainbow HAT (MQTT_TOPIC/indoor). They arrive
+    in the MQTT thread, which stores them with its own database connection (SQLite
+    connections stay in the thread that opened them), and keeps the latest so the
+    main loop can use the indoor pressure while the outdoor barometer isn't answering."""
+
+    def __init__(self, db_path: Path):
+        self.db_path = db_path
+        self.conn = None
+        self.latest: tuple[float, dict] | None = None    # (time, reading)
+        self.standing_in = False
+
+    def receive(self, payload: bytes, now: float | None = None) -> bool:
+        now = time.time() if now is None else now
+        r = indoor.parse(payload)
+        if r is None:
+            log.warning("ignored a malformed indoor reading (%d bytes)", len(payload))
+            return False
+        self.latest = (now, r)
+        try:
+            if self.conn is None:
+                self.conn = db.connect(self.db_path)
+            db.insert_indoor(self.conn, int(now), r["temp_c"], r["pressure_hpa"])
+        except Exception:   # keep the link up if the disk hiccups
+            log.exception("couldn't store an indoor reading")
+        return True
+
+    def fill_pressure(self, env: dict, now: float | None = None) -> dict:
+        """With no outdoor pressure, use a current indoor one (air pressure is the same
+        indoors; the two Pis' heights differ a little, about 0.12 hPa a metre)."""
+        now = time.time() if now is None else now
+        latest = self.latest
+        fresh = latest is not None and abs(now - latest[0]) <= indoor.FRESH and latest[1]["pressure_hpa"] is not None
+        if env.get("pressure_hpa") is None and fresh:
+            if not self.standing_in:
+                log.warning("outdoor barometer not answering: using the indoor display's pressure")
+                self.standing_in = True
+            return {**env, "pressure_hpa": latest[1]["pressure_hpa"]}
+        if env.get("pressure_hpa") is not None and self.standing_in:
+            log.info("outdoor barometer back")
+            self.standing_in = False
+        return env
 
 
 def _finite(v):
@@ -116,6 +160,8 @@ def main() -> None:
     conn = db.connect(cfg.db_path)
     lite_topic = f"{cfg.mqtt.topic}/lite"
     lite_inbox: queue.Queue[bytes] = queue.Queue(maxsize=1000)
+    indoor_topic = f"{cfg.mqtt.topic}/{indoor.SUFFIX}"
+    inside = IndoorReadings(cfg.db_path)
 
     client = None
     if cfg.mqtt.enabled:
@@ -132,6 +178,7 @@ def main() -> None:
             if source == "lite":
                 c.subscribe(lite_topic, qos=1)
                 log.info("waiting for Lite node readings on %s", lite_topic)
+            c.subscribe(indoor_topic, qos=1)       # the indoor display's BMP280, if it sends
             c.publish(status_topic, "online", qos=1, retain=True)
             for topic, payload in discovery:
                 c.publish(topic, payload, qos=1, retain=True)
@@ -143,6 +190,8 @@ def main() -> None:
                     lite_inbox.put_nowait(bytes(msg.payload))
                 except queue.Full:
                     log.warning("Lite readings are arriving faster than they can be stored")
+            elif msg.topic == indoor_topic and not msg.retain:   # a retained one may be old
+                inside.receive(bytes(msg.payload))
 
         client.on_connect = on_connect
         client.on_message = on_message
@@ -182,7 +231,7 @@ def main() -> None:
                 except OSError as e:
                     log.warning("BME688 read failed: %s", e)
                     env = {}
-                yield int(time.time()), build_record(env, speeds, cfg.altitude_m)
+                yield int(time.time()), build_record(inside.fill_pressure(env), speeds, cfg.altitude_m)
     else:
         from .lite import parse_reading
 
@@ -198,7 +247,7 @@ def main() -> None:
                     log.warning("ignored a malformed Lite reading (%d bytes)", len(payload))
                     continue
                 ts, env = parsed
-                yield ts, build_record(env, [], cfg.altitude_m, host_health=False)
+                yield ts, build_record(inside.fill_pressure(env, ts), [], cfg.altitude_m, host_health=False)
 
     last_prune = 0.0
     for ts, rec in readings():

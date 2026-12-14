@@ -288,6 +288,23 @@
       el.classList.toggle("lite-hidden", lite);
     });
 
+    // indoors: the indoor display's Rainbow HAT (BMP280), when it sends
+    if ($("c-in-temp")) {
+      var I = data.indoor;
+      setText("c-in-temp", I && I.temp_c != null ? fmt(t(I.temp_c), 1) : "–");
+      setText("c-in-unit", I && I.temp_c != null ? tUnit() : "");
+      setText("c-in-pres", I && I.pressure_hpa != null ? fmt(p(I.pressure_hpa), P[1]) + " " + P[2] : "–");
+      // indoors minus outdoors, so a big gap (a window open, the heating off) stands out
+      var diff = I && I.temp_c != null && L.temp_c != null ? t(I.temp_c) - t(L.temp_c) : null;
+      var r = diff == null ? null : Math.round(diff);
+      setText("c-in-diff", r == null ? "–" : r === 0 ? "same as outside" :
+        Math.abs(r) + "° " + (r > 0 ? "warmer" : "colder") + " than outside");
+      setChip("c-in-age", I ? (I.age_seconds < 90 ? "Live" : Math.round(I.age_seconds / 60) + " min ago") : "No readings",
+        I ? (I.age_seconds < 180 ? "good" : "") : "warn");
+      setText("c-in-note", I ? "From the indoor display's Rainbow HAT (pressure at the display, not sea level)." :
+        "Nothing in the last 15 minutes. A Rainbow HAT display sends these once a minute.");
+    }
+
     // health: a Lite node reports its battery instead of a CPU temperature
     if (lite) {
       // The node sends a percentage worked out for its battery type (Li-ion or AA lithium);
@@ -486,6 +503,9 @@
       tempSets.push(series(x, h.temp_min.map(t), "Low", rgba(c.a, 0), { noFill: true, hideLegend: true, borderWidth: 0 }));
       tempSets.push(series(x, h.temp_max.map(t), "High", rgba(c.a, 0), { noFill: true, hideLegend: true, borderWidth: 0,
         fill: "-1", backgroundColor: rgba(c.a, 0.12) }));
+    }
+    if ((h.indoor_temp_c || []).some(function (v) { return v != null; })) {   // the Rainbow HAT's
+      tempSets.push(series(x, h.indoor_temp_c.map(t), "Indoors", c.b, { noFill: true, borderWidth: 1.6 }));
     }
     drawChart("ch-temp", tempSets, tUnit(), x, 1, { minSpan: imp() ? 10 : 5 });
     var s = stats(temp); setText("cs-temp", s ? "Low " + fmt(s.lo, 0) + "° · High " + fmt(s.hi, 0) + "°" : "");

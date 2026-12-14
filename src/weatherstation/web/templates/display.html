@@ -139,6 +139,17 @@
       {{ number('gust_alert_mph', gust, 'Gust at or above (' ~ ('mph' if s.units == 'imperial' else 'm/s') ~ ')', 1, 200, 'any') }}
     </div>
   </section>
+
+  <section class="card">
+    <h2>{{ icon('thermo') }} Indoor sensor</h2>
+    <input type="hidden" name="indoor_shown" value="1">
+    <input type="hidden" name="indoor_units" value="{{ s.units }}">
+    <label class="check"><input type="checkbox" name="indoor_send" {% if s.indoor_send %}checked{% endif %}><span>Send the HAT's indoor temperature and pressure to the station, to log them</span></label>
+    <div class="three">
+      {{ number('indoor_offset_c', indoor_offset, 'Temperature correction (' ~ ('°F' if s.units == 'imperial' else '°C') ~ ')', -27, 27, 'any') }}
+    </div>
+    <p class="muted">The BMP280 on the HAT sits just above the Pi Zero, so it reads warm, more so under the clear cover. Put a thermometer next to it, compare after an hour, and enter the difference: for example −5 if it reads 5° high. It's read once a minute; the station keeps the readings for the dashboard and Home Assistant, and uses the pressure if its own barometer stops answering.</p>
+  </section>
   {% endif %}
 
   <div class="savebar">

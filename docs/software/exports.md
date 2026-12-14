@@ -96,7 +96,7 @@ Sent fields: temperature, humidity, dew point, sea-level pressure, wind speed an
 
 Metrics: `weather_temperature_celsius`, `weather_humidity_percent`, `weather_pressure_station_hpa`, `weather_pressure_sea_level_hpa`, `weather_wind_speed_mps`, `weather_wind_gust_mps`, `weather_gas_resistance_ohms`, `weather_cpu_temperature_celsius`, `weather_throttled_flags`, `weather_last_reading_timestamp_seconds`.
 
-**Home Assistant:** turn on MQTT discovery. If the station runs its own broker, the menu can create a `homeassistant` login (shown once). In Home Assistant add the MQTT integration with the station's hostname, port 8883, TLS with the station's CA, and that login. Eight sensors appear under one device; they show *unavailable* if the station goes offline.
+**Home Assistant:** turn on MQTT discovery. If the station runs its own broker, the menu can create a `homeassistant` login (shown once). In Home Assistant add the MQTT integration with the station's hostname, port 8883, TLS with the station's CA, and that login. Eight sensors appear under one device; they show *unavailable* if the station goes offline. With a Rainbow HAT indoor display sending indoor readings, *Indoor temperature* and *Indoor pressure* appear too (unavailable 15 minutes after the display stops sending).
 
 **Uptime Kuma:** add a *Push* monitor and paste its push URL. The station reports *up* while readings are fresh and *down* (with a message) if no new reading arrives for 10 minutes.
 

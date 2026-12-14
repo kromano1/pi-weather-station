@@ -66,7 +66,20 @@ The Pi with the screen has a **Display** page: on its own web address for a disp
 - **Readings:** units, seconds per reading, which readings to cycle through (temperature, humidity, wind, gusts, pressure, Lite battery, indoor temperature, forecast word, chance of precipitation), and how long without data before it shows `OLD`.
 - **Backup weather source:** see below.
 - **Buzzer:** the frost and gust beeps.
+- **Indoor sensor** (Rainbow HAT): whether to send its indoor readings to the station, and a temperature correction. See below.
 - **Station connection** (display-only Pi): the station's hostname or IP, port, topic, TLS, the station's CA certificate and the display login. See below.
+
+## Indoor sensor (Rainbow HAT)
+
+The Rainbow HAT has a BMP280 temperature and pressure sensor. The display reads it once a minute (three quick reads, keeping the middle one, since its library can occasionally mix two measurements), and:
+
+- shows the temperature on the **IN T** page, if that reading is ticked;
+- sends temperature and pressure to the station on `<topic>/indoor` (turn this off on the page to keep them to the display). The station logs them; the dashboard gets an **Indoors** card (temperature, pressure, how much warmer or colder than outside) and an *Indoors* line on the temperature chart; Home Assistant gets *Indoor temperature* and *Indoor pressure* sensors;
+- stands in for the outdoor barometer: if the station's BME688 stops giving a pressure, the station uses the indoor one (air pressure is the same indoors; the two Pis' heights differ a little, about 0.12 hPa a metre), and logs when it starts and stops doing so.
+
+**Temperature correction.** The BMP280 sits just above the Pi Zero, so it reads warm, more so under the clear cover. Put a thermometer next to the display, wait an hour, and enter the difference on the page (for example −5 °F if it reads 5° high). The Status card shows the corrected and raw sensor temperature. Pressure needs no correction.
+
+The station accepts indoor readings once its broker has the new permissions: upgrade the **station** as well as the display (`sudo ./install.sh --upgrade` on each). The other screens have no sensor, so they send nothing.
 
 ## Backup weather source
 

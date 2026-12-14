@@ -37,6 +37,12 @@ FORECAST_SENSORS = (
      None, "mdi:weather-snowy-rainy"),
     ("nws_alerts", "Weather alerts", "{{ value_json.alerts | length }}", None, "mdi:alert"),
 )
+# Sensors read from <topic>/indoor, sent by the indoor display's Rainbow HAT (BMP280):
+# (key, name, field, unit, device_class)
+INDOOR_SENSORS = (
+    ("indoor_temp_c", "Indoor temperature", "temp_c", "°C", "temperature"),
+    ("indoor_pressure_hpa", "Indoor pressure", "pressure_hpa", "hPa", "atmospheric_pressure"),
+)
 PREFIX_RE = re.compile(r"^[A-Za-z0-9_\-/]{1,64}$")
 
 
@@ -102,5 +108,22 @@ def discovery_messages(state_topic: str, prefix: str, hostname: str,
         if key == "nws_alerts":
             cfg["json_attributes_topic"] = f"{state_topic}/forecast"
             cfg["json_attributes_template"] = "{{ {'alerts': value_json.alerts} | tojson }}"
+        out.append((f"{prefix}/sensor/{node}/{key}/config", json.dumps(cfg, ensure_ascii=False)))
+    for key, name, field, unit, dev_class in INDOOR_SENSORS:
+        # no availability topic: the display sends these, not the station; they go
+        # unavailable 15 minutes after the display stops sending
+        cfg = {
+            "name": name,
+            "unique_id": f"pi_weather_{node}_{key}",
+            "object_id": f"{node}_{key}",
+            "state_topic": f"{state_topic}/indoor",
+            "value_template": "{{ value_json.%s }}" % field,
+            "unit_of_measurement": unit,
+            "device_class": dev_class,
+            "state_class": "measurement",
+            "expire_after": 900,
+            "icon": "mdi:home-thermometer" if field == "temp_c" else "mdi:home-analytics",
+            "device": device,
+        }
         out.append((f"{prefix}/sensor/{node}/{key}/config", json.dumps(cfg, ensure_ascii=False)))
     return out
