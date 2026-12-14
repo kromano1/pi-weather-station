@@ -1,0 +1,6 @@
+# Pimoroni Rainbow HAT library (DISPLAY_TYPE=rainbowhat), installed with --no-deps.
+# Its only dependency is RPi.GPIO. Installed by pip, the original RPi.GPIO (0.7.x) goes
+# into the venv ahead of apt's python3-rpi-lgpio and can't watch pins on newer kernels
+# ("Failed to add edge detection"), so the A/B/C touch pads stop working. apt provides
+# RPi.GPIO instead (python3-rpi-lgpio, or python3-rpi.gpio on older systems).
+rainbowhat==0.1.0

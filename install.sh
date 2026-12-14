@@ -136,7 +136,7 @@ preflight() {
   os_ids=$( [[ -r /etc/os-release ]] && . /etc/os-release && echo "${ID:-} ${ID_LIKE:-}" ) || true
   [[ " $os_ids " == *" debian "* || " $os_ids " == *" raspbian "* ]] \
     || die "This installer supports Raspberry Pi OS / Debian only."
-  for f in pyproject.toml requirements/station.txt requirements/display.txt systemd/weather-web.service weatherctl detect-screen kiosk-browser; do
+  for f in pyproject.toml requirements/station.txt requirements/display.txt requirements/display-rainbowhat.txt systemd/weather-web.service weatherctl detect-screen kiosk-browser; do
     [[ -f $SRC_DIR/$f ]] || die "Missing $f. Run install.sh from inside the extracted folder."
   done
   MODEL=$( { tr -d '\0' < /proc/device-tree/model; } 2>/dev/null || echo "unknown")
@@ -463,13 +463,26 @@ create_user() {
   install -d -m 0750 -o root -g "$SVC_USER" "$CONF_DIR"
 }
 
+# True if pip put the original RPi.GPIO inside the venv itself (not apt's, which the
+# venv also sees): that copy would be imported ahead of apt's rpi-lgpio.
+venv_has_pip_gpio() {
+  "$VENV/bin/python" - <<'PY'
+import importlib.metadata as m, sys
+try:
+    d = m.distribution("RPi.GPIO")
+except m.PackageNotFoundError:
+    sys.exit(1)
+sys.exit(0 if str(d.locate_file("")).startswith(sys.prefix) else 1)
+PY
+}
+
 install_app() {
   step "Installing the application (Python packages)"
   info "Copying the software to $APP_DIR"
   install -d -m 0755 -o root -g root "$APP_DIR"
   rm -rf "$APP_DIR/src" "$APP_DIR/installer"
   install -d -m 0755 "$APP_DIR/src" "$APP_DIR/installer"
-  cp -r "$SRC_DIR/src" "$SRC_DIR/pyproject.toml" "$SRC_DIR/README.md" "$APP_DIR/src/"
+  cp -r "$SRC_DIR/src" "$SRC_DIR/pyproject.toml" "$SRC_DIR/README.md" "$SRC_DIR/LICENSE" "$APP_DIR/src/"
   # Keep a copy of the installer for 'weatherctl reconfigure'.
   cp -r "$SRC_DIR/." "$APP_DIR/installer/"
   chown -R root:root "$APP_DIR"
@@ -494,6 +507,14 @@ install_app() {
   info "Installing the Python libraries (the slowest part on a Pi Zero)..."
   run "${pip[@]}" "${reqs[@]}"
   if [[ $ROLE == display || ${LOCAL_DISPLAY:-0} == 1 ]]; then
+    # The Rainbow HAT library without its RPi.GPIO dependency (apt provides it), and
+    # take out a pip-installed RPi.GPIO left by earlier versions: in the venv it comes
+    # before apt's rpi-lgpio and breaks the touch pads on newer kernels.
+    run "${pip[@]}" --no-deps -r "$SRC_DIR/requirements/display-rainbowhat.txt"
+    if venv_has_pip_gpio; then
+      info "Removing the old RPi.GPIO from the Python environment (apt's rpi-lgpio replaces it)"
+      run "$VENV/bin/pip" uninstall --disable-pip-version-check -y RPi.GPIO
+    fi
     case ${DISPLAY_TYPE:-rainbowhat} in
       inky|oled)
         info "Installing the ${DISPLAY_TYPE} screen driver..."
