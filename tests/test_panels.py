@@ -55,14 +55,16 @@ def test_pictures_render_at_every_panel_size():
 
 
 class FakePanel(panels.Panel):
-    def __init__(self, epaper=False, small=False):
-        self.epaper, self.small = epaper, small
+    def __init__(self, epaper=False, small=False, partial=False):
+        self.epaper, self.small, self.partial = epaper, small, partial
+        self.fulls = []
         self.width, self.height = (128, 64) if small else (400, 300)
         self.palette = panels.Palette("mono" if small else "bwr")
         self.shown, self.levels = 0, []
 
-    def show(self, img):
+    def show(self, img, full=True):
         self.shown += 1
+        self.fulls.append(full)
 
     def set_level(self, idx):
         self.levels.append(idx)
@@ -192,3 +194,156 @@ def test_status_card_shows_a_screen_error_and_settings_save_without_the_buzzer_c
     assert "Screen not working" in page and "No Inky found" in page
     r = c.post("/display", data={"csrf": csrf_from(page), "brightness": "2", "pages_shown": "1", "pages": ["temp"]})
     assert r.status_code == 302 and SettingsStore(tmp_path).load().brightness == 2
+
+
+def test_partial_refresh_panels_update_sooner_and_clear_ghosting_with_a_full_refresh():
+    p = FakePanel(epaper=True, partial=True)
+    d = panel_display(p)
+    t = time.time()
+    d.step(t)
+    assert p.fulls == [True]                       # the first picture is a full refresh
+    for i in range(1, panels.PARTIALS_PER_FULL + 2):
+        d.data = dict(READING, temp_c=float(i)); d.rx = t + i * 61
+        d.step(t + i * 61)
+    assert p.fulls[1:panels.PARTIALS_PER_FULL + 1] == [False] * panels.PARTIALS_PER_FULL
+    assert p.fulls[-1] is True                     # then a full one
+    n = len(p.fulls)
+    p.full_wanted = True                           # a tap: full refresh now, same readings
+    d.step(t + 9999)
+    assert len(p.fulls) == n + 1 and p.fulls[-1] is True and not p.full_wanted
+
+
+def test_flip_turns_the_picture_over():
+    p = FakePanel(small=True)
+    d = panel_display(p)
+    f = d.tick(time.time())
+    v, img = d.frame_image(f, 0)
+    d.cfg = DisplayConfig("imperial", 40, 32, 22, 22, 300, display_flip=True)
+    _, flipped = d.frame_image(f, 0)
+    assert flipped.tobytes() == img.rotate(180).tobytes()
+
+
+# ---- Waveshare 2.13inch Touch e-Paper HAT driver, on fake GPIO, SPI and I2C ------------
+class FakeGPIO:
+    BCM, OUT, IN = 11, 0, 1
+
+    def __init__(self, busy_for=2):
+        self.out, self.busy_for, self.reads = {}, busy_for, 0
+
+    def setmode(self, m): pass
+    def setwarnings(self, w): pass
+    def setup(self, pin, mode): pass
+
+    def output(self, pin, v):
+        self.out[pin] = v
+
+    def input(self, pin):
+        self.reads += 1
+        return 1 if self.reads <= self.busy_for else 0
+
+
+class FakeSPI:
+    max_speed_hz = mode = 0
+
+    def __init__(self, gpio):
+        self.gpio, self.log = gpio, []
+
+    def writebytes(self, b):
+        self.log.append(("cmd" if self.gpio.out.get(25) == 0 else "data", bytes(b)))
+
+    def writebytes2(self, b):
+        self.writebytes(b)
+
+    def close(self): pass
+
+
+def test_waveshare_full_and_partial_refresh_send_the_right_commands():
+    from PIL import Image
+
+    from weatherstation import waveshare_epd as ws
+    g = FakeGPIO()
+    spi = FakeSPI(g)
+    epd = ws.EPD213(gpio=g, spi=spi)
+    img = Image.new("1", (250, 122), 1)
+    img.putpixel((0, 0), 0)
+    buf = ws.to_buffer(img)
+    assert len(buf) == ws.BUFFER_BYTES == 4000 and buf.count(0xFF) == 3999   # one black pixel, white padding
+    epd.show_full(buf)
+    cmds = [b[0] for kind, b in spi.log if kind == "cmd"]
+    assert cmds[:2] == [0x12, 0x01] and 0x24 in cmds and 0x26 in cmds and cmds[-2:] == [0x22, 0x20]
+    data_after = {}
+    for i, (kind, b) in enumerate(spi.log):
+        if kind == "cmd" and b[0] in (0x24, 0x26):
+            data_after[b[0]] = b"".join(x for k, x in spi.log[i + 1:i + 2] if k == "data")
+    assert data_after[0x24] == buf and data_after[0x26] == buf       # base image for partials
+    spi.log.clear()
+    epd.show_partial(buf)
+    cmds = [b[0] for kind, b in spi.log if kind == "cmd"]
+    assert 0x26 not in cmds and 0x12 not in cmds and cmds[-2:] == [0x22, 0x20]
+    assert (b"\xff" in [x for k, x in spi.log if k == "data"])          # 0x22 with 0xFF: partial
+    with pytest.raises(ValueError):
+        ws.to_buffer(Image.new("1", (128, 64)))
+
+
+def test_waveshare_busy_panel_times_out():
+    from weatherstation import waveshare_epd as ws
+    g = FakeGPIO(busy_for=10 ** 9)
+    epd = ws.EPD213(gpio=g, spi=FakeSPI(g))
+    epd.BUSY_TIMEOUT = 0.05
+    with pytest.raises(ws.EPaperError):
+        epd.init()
+    assert not epd.awake           # the next picture starts the panel from scratch
+
+
+class FakeTouchBus:
+    def __init__(self, reports):
+        self.reports, self.reg, self.pos, self.mem = list(reports), 0, 0, {}
+
+    def write_byte_data(self, addr, hi, lo):
+        self.reg, self.pos = hi << 8 | lo, 0
+        if self.reg == 0x814E and self.reports:
+            self.mem = self.reports.pop(0)
+
+    def write_word_data(self, addr, hi, word):
+        pass
+
+    def read_byte(self, addr):
+        if self.reg == 0x8140:
+            v = b"1151"[self.pos]
+        else:
+            v = self.mem.get(self.reg + self.pos, 0)
+        self.pos += 1
+        return v
+
+    def close(self): pass
+
+
+def touch_report(*points):
+    mem = {0x814E: 0x80 | len(points)}
+    for i, (x, y) in enumerate(points):
+        base = 0x814F + 8 * i
+        mem.update({base + 1: x & 0xFF, base + 2: x >> 8, base + 3: y & 0xFF, base + 4: y >> 8, base + 5: 30})
+    return mem
+
+
+def test_touch_panel_reports_points_and_lifting():
+    from weatherstation import waveshare_epd as ws
+    bus = FakeTouchBus([touch_report((60, 200)), {0x814E: 0x00}, {0x814E: 0x80}])
+    t = ws.GT1151(gpio=FakeGPIO(), bus=bus)
+    assert t.version == list(b"1151")
+    assert t.poll() == [(60, 200, 30)]
+    assert t.poll() is None          # no new report
+    assert t.poll() == []            # lifted
+
+
+def test_tap_asks_for_a_full_refresh_and_hold_switches_units():
+    import threading
+    p = panels.WaveshareTouchPanel.__new__(panels.WaveshareTouchPanel)
+    p.feed = panel_display(FakePanel(epaper=True))
+    p.wakeup = threading.Event()
+    p.full_wanted = False
+    before = p.feed.fahrenheit
+    p.gesture(0.2)
+    assert p.full_wanted and p.wakeup.is_set() and p.feed.fahrenheit == before
+    p.gesture(2.0)
+    assert p.feed.fahrenheit != before

@@ -11,7 +11,7 @@ pytestmark = pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash
 
 GRID = """     0  1  2  3  4  5  6  7  8  9  a  b  c  d  e  f
 00:                         -- -- -- -- -- -- -- --
-10: -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- --
+10: -- -- -- -- {14} -- -- -- -- -- -- -- -- -- -- --
 20: -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- --
 30: -- -- -- -- -- -- -- -- -- -- -- -- {3c} -- -- --
 40: -- -- -- -- -- -- -- -- {48} -- -- -- -- -- -- --
@@ -24,7 +24,7 @@ GRID = """     0  1  2  3  4  5  6  7  8  9  a  b  c  d  e  f
 def run(tmp_path, found=(), screens=(), i2c=True):
     bin_ = tmp_path / "bin"
     bin_.mkdir(exist_ok=True)
-    cells = {a: (a if a in found else "--") for a in ("3c", "48", "50", "70", "77")}
+    cells = {a: (a if a in found else "--") for a in ("14", "3c", "48", "50", "70", "77")}
     grid = GRID
     for a, cell in cells.items():
         grid = grid.replace("{" + a + "}", cell)
@@ -57,6 +57,7 @@ def test_rainbow_hat_wins_over_a_monitor(tmp_path):
 
 def test_inky_oled_and_touchscreen(tmp_path):
     assert run(tmp_path, ("50",))[0]["DETECTED_TYPE"] == "inky"
+    assert run(tmp_path, ("14",))[0]["DETECTED_TYPE"] == "waveshare213"
     got, human = run(tmp_path, ("3c", "48"))
     assert (got["DETECTED_TYPE"], got["DETECTED_OLED_ADDRESS"]) == ("oled", "0x3C") and "sh1106" in human
     got, _ = run(tmp_path, (), [("HDMI-A-1", "disconnected"), ("DSI-1", "connected")])

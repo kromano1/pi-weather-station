@@ -22,7 +22,7 @@ New here? Pick a build on the [main page](../README.md#choose-your-build), then 
 |---|---|
 | [Install and manage](software/install.md) | The installer, roles, `weatherctl` |
 | [Dashboard](software/dashboard.md) | Readings, charts, the Customize page |
-| [Indoor display](software/display.md) | Which screen (Rainbow HAT, touchscreen/HDMI, Inky e-paper, OLED, Display HAT Mini), what it shows, settings page, brightness and night schedule |
+| [Indoor display](software/display.md) | Which screen (Rainbow HAT, touchscreen/HDMI, Inky e-paper, Waveshare touch e-paper, OLED, Display HAT Mini), what it shows, settings page, brightness and night schedule |
 | [Forecast](software/forecast.md) | Barometer forecast, NWS forecast and warnings, rain or snow |
 | [Exports](software/exports.md) | NAS, weather networks, Home Assistant, InfluxDB, Prometheus and more |
 | [Security](software/security.md) | How the station is locked down |

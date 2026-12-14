@@ -7,7 +7,9 @@
 # Read-only: it lists the I2C bus with i2cdetect (which only reads at the EEPROM
 # addresses 0x50-0x5F) and the screens the kernel reports. It never writes to a
 # device. What it can't tell: SSD1306 from SH1106 (it suggests SSD1306), and the
-# Display HAT Mini (no I2C chip, so it isn't found and stays a menu choice).
+# Display HAT Mini (no I2C chip, so it isn't found and stays a menu choice). The
+# Waveshare Touch e-Paper's touch chip (0x14) only answers once the display has
+# started it, so on a fresh Pi that one usually isn't found either.
 set -uo pipefail
 
 BUS=${I2C_BUS:-1}
@@ -34,6 +36,8 @@ if addrs=$(i2c_addresses); then
   has() { grep -qx "$1" <<<"$addrs"; }
   if has 70; then
     TYPE=rainbowhat; NOTE="Rainbow HAT (4-digit display at 0x70)"
+  elif has 14; then
+    TYPE=waveshare213; NOTE="Waveshare 2.13inch Touch e-Paper HAT (touch chip at 0x14)"
   elif has 50; then
     TYPE=inky; NOTE="Inky e-paper (ID chip at 0x50)"
   elif has 3c || has 3d; then
@@ -64,7 +68,8 @@ if [[ -n $TYPE ]]; then
   [[ $TYPE == oled ]] && echo "If the picture is shifted or garbled, the chip is an SH1106: set OLED_DRIVER=sh1106."
 else
   echo "No screen found."
-  echo "A Display HAT Mini can't be detected (it has no I2C chip): choose it in the installer."
+  echo "A Display HAT Mini can't be detected (it has no I2C chip), and a Waveshare Touch e-Paper"
+  echo "only once the display program has started it: choose those in the installer."
 fi
 if (( ${#found[@]} )); then printf '  (%s)\n' "${found[@]}"; fi
 if (( !I2C_OK )); then

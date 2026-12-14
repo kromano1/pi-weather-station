@@ -107,7 +107,7 @@ Then run the installer on the Pi Zero and choose **2**:
 
 | Question | What to answer |
 |---|---|
-| Indoor screen | It looks for the screen and suggests it. Which screen is on this Pi: Rainbow HAT, touchscreen or HDMI monitor, Inky e-paper, 128x64 OLED (then its chip and I2C address) or Display HAT Mini. See [Indoor display](display.md#which-screen) |
+| Indoor screen | It looks for the screen and suggests it. Which screen is on this Pi: Rainbow HAT, touchscreen or HDMI monitor, Inky e-paper, 128x64 OLED (then its chip and I2C address), Display HAT Mini or Waveshare 2.13inch Touch e-Paper HAT. See [Indoor display](display.md#which-screen) |
 | Gust and frost alerts, quiet hours | When it should beep (Rainbow HAT only), and the hours it stays quiet and dark |
 | Display settings page | Keep port 8443 and **yes** to all interfaces; choose a login for the page that sets brightness and the night schedule |
 | MQTT broker | Host `weather.local`, TLS **yes**, port **8883**, CA file `/home/pi/station-ca.crt` (the full path), username `display`, and the password from the station |

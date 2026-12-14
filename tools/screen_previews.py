@@ -3,7 +3,7 @@
     pip install -r requirements/dev.txt pillow playwright && python -m playwright install chromium
     python tools/screen_previews.py          # or: CHROME=/usr/bin/google-chrome python ...
 
-Writes docs/images/screens/{inky-what,oled,lcd,kiosk}.png (what each screen shows,
+Writes docs/images/screens/{inky-what,waveshare-213,oled,lcd,kiosk}.png (what each screen shows,
 drawn by the same code the display uses) and docs/images/display-settings.png (the
 settings page of a display-only Pi). A fictional town; nothing from a real station.
 The DejaVu fonts (fonts-dejavu-core) make the e-paper/OLED/LCD pictures match a Pi.
@@ -54,6 +54,8 @@ def panels_previews():
     v = panels.view(frame())
     inky = panels.render_large(v, 400, 300, panels.Palette("bwr"))
     framed(inky, 18, (34, 36, 40)).save(SCREENS / "inky-what.png")
+    ws = panels.render_large(v, 250, 122, panels.Palette("bw"))
+    framed(ws, 10, (34, 36, 40), 2).save(SCREENS / "waveshare-213.png")
     pages = panels.small_pages(v, ("temp", "humidity", "wind", "pressure", "precip"))
     from PIL import Image
     tiles = [framed(panels.render_small(v, p, 128, 64, panels.Palette("mono")), 6, (20, 22, 26), 3)

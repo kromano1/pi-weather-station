@@ -30,7 +30,7 @@
 {%- endmacro %}
 {% block content %}
 {% set SCREEN = {'rainbowhat': 'the Rainbow HAT', 'kiosk': 'the touchscreen / HDMI page', 'inky': 'the Inky e-paper display',
-                 'oled': 'the OLED', 'lcd': 'the Display HAT Mini'} %}
+                 'oled': 'the OLED', 'lcd': 'the Display HAT Mini', 'waveshare213': 'the Waveshare touch e-paper'} %}
 {% set BUTTON = {'rainbowhat': 'Button C', 'lcd': 'Button X'} %}
 <div class="page-head">
   <h1>Display</h1>
@@ -52,7 +52,8 @@
     {{ pills('dim_brightness', ['1', '2', '3', '4'], s.dim_brightness, 'Dimmed', LEVELS) }}
     {% if dtype in BUTTON %}<p class="muted">{{ BUTTON[dtype] }} still steps through normal, dim and off during the day.</p>
     {% elif dtype == 'kiosk' %}<p class="muted">The touchscreen's own brightness is set on the Pi (Screen Configuration, or the monitor's buttons); these levels apply to the other screens.</p>
-    {% elif dtype == 'inky' %}<p class="muted">E-paper has no brightness; it keeps its picture with the power off, and refreshes when the readings change (at most every 3 minutes).</p>{% endif %}
+    {% elif dtype == 'inky' %}<p class="muted">E-paper has no brightness; it keeps its picture with the power off, and refreshes when the readings change (at most every 3 minutes).</p>
+    {% elif dtype == 'waveshare213' %}<p class="muted">E-paper has no brightness; it keeps its picture with the power off. It updates without flashing when the readings change (at most once a minute), with a full refresh every 30 minutes. Tap it for a full refresh now; hold it to switch °F/°C.</p>{% endif %}
   </section>
 
   <section class="card">

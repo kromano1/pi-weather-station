@@ -7,6 +7,8 @@ DISPLAY_TYPE in weather.conf picks one:
   inky        Pimoroni Inky e-paper (wHAT, pHAT, Impression; found by its EEPROM)
   oled        128x64 I2C OLED, SSD1306 or SH1106 (OLED_DRIVER, OLED_ADDRESS)
   lcd         Pimoroni Display HAT Mini (320x240 colour LCD, 4 buttons, RGB LED)
+  waveshare213  Waveshare 2.13inch Touch e-Paper HAT, V3/V4 (250x122, partial refresh,
+              touch: tap = full refresh now, hold = °F/°C)
 
 All of them use the same Feed (readings, backup source, alarms) and the same
 settings page; view() turns a moment's readings into the text every screen shows.
@@ -24,7 +26,10 @@ log = logging.getLogger("weather-display")
 
 FONT_DIR = "/usr/share/fonts/truetype/dejavu"
 EPAPER_MIN_REFRESH = 180      # seconds between e-paper refreshes (they're slow and flash)
-EPAPER_MAX_AGE = 1800         # refresh at least this often, to keep the panel clean
+EPAPER_MAX_AGE = 1800         # full refresh at least this often, to keep the panel clean
+PARTIAL_MIN_REFRESH = 60      # panels with partial refresh: no flash, so they can update sooner
+PARTIALS_PER_FULL = 20        # then a full refresh, to clear the ghosting partials leave
+LONG_PRESS = 1.2              # seconds: a touch held this long is a long press
 BACKLIGHT = (0.0, 0.08, 0.25, 0.55, 1.0)     # LCD, by brightness level
 OLED_CONTRAST = (0, 1, 40, 120, 255)
 
@@ -256,9 +261,13 @@ def render_small(v: dict, page: tuple[str, str], w: int, h: int, pal: Palette, s
 # ---- hardware -----------------------------------------------------------------------
 class Panel:
     epaper = False
+    partial = False      # e-paper that can refresh without the full flash
+    touch = False
     small = False
+    full_wanted = False  # touch asked for a full refresh now
+    wakeup = None        # threading.Event, set by touch (PanelDisplay gives every panel one)
 
-    def show(self, img):
+    def show(self, img, full: bool = True):
         raise NotImplementedError
 
     def set_level(self, idx: int):
@@ -287,7 +296,7 @@ class InkyPanel(Panel):
             self.palette = Palette("rgb")
         log.info("Inky %dx%d (%s) found", self.width, self.height, colour or "colour")
 
-    def show(self, img):
+    def show(self, img, full: bool = True):
         self.dev.set_image(img)
         self.dev.show()
 
@@ -303,7 +312,7 @@ class OledPanel(Panel):
         self.palette = Palette("mono")
         self.level = None
 
-    def show(self, img):
+    def show(self, img, full: bool = True):
         self.dev.display(img.convert(self.dev.mode))
 
     def set_level(self, idx: int):
@@ -350,7 +359,7 @@ class LcdPanel(Panel):
         elif pin == d.BUTTON_X:
             self.feed.wake_or_dim()
 
-    def show(self, img):
+    def show(self, img, full: bool = True):
         self.buf.paste(img)
         self.dev.display()
 
@@ -372,29 +381,105 @@ class LcdPanel(Panel):
             log.debug("couldn't switch the LCD off: %s", e)
 
 
+class WaveshareTouchPanel(Panel):
+    """Waveshare 2.13inch Touch e-Paper HAT (V3/V4). Tap: full refresh now (clears
+    ghosting and shows the latest). Hold: switch °F/°C."""
+    epaper = True
+    partial = True
+    touch = True
+
+    def __init__(self, feed: Feed):
+        import threading
+
+        from .waveshare_epd import EPD213, GT1151, HEIGHT, WIDTH
+        self.dev = EPD213()
+        self.dev.init()
+        self.width, self.height = HEIGHT, WIDTH          # drawn landscape
+        self.palette = Palette("bw")
+        self.feed = feed
+        self.touch_dev = None
+        self.stop = threading.Event()
+        try:
+            self.touch_dev = GT1151()
+        except (OSError, RuntimeError) as e:
+            log.error("touch panel not answering (%s): the screen works without touch", e)
+        else:
+            threading.Thread(target=self._touch_loop, name="touch", daemon=True).start()
+
+    def show(self, img, full: bool = True):
+        from .waveshare_epd import to_buffer
+        buf = to_buffer(img)
+        if full:
+            self.dev.show_full(buf)
+        else:
+            self.dev.show_partial(buf)
+
+    def gesture(self, seconds: float):
+        if seconds >= LONG_PRESS:
+            self.feed.toggle_units()
+        self.full_wanted = True           # either way: redraw now, with a full refresh
+        if self.wakeup is not None:
+            self.wakeup.set()
+
+    def _touch_loop(self):
+        down = last = None
+        while not self.stop.wait(0.05):
+            try:
+                pts = self.touch_dev.poll()
+            except OSError as e:
+                log.debug("touch read failed: %s", e)
+                continue
+            now = time.monotonic()
+            if pts:
+                if down is None:
+                    down = now
+                last = now
+            elif down is not None and (pts == [] or now - last > 0.4):   # lifted
+                self.gesture(last - down)
+                down = last = None
+
+    def close(self):
+        self.stop.set()
+        if self.touch_dev:
+            self.touch_dev.close()
+        try:
+            self.dev.close()
+        except Exception as e:   # noqa: BLE001
+            log.debug("couldn't put the e-paper to sleep: %s", e)
+
+
 # ---- screens --------------------------------------------------------------------------
 class PanelDisplay(Feed):
     """Runs an e-paper, OLED or LCD panel from the Feed."""
 
     def __init__(self, cfg, store, panel_factory):
         super().__init__(cfg, store)
+        import threading
         self.panel = panel_factory(self)
-        self.last_key, self.last_draw = None, 0.0
+        self.panel.wakeup = threading.Event()
+        self.last_key, self.last_draw, self.last_full, self.partials = None, 0.0, 0.0, 0
 
     def provider(self) -> str:
         from .fallback import NAMES
         return NAMES.get(self.settings.fallback, "")
 
-    def frame_image(self, f: dict, now: float):
+    def render(self, v: dict, f: dict, now: float):
         p = self.panel
-        v = view(f, self.provider())
         if p.small:
             ps = small_pages(v, f["settings"].pages)
             with self.lock:
                 page = ps[self.page % len(ps)]
             shift = int(now // 300) % 3 - 1        # move a pixel now and then: OLED burn-in
-            return v, render_small(v, page, p.width, p.height, p.palette, shift)
-        return v, render_large(v, p.width, p.height, p.palette)
+            img = render_small(v, page, p.width, p.height, p.palette, shift)
+        else:
+            img = render_large(v, p.width, p.height, p.palette)
+        if self.cfg.display_flip:
+            img = img.rotate(180)
+        return img
+
+    def frame_image(self, f: dict, now: float):
+        v = view(f, self.provider())
+        return v, self.render(v, f, now)
 
     def step(self, now: float | None = None) -> float:
         """Draw if needed; returns how long to wait before the next step."""
@@ -404,24 +489,39 @@ class PanelDisplay(Feed):
         p.set_level(f["idx"])
         if f["idx"] == 0 and not p.epaper:
             return 1.0
-        v, img = self.frame_image(f, now)
+        v = view(f, self.provider())
         if v["ready"]:
             p.set_led((230, 0, 0) if v["warning"] and int(now) % 2 else temp_colour(v["temp_f"]))
         if p.epaper:
-            key = tuple(sorted((k, str(x)) for k, x in v.items() if k != "updated"))
-            due = now - self.last_draw >= EPAPER_MAX_AGE
-            if (key != self.last_key and now - self.last_draw >= EPAPER_MIN_REFRESH) or due \
-                    or self.last_key is None:
-                p.show(img)
-                self.last_key, self.last_draw = key, now
+            self.epaper_step(p, v, f, now)
             return 15.0
-        p.show(img)
+        p.show(self.render(v, f, now))
         if p.small:
             if not f["pinned"]:
                 with self.lock:
                     self.page += 1
             return float(f["settings"].page_seconds)
         return 2.0
+
+    def epaper_step(self, p, v, f, now: float):
+        """E-paper redraws only when what it shows changes, and not too often: each
+        full refresh flashes. Partial refreshes (where the panel has them) don't, but
+        leave ghosting, so every so often, and on a tap, it does a full one."""
+        key = tuple(sorted((k, str(x)) for k, x in v.items() if k != "updated"))
+        wanted, p.full_wanted = p.full_wanted, False
+        gap = PARTIAL_MIN_REFRESH if p.partial else EPAPER_MIN_REFRESH
+        if self.last_key is None or wanted or now - self.last_full >= EPAPER_MAX_AGE:
+            full = True
+        elif key != self.last_key and now - self.last_draw >= gap:
+            full = not p.partial or self.partials >= PARTIALS_PER_FULL
+        else:
+            return
+        p.show(self.render(v, f, now), full=full)
+        self.last_key, self.last_draw = key, now
+        if full:
+            self.last_full, self.partials = now, 0
+        else:
+            self.partials += 1
 
     def run(self):
         while True:
@@ -430,7 +530,8 @@ class PanelDisplay(Feed):
             except OSError as e:          # a bus hiccup: try again shortly
                 log.warning("screen error: %s", e)
                 wait = 5.0
-            time.sleep(wait)
+            if self.panel.wakeup.wait(wait):   # a touch: go round again now
+                self.panel.wakeup.clear()
 
     def close(self):
         self.panel.close()
@@ -476,6 +577,8 @@ def _make_display(cfg, store):
         return PanelDisplay(cfg, store, lambda feed: OledPanel(cfg.oled_driver, cfg.oled_address))
     if t == "lcd":
         return PanelDisplay(cfg, store, LcdPanel)
+    if t == "waveshare213":
+        return PanelDisplay(cfg, store, WaveshareTouchPanel)
     from .display import Display
     return Display(cfg, store)
 

@@ -284,7 +284,7 @@ detect_screen() {
   local k v
   while IFS='=' read -r k v; do
     case $k in
-      DETECTED_TYPE) [[ $v =~ ^(rainbowhat|kiosk|inky|oled)$ ]] && DETECTED_TYPE=$v ;;
+      DETECTED_TYPE) [[ $v =~ ^(rainbowhat|kiosk|inky|oled|waveshare213)$ ]] && DETECTED_TYPE=$v ;;
       DETECTED_OLED_ADDRESS) [[ $v =~ ^0x3[CD]$ ]] && DETECTED_OLED_ADDRESS=$v ;;
       DETECTED_NOTE) DETECTED_NOTE=$v ;;
       DETECTED_I2C) DETECTED_I2C=$v ;;
@@ -304,7 +304,7 @@ detect_screen() {
 ask_display_type() {
   bold "Indoor screen"
   detect_screen
-  local types=(rainbowhat kiosk inky oled lcd) def=1 i want
+  local types=(rainbowhat kiosk inky oled lcd waveshare213) def=1 i want
   want=${DETECTED_TYPE:-$(old DISPLAY_TYPE rainbowhat)}
   for i in "${!types[@]}"; do [[ ${types[$i]} == "$want" ]] && def=$((i + 1)); done
   choose DTYPE_CHOICE "Which screen is on this Pi?" "$def" \
@@ -312,7 +312,8 @@ ask_display_type() {
     "Touchscreen or HDMI monitor (e.g. Raspberry Pi Touch Display 2): full-screen page; needs Raspberry Pi OS with desktop" \
     "Pimoroni Inky e-paper (wHAT, pHAT or Impression; found automatically)" \
     "Small OLED, 128x64 I2C (SSD1306 or SH1106)" \
-    "Pimoroni Display HAT Mini (2-inch colour LCD)"
+    "Pimoroni Display HAT Mini (2-inch colour LCD)" \
+    "Waveshare 2.13inch Touch e-Paper HAT, V3 or V4 (250x122, touch)"
   DISPLAY_TYPE=${types[$((DTYPE_CHOICE - 1))]}
   OLED_DRIVER=$(old OLED_DRIVER ssd1306)
   OLED_ADDRESS=${DETECTED_OLED_ADDRESS:-$(old OLED_ADDRESS 0x3C)}
@@ -392,7 +393,8 @@ apt_install() {
       kiosk) dpk=(libnss3-tools curl) ;;
     esac
     [[ ${DISPLAY_TYPE:-rainbowhat} == lcd ]] && dpk=(python3-spidev python3-numpy python3-pil fonts-dejavu-core)
-    if [[ ${DISPLAY_TYPE:-rainbowhat} == rainbowhat || ${DISPLAY_TYPE:-} == lcd ]]; then
+    [[ ${DISPLAY_TYPE:-rainbowhat} == waveshare213 ]] && dpk=(python3-spidev python3-pil fonts-dejavu-core)
+    if [[ ${DISPLAY_TYPE:-rainbowhat} =~ ^(rainbowhat|lcd|waveshare213)$ ]]; then
       # rpi-lgpio first: the original RPi.GPIO can't watch pins on newer kernels (Bookworm,
       # Trixie), so the touch pads failed with "Failed to add edge detection". It's a
       # drop-in replacement (same 'import RPi.GPIO') and replaces python3-rpi.gpio.
@@ -545,6 +547,7 @@ write_config() {
       echo "DISPLAY_TYPE=${DISPLAY_TYPE:-rainbowhat}"
       echo "OLED_DRIVER=${OLED_DRIVER:-ssd1306}"
       echo "OLED_ADDRESS=${OLED_ADDRESS:-0x3C}"
+      echo "DISPLAY_FLIP=$(old DISPLAY_FLIP 0)"
       [[ ${DISPLAY_TYPE:-} == kiosk ]] && echo "KIOSK_USER=$KIOSK_USER"
       echo "# Starting values; the web page's Display settings take over once saved."
       echo "GUST_ALERT_MPH=$GUST_ALERT_MPH"

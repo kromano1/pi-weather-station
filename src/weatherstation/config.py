@@ -136,7 +136,7 @@ class StationConfig:
         )
 
 
-DISPLAY_TYPES = ("rainbowhat", "kiosk", "inky", "oled", "lcd")
+DISPLAY_TYPES = ("rainbowhat", "kiosk", "inky", "oled", "lcd", "waveshare213")
 
 
 @dataclass(frozen=True)
@@ -153,6 +153,7 @@ class DisplayConfig:
     display_type: str = "rainbowhat"
     oled_driver: str = "ssd1306"
     oled_address: int = 0x3C
+    display_flip: bool = False        # turn the picture upside down (e-paper, OLED, LCD)
 
     @classmethod
     def from_env(cls) -> "DisplayConfig":
@@ -181,6 +182,7 @@ class DisplayConfig:
             display_type=dtype,
             oled_driver=driver,
             oled_address=addr,
+            display_flip=_int("DISPLAY_FLIP", 0, 0, 1) == 1,
         )
 
 
