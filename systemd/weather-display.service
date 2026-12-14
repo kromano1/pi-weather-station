@@ -1,5 +1,5 @@
 [Unit]
-Description=Weather station Rainbow HAT display
+Description=Weather station indoor display
 After=network-online.target time-sync.target
 Wants=network-online.target
 

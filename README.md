@@ -47,7 +47,7 @@ The same installer goes on every Pi; you tell it what that Pi is for. Full steps
 ## What it does
 
 - **Dashboard** over HTTPS with a login: current conditions, charts from 6 hours to a year, themes and layout you can change. [More](docs/software/dashboard.md)
-- **Indoor display** (Pi Zero 2 W, W or WH + Pimoroni Rainbow HAT): live readings, LEDs coloured by temperature, alarms for gusts, frost and weather warnings, a dim and night schedule. [More](docs/software/display.md)
+- **Indoor display** (Pi Zero 2 W, W or WH + Pimoroni Rainbow HAT): live readings, LEDs coloured by temperature, alarms for gusts, frost and weather warnings, a dim and night schedule. Or use a touchscreen/HDMI monitor, Inky e-paper, a 128x64 OLED or a Display HAT Mini instead. [More](docs/software/display.md)
 - **Forecasts:** a barometer forecast from the station's own pressure, plus the National Weather Service forecast and warnings (US), and rain, mix or snow. [More](docs/software/forecast.md)
 - **Exports:** CSV and backups to a NAS, Weather Underground, PWSweather, Windy, WOW, CWOP, openSenseMap, InfluxDB, Prometheus, Home Assistant, Uptime Kuma and webhooks. [More](docs/software/exports.md)
 - **One installer** for every role, with an optional MQTT broker with TLS, certificates, a firewall and hardened services. [More](docs/software/install.md)
@@ -79,4 +79,4 @@ tests/  tools/      tests, screenshot and wiring-diagram generators
 
 ## Credits and licence
 
-MIT licence (see [LICENSE](LICENSE)). Security policy: [SECURITY.md](SECURITY.md). Bundles [Chart.js](https://www.chartjs.org/) (MIT, `src/weatherstation/web/static/chartjs-LICENSE.md`). Uses Adafruit's CircuitPython BME680 and ADS1x15 drivers and Pimoroni's Rainbow HAT library.
+MIT licence (see [LICENSE](LICENSE)). Security policy: [SECURITY.md](SECURITY.md). Bundles [Chart.js](https://www.chartjs.org/) (MIT, `src/weatherstation/web/static/chartjs-LICENSE.md`). Uses Adafruit's CircuitPython BME680 and ADS1x15 drivers and Pimoroni's Rainbow HAT, Inky and Display HAT Mini libraries, and luma.oled.

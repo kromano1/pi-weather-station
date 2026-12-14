@@ -1,0 +1,22 @@
+/* Full-screen readings: large type, readable across a room, dark to suit a screen
+   that's on all day. Sizes follow the screen (vmin), portrait or landscape. */
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: #0b1119; color: #e8eef4;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, "DejaVu Sans", sans-serif; cursor: none; overflow: hidden; }
+.kiosk { height: 100%; display: flex; flex-direction: column; padding: 3vmin 4vmin; gap: 2vmin; }
+header { display: flex; align-items: center; gap: 2vmin; font-size: 4vmin; color: #8ea0b3; }
+.spacer { flex: 1; }
+.tag { font-size: 2.8vmin; padding: .4vmin 1.6vmin; border-radius: 99px; background: #6a2a8c; color: #fff; }
+.old { color: #ff7b6b; font-weight: 700; }
+.now { flex: 1; display: flex; align-items: center; justify-content: space-around; gap: 4vmin; flex-wrap: wrap; }
+.temp { font-weight: 700; font-size: 34vmin; line-height: .9; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
+.unit { font-size: 9vmin; color: #8ea0b3; margin-left: 1vmin; vertical-align: top; }
+.readings { margin: 0; display: grid; gap: 2.5vmin; }
+.readings dt { font-size: 3.4vmin; color: #8ea0b3; }
+.readings dd { margin: 0; font-size: 7.5vmin; font-weight: 700; font-variant-numeric: tabular-nums; }
+footer { font-size: 5vmin; text-align: center; padding: 2vmin; border-top: 1px solid #22303f; min-height: 9vmin; }
+footer.warn { background: #c62f24; color: #fff; font-weight: 700; text-transform: uppercase; border: 0; border-radius: 2vmin; }
+.waiting { position: absolute; inset: 0; display: grid; place-items: center; font-size: 6vmin; color: #8ea0b3; margin: 0; }
+.kiosk:not(.wait) .waiting { display: none; }
+.kiosk.wait .now, .kiosk.wait footer { visibility: hidden; }
+@media (orientation: portrait) { .now { flex-direction: column; justify-content: center; } .temp { font-size: 30vmin; } }

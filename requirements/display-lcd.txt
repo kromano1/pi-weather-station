@@ -1,0 +1,6 @@
+# Pimoroni Display HAT Mini (DISPLAY_TYPE=lcd). Installed with --no-deps: these ask pip
+# for RPi.GPIO, which would hide rpi-lgpio from apt (needed on newer kernels), and the
+# st7789 1.x driver needs the gpiod v2 library that Bookworm doesn't have, so 0.0.4
+# (RPi.GPIO + spidev + numpy, all from apt) is pinned.
+displayhatmini==0.0.2
+st7789==0.0.4

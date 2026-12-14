@@ -136,6 +136,9 @@ class StationConfig:
         )
 
 
+DISPLAY_TYPES = ("rainbowhat", "kiosk", "inky", "oled", "lcd")
+
+
 @dataclass(frozen=True)
 class DisplayConfig:
     """Installer values for the display. The MQTT connection is read separately
@@ -147,12 +150,27 @@ class DisplayConfig:
     quiet_start: int
     quiet_end: int
     stale_seconds: int
+    display_type: str = "rainbowhat"
+    oled_driver: str = "ssd1306"
+    oled_address: int = 0x3C
 
     @classmethod
     def from_env(cls) -> "DisplayConfig":
         units = _str("UNITS", "imperial").lower()
         if units not in ("imperial", "metric"):
             raise ConfigError("UNITS must be imperial or metric")
+        dtype = _str("DISPLAY_TYPE", "rainbowhat").lower()
+        if dtype not in DISPLAY_TYPES:
+            raise ConfigError("DISPLAY_TYPE must be one of " + ", ".join(DISPLAY_TYPES))
+        driver = _str("OLED_DRIVER", "ssd1306").lower()
+        if driver not in ("ssd1306", "sh1106"):
+            raise ConfigError("OLED_DRIVER must be ssd1306 or sh1106")
+        try:
+            addr = int(_str("OLED_ADDRESS", "0x3C"), 0)
+        except ValueError:
+            raise ConfigError("OLED_ADDRESS must be an I2C address like 0x3C") from None
+        if addr not in (0x3C, 0x3D):
+            raise ConfigError("OLED_ADDRESS must be 0x3C or 0x3D")
         return cls(
             units=units,
             gust_alert_mph=_float("GUST_ALERT_MPH", 40.0, 1.0, 200.0),
@@ -160,6 +178,9 @@ class DisplayConfig:
             quiet_start=_int("QUIET_START", 22, 0, 23),
             quiet_end=_int("QUIET_END", 7, 0, 23),
             stale_seconds=_int("STALE_SECONDS", 300, 60, 86400),
+            display_type=dtype,
+            oled_driver=driver,
+            oled_address=addr,
         )
 
 

@@ -93,7 +93,8 @@ def create_app(cfg: WebConfig | None = None, testing: bool = False) -> Flask:
     # On a display-only Pi there's no database: only these pages exist.
     DISPLAY_ONLY_PAGES = {"login", "login_post", "logout", "dashboard", "display_page", "display_save",
                           "display_reset", "display_lookup", "display_status_part", "display_location", "display_connection",
-                          "display_connection_reset", "account", "change_password", "healthz", "static"}
+                          "display_connection_reset", "kiosk", "kiosk_data", "account", "change_password",
+                          "healthz", "static"}
     metrics_token = read_credential("metrics_token") if os.environ.get("METRICS_ENABLED") == "1" else ""
     if metrics_token and len(metrics_token) < 16:
         log.error("metrics token is too short; /metrics disabled")
@@ -247,6 +248,7 @@ def create_app(cfg: WebConfig | None = None, testing: bool = False) -> Flask:
                                conn=cstore.settings() if cstore else {},
                                conn_overridden=bool(cstore and cstore.overridden()),
                                conn_errors=set(conn_errors), results=results, query=query,
+                               dtype=os.environ.get("DISPLAY_TYPE", "rainbowhat"),
                                lookup_error=lookup_error), status
 
     @app.get("/display")
@@ -297,6 +299,32 @@ def create_app(cfg: WebConfig | None = None, testing: bool = False) -> Flask:
             abort(404)
         check_csrf()
         return save_display(form_changes(request.form), "Saved. The display picks this up within a few seconds.")
+
+    def on_this_pi() -> bool:
+        """True for the browser running on this Pi itself (the touchscreen kiosk). The web
+        service is reached directly (no proxy in front), so remote_addr is the peer."""
+        return request.remote_addr in ("127.0.0.1", "::1")
+
+    def kiosk_allowed() -> bool:
+        return dstore is not None and (on_this_pi() or logged_in())
+
+    @app.get("/kiosk")
+    def kiosk():
+        """Full-screen readings for a touchscreen or HDMI monitor on this Pi. Opens
+        without a login from the Pi itself; from anywhere else it needs the login."""
+        if dstore is None:
+            abort(404)
+        if not kiosk_allowed():
+            return redirect(url_for("login"))
+        return render_template("kiosk.html")
+
+    @app.get("/kiosk.json")
+    def kiosk_data():
+        if not kiosk_allowed():
+            return jsonify(error="authentication required"), 401
+        st = display_status()
+        v = st.get("view") if isinstance(st.get("view"), dict) else None
+        return jsonify(running=st["running"], view=v)
 
     @app.get("/display/status")
     @login_required

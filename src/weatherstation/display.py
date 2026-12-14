@@ -294,12 +294,12 @@ def fix_display_bus(rh) -> None:
         rh.display._device = CommandByteBus(dev)
 
 
-class Display:
-    def __init__(self, cfg: DisplayConfig, store: SettingsStore, rh=None):
-        if rh is None:
-            import rainbowhat as rh  # needs I2C + GPIO; imported only on the device
-            fix_display_bus(rh)
-        self.rh = rh
+class Feed:
+    """The readings side of every display: the station's MQTT messages, the backup
+    source, which of them to show, and the NWS warning and gust/frost alarms. The
+    screens (Rainbow HAT here, the others in panels.py) subclass it and draw."""
+
+    def __init__(self, cfg: DisplayConfig, store: SettingsStore):
         self.cfg = cfg
         self.store = store
         self.topic = ""
@@ -319,37 +319,24 @@ class Display:
         self.fahrenheit = self.units == "imperial"
         self.bright = 0           # daytime manual level (index into MANUAL_LEVELS)
         self.wake_until = 0.0
-        self.text_level: int | None = None
         self.last_alert = 0.0
         self.forecast: dict | None = None
         self.warned: dict[str, float] = {}   # warning id -> when first seen
 
-        self.buttons = self._setup_buttons(rh)
+    def beep(self, kind: str) -> None:
+        """Sound an alarm: 'alert' (gust or frost) or 'warning' (NWS). Screens without
+        a buzzer leave this alone; the warning still shows on screen."""
 
-    def _setup_buttons(self, rh) -> bool:
-        """Wire up the A/B/C touch pads. If the GPIO library can't watch the pins
-        (RPi.GPIO on a newer kernel: "Failed to add edge detection"), carry on without
-        the buttons rather than crash: the readings matter more. rpi-lgpio fixes it."""
-        try:
-            rh.touch.A.press()(self._press_a)
-            rh.touch.B.press()(self._press_b)
-            rh.touch.C.press()(self._press_c)
-            return True
-        except (RuntimeError, OSError) as e:
-            log.error("touch pads disabled: %s. The GPIO library can't watch the pins on this "
-                      "kernel; install python3-rpi-lgpio (sudo ./install.sh --upgrade does).", e)
-            return False
-
-    # Button handlers run on RPi.GPIO's callback thread.
-    def _press_a(self, *_):
+    # Button actions shared by the screens that have buttons.
+    def toggle_pin(self):
         with self.lock:
             self.pinned = not self.pinned
 
-    def _press_b(self, *_):
+    def toggle_units(self):
         with self.lock:
             self.fahrenheit = not self.fahrenheit
 
-    def _press_c(self, *_):
+    def wake_or_dim(self):
         with self.lock:
             s = self.settings
             if scheduled_level(s, datetime.now()) != "normal":
@@ -395,12 +382,10 @@ class Display:
             if gust_mph < s.gust_alert_mph and c_to_f(d["temp_c"]) > s.frost_alert_f:
                 return
             self.last_alert = time.time()
-        for _ in range(3):
-            self.rh.buzzer.midi_note(84, 0.15)
-            time.sleep(0.3)
+        self.beep("alert")
 
     def _maybe_warn(self, fc: dict):
-        """Two-tone alarm once per new NWS warning."""
+        """Alarm once per new NWS warning."""
         now = time.time()
         with self.lock:
             # Remember warnings for 2 days, so a switch between the station and the
@@ -417,11 +402,102 @@ class Display:
         extreme = any(a["severity"] == "Extreme" for a in new)
         if (not s.buzzer and not extreme) or (quiet and not extreme):
             return
+        self.beep("warning")
+
+    def set_backup(self, reading: dict, fc: dict):
+        """New data from the backup source (called by the Supervisor thread)."""
+        with self.lock:
+            self.backup, self.backup_fc, self.backup_rx = reading, fc, time.time()
+            use_fc = time.time() - self.fc_rx > STATION_FORECAST_AGE
+        if self.source == "backup":
+            self._maybe_alert(reading)
+            if use_fc:
+                self._maybe_warn(fc)
+
+    def snapshot(self, s, now: float):
+        """What to show right now: (reading, forecast, stale, source)."""
+        with self.lock:
+            src = choose_source(s, now, self.rx, self.started, self.backup_rx)
+            self.source = src
+            if src == "backup":
+                d = self.backup
+                fresh_fc = self.forecast if now - self.fc_rx <= STATION_FORECAST_AGE else None
+                return d, fresh_fc or self.backup_fc, False, src
+            d = self.data
+            limit = s.stale_minutes * 60
+            if d is not None and is_lite(d):
+                limit = max(limit, LITE_STALE_SECONDS)   # Lite node reports every ~5 min
+            stale = d is not None and now - self.rx > limit
+            return d, self.forecast, stale, src
+
+    def tick(self, now: float | None = None):
+        """Reload the settings and work out everything a screen needs this moment."""
+        now = time.time() if now is None else now
+        s = self.store.load()
+        with self.lock:
+            if s.units != self.units:      # units changed on the settings page
+                self.units, self.fahrenheit = s.units, s.units == "imperial"
+            self.settings = s
+            level = current_level(s, datetime.now(), self.bright, self.wake_until, now)
+            fahrenheit, pinned = self.fahrenheit, self.pinned
+        d, fc, stale, src = self.snapshot(s, now)
+        # Backup first only counts when there is a backup source to use.
+        first = s.backup_first and s.fallback != "off" and s.latitude is not None
+        return dict(settings=s, level=level, idx=level_index(s, level), fahrenheit=fahrenheit,
+                    pinned=pinned, reading=d, forecast=fc, stale=stale, source=src,
+                    first=first, not_usual=(src == "backup") != first and d is not None,
+                    updated=(self.backup_rx if src == "backup" else self.rx) or None,
+                    warning=bool(fc and any(a["warning"] for a in fc["alerts"])))
+
+    def run(self):
+        raise NotImplementedError
+
+    def close(self):
+        pass
+
+
+class Display(Feed):
+    """The Pimoroni Rainbow HAT: 4-character display, 7 LEDs, buzzer, A/B/C pads."""
+
+    def __init__(self, cfg: DisplayConfig, store: SettingsStore, rh=None):
+        if rh is None:
+            import rainbowhat as rh  # needs I2C + GPIO; imported only on the device
+            fix_display_bus(rh)
+        super().__init__(cfg, store)
+        self.rh = rh
+        self.text_level: int | None = None
+        self.buttons = self._setup_buttons(rh)
+
+    def _setup_buttons(self, rh) -> bool:
+        """Wire up the A/B/C touch pads. If the GPIO library can't watch the pins
+        (RPi.GPIO on a newer kernel: "Failed to add edge detection"), carry on without
+        the buttons rather than crash: the readings matter more. rpi-lgpio fixes it."""
+        try:
+            rh.touch.A.press()(self._press_a)
+            rh.touch.B.press()(self._press_b)
+            rh.touch.C.press()(self._press_c)
+            return True
+        except (RuntimeError, OSError) as e:
+            log.error("touch pads disabled: %s. The GPIO library can't watch the pins on this "
+                      "kernel; install python3-rpi-lgpio (sudo ./install.sh --upgrade does).", e)
+            return False
+
+    # Button handlers run on RPi.GPIO's callback thread.
+    def _press_a(self, *_):
+        self.toggle_pin()
+
+    def _press_b(self, *_):
+        self.toggle_units()
+
+    def _press_c(self, *_):
+        self.wake_or_dim()
+
+    def beep(self, kind: str) -> None:
+        notes = ((84, 0.15),) if kind == "alert" else ((88, 0.25), (81, 0.25))
         for _ in range(3):
-            self.rh.buzzer.midi_note(88, 0.25)
-            time.sleep(0.3)
-            self.rh.buzzer.midi_note(81, 0.25)
-            time.sleep(0.3)
+            for note, secs in notes:
+                self.rh.buzzer.midi_note(note, secs)
+                time.sleep(0.3)
 
     def set_text_level(self, level: int):
         if level == self.text_level:
@@ -441,16 +517,6 @@ class Display:
             disp.print_str(text[:4])
         disp.show()
 
-    def set_backup(self, reading: dict, fc: dict):
-        """New data from the backup source (called by the Supervisor thread)."""
-        with self.lock:
-            self.backup, self.backup_fc, self.backup_rx = reading, fc, time.time()
-            use_fc = time.time() - self.fc_rx > STATION_FORECAST_AGE
-        if self.source == "backup":
-            self._maybe_alert(reading)
-            if use_fc:
-                self._maybe_warn(fc)
-
     def leds(self, d, stale: bool, bright: float, warning: bool = False, backup: bool = False):
         rb = self.rh.rainbow
         if bright == 0:
@@ -469,43 +535,15 @@ class Display:
                 rb.set_pixel(6, 255, 0, 255, brightness=bright)
         rb.show()
 
-    def snapshot(self, s, now: float):
-        """What to show right now: (reading, forecast, stale, source)."""
-        with self.lock:
-            src = choose_source(s, now, self.rx, self.started, self.backup_rx)
-            self.source = src
-            if src == "backup":
-                d = self.backup
-                fresh_fc = self.forecast if now - self.fc_rx <= STATION_FORECAST_AGE else None
-                return d, fresh_fc or self.backup_fc, False, src
-            d = self.data
-            limit = s.stale_minutes * 60
-            if d is not None and is_lite(d):
-                limit = max(limit, LITE_STALE_SECONDS)   # Lite node reports every ~5 min
-            stale = d is not None and now - self.rx > limit
-            return d, self.forecast, stale, src
-
     def run(self):
         rh = self.rh
         self.show("WAIT")
         while True:
-            s = self.store.load()
-            now = time.time()
-            with self.lock:
-                if s.units != self.units:      # units changed on the settings page
-                    self.units, self.fahrenheit = s.units, s.units == "imperial"
-                self.settings = s
-                level = current_level(s, datetime.now(), self.bright, self.wake_until, now)
-                fahrenheit, pinned = self.fahrenheit, self.pinned
-            d, fc, stale, src = self.snapshot(s, now)
-            backup = src == "backup"
-            # Backup first only counts when there is a backup source to use.
-            first = s.backup_first and s.fallback != "off" and s.latitude is not None
-            idx = level_index(s, level)
-            bright = LED_LEVELS[idx]
-            self.set_text_level(TEXT_LEVELS[idx])
-            warning = bool(fc and any(a["warning"] for a in fc["alerts"]))
-            self.leds(d, stale, bright, warning, backup != first and d is not None)
+            f = self.tick()
+            s, d, fc, stale = f["settings"], f["reading"], f["forecast"], f["stale"]
+            bright = LED_LEVELS[f["idx"]]
+            self.set_text_level(TEXT_LEVELS[f["idx"]])
+            self.leds(d, stale, bright, f["warning"], f["not_usual"])
             if bright == 0:
                 rh.display.clear()
                 rh.display.show()
@@ -524,15 +562,16 @@ class Display:
                     inside = rh.weather.temperature()
                 except OSError:
                     pass
-            ps = pages(d, fahrenheit, inside, fc, s.pages, backup and not first)
+            backup_page = f["source"] == "backup" and not f["first"]
+            ps = pages(d, f["fahrenheit"], inside, fc, s.pages, backup_page)
             with self.lock:
                 label, text, numeric = ps[self.page % len(ps)]
-            if not pinned:
+            if not f["pinned"]:
                 self.show(label)
                 time.sleep(1)
             self.show(text, numeric)
             time.sleep(s.page_seconds)
-            if not pinned:
+            if not f["pinned"]:
                 with self.lock:
                     self.page += 1
 
@@ -551,7 +590,7 @@ class Supervisor(threading.Thread):
     """Keeps the MQTT link matching the saved connection settings, fetches the
     backup source when the station is quiet, and writes display_status.json."""
 
-    def __init__(self, disp: Display, conn: ConnectionStore, state_dir: Path):
+    def __init__(self, disp: Feed, conn: ConnectionStore, state_dir: Path):
         super().__init__(name="supervisor", daemon=True)
         self.disp, self.conn = disp, conn
         self.status_path = Path(state_dir) / STATUS_FILE
@@ -648,7 +687,15 @@ class Supervisor(threading.Thread):
     def write_status(self, now: float):
         from .auth import _write_private
         d = self.disp
-        status = {"ts": int(now), "source": d.source,
+        try:
+            from .panels import view
+            from .fallback import NAMES
+            shown = view(d.tick(now), NAMES.get(d.settings.fallback, ""))
+        except Exception as e:   # noqa: BLE001 - the status matters more than the view
+            log.debug("couldn't build the view: %s", e)
+            shown = None
+        status = {"ts": int(now), "source": d.source, "view": shown,
+                  "display_type": d.cfg.display_type,
                   "station": {**self.link, "last_message": int(d.rx) if d.rx else None},
                   "backup": {k: self.bk[k] for k in ("provider", "place", "updated", "error")},
                   "backup_active": d.source == "backup"}
@@ -687,7 +734,9 @@ def main() -> None:
         raise SystemExit(2)
 
     state_dir = Path(os.environ.get("STATE_DIR", "/var/lib/weather"))
-    disp = Display(cfg, SettingsStore(state_dir))
+    from .panels import make_display
+    log.info("display type: %s", cfg.display_type)
+    disp = make_display(cfg, SettingsStore(state_dir))
     sup = Supervisor(disp, ConnectionStore(state_dir), state_dir)
     sup.start()
     # systemd stops services with SIGTERM; exit cleanly so the display is cleared.

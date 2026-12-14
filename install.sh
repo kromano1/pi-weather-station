@@ -274,7 +274,44 @@ ask_mqtt_client() {
   fi
 }
 
+# Which indoor screen. Sets DISPLAY_TYPE (rainbowhat|kiosk|inky|oled|lcd), and for an
+# OLED its chip and address, for the kiosk the desktop user that shows it.
+ask_display_type() {
+  bold "Indoor screen"
+  local types=(rainbowhat kiosk inky oled lcd) def=1 i
+  for i in "${!types[@]}"; do [[ ${types[$i]} == $(old DISPLAY_TYPE rainbowhat) ]] && def=$((i + 1)); done
+  choose DTYPE_CHOICE "Which screen is on this Pi?" "$def" \
+    "Pimoroni Rainbow HAT (4 characters, 7 LEDs, buzzer)" \
+    "Touchscreen or HDMI monitor (e.g. Raspberry Pi Touch Display 2): full-screen page; needs Raspberry Pi OS with desktop" \
+    "Pimoroni Inky e-paper (wHAT, pHAT or Impression; found automatically)" \
+    "Small OLED, 128x64 I2C (SSD1306 or SH1106)" \
+    "Pimoroni Display HAT Mini (2-inch colour LCD)"
+  DISPLAY_TYPE=${types[$((DTYPE_CHOICE - 1))]}
+  OLED_DRIVER=$(old OLED_DRIVER ssd1306); OLED_ADDRESS=$(old OLED_ADDRESS 0x3C)
+  if [[ $DISPLAY_TYPE == oled ]]; then
+    choose OLED_CHOICE "OLED chip (most 0.96-inch boards are SSD1306, most 1.3-inch SH1106)" \
+      "$([[ $OLED_DRIVER == sh1106 ]] && echo 2 || echo 1)" "SSD1306" "SH1106"
+    OLED_DRIVER=$([[ $OLED_CHOICE == 2 ]] && echo sh1106 || echo ssd1306)
+    choose OLED_ADDR_CHOICE "OLED I2C address (sudo i2cdetect -y 1 shows 3c or 3d)" \
+      "$([[ ${OLED_ADDRESS,,} == 0x3d ]] && echo 2 || echo 1)" "0x3C" "0x3D"
+    OLED_ADDRESS=$([[ $OLED_ADDR_CHOICE == 2 ]] && echo 0x3D || echo 0x3C)
+  fi
+  KIOSK_USER=$(old KIOSK_USER "${SUDO_USER:-pi}")
+  if [[ $DISPLAY_TYPE == kiosk ]]; then
+    info "The page opens full screen in Chromium when this desktop user logs in."
+    ask KIOSK_USER "Desktop user" "$KIOSK_USER" '^[a-z_][a-z0-9_-]{0,31}$'
+    id "$KIOSK_USER" >/dev/null 2>&1 || die "There's no user called $KIOSK_USER on this Pi."
+  fi
+}
+
 ask_display_alerts() {
+  if [[ ${DISPLAY_TYPE:-rainbowhat} != rainbowhat ]]; then   # no buzzer: quiet hours only
+    GUST_ALERT_MPH=$(old GUST_ALERT_MPH 40); FROST_ALERT_F=$(old FROST_ALERT_F 32)
+    bold "Night schedule"
+    ask QUIET_START "Quiet hours start (0-23)" "$(old QUIET_START 22)" "$RE_HOUR"
+    ask QUIET_END "Quiet hours end (0-23)" "$(old QUIET_END 7)" "$RE_HOUR"
+    return
+  fi
   bold "Display alerts"
   if [[ ${SENSOR_SOURCE:-local} == lite ]]; then
     GUST_ALERT_MPH=$(old GUST_ALERT_MPH 40)   # no wind sensor on a Lite station
@@ -287,6 +324,7 @@ ask_display_alerts() {
 }
 
 ask_display() {
+  ask_display_type
   ask_display_alerts
   echo
   info "This Pi gets a small web page for the display's settings (brightness, the"
@@ -318,19 +356,41 @@ apt_install() {
   info "Installing: ${pkgs[*]}"
   run "${apt[@]}" install "${pkgs[@]}"
   if [[ $ROLE == display || ${LOCAL_DISPLAY:-0} == 1 ]]; then
-    # rpi-lgpio first: the original RPi.GPIO can't watch pins on newer kernels (Bookworm,
-    # Trixie), so the touch pads failed with "Failed to add edge detection". It's a
-    # drop-in replacement (same 'import RPi.GPIO') and replaces python3-rpi.gpio.
-    info "Installing the GPIO library for the Rainbow HAT (rpi-lgpio)..."
-    run "${apt[@]}" install python3-rpi-lgpio \
-      || run "${apt[@]}" install python3-rpi.gpio \
-      || die "Couldn't install a GPIO library (python3-rpi-lgpio or python3-rpi.gpio)."
+    local dpk=()
+    case ${DISPLAY_TYPE:-rainbowhat} in
+      rainbowhat|lcd) ;;
+      inky) dpk=(python3-spidev python3-numpy python3-pil python3-dev fonts-dejavu-core) ;;
+      oled) dpk=(python3-pil fonts-dejavu-core) ;;
+      kiosk) dpk=(libnss3-tools) ;;
+    esac
+    [[ ${DISPLAY_TYPE:-rainbowhat} == lcd ]] && dpk=(python3-spidev python3-numpy python3-pil fonts-dejavu-core)
+    if [[ ${DISPLAY_TYPE:-rainbowhat} == rainbowhat || ${DISPLAY_TYPE:-} == lcd ]]; then
+      # rpi-lgpio first: the original RPi.GPIO can't watch pins on newer kernels (Bookworm,
+      # Trixie), so the touch pads failed with "Failed to add edge detection". It's a
+      # drop-in replacement (same 'import RPi.GPIO') and replaces python3-rpi.gpio.
+      info "Installing the GPIO library (rpi-lgpio)..."
+      run "${apt[@]}" install python3-rpi-lgpio \
+        || run "${apt[@]}" install python3-rpi.gpio \
+        || die "Couldn't install a GPIO library (python3-rpi-lgpio or python3-rpi.gpio)."
+    fi
+    if (( ${#dpk[@]} )); then
+      info "Installing for the screen: ${dpk[*]}"
+      run "${apt[@]}" install "${dpk[@]}"
+    fi
+    if [[ ${DISPLAY_TYPE:-} == inky ]]; then
+      run "${apt[@]}" install python3-libgpiod || true   # v2 on Trixie; pip builds it otherwise
+    fi
+    if [[ ${DISPLAY_TYPE:-} == kiosk ]]; then
+      info "Installing Chromium for the full-screen page..."
+      run "${apt[@]}" install chromium || run "${apt[@]}" install chromium-browser \
+        || die "Couldn't install Chromium (chromium or chromium-browser)."
+    fi
   fi
 }
 
 enable_i2c() {
   if command -v raspi-config >/dev/null; then
-    info "Turning on I2C$([[ $ROLE == display || ${LOCAL_DISPLAY:-0} == 1 ]] && echo ' and SPI (Rainbow HAT)')"
+    info "Turning on I2C$([[ $ROLE == display || ${LOCAL_DISPLAY:-0} == 1 ]] && echo ' and SPI (for the screen)')"
     raspi-config nonint do_i2c 0 || warn "Couldn't enable I2C automatically; use raspi-config."
     [[ $ROLE == display || ${LOCAL_DISPLAY:-0} == 1 ]] && { raspi-config nonint do_spi 0 || true; }
   else
@@ -403,6 +463,16 @@ install_app() {
   run "${pip[@]}" --upgrade pip
   info "Installing the Python libraries (the slowest part on a Pi Zero)..."
   run "${pip[@]}" "${reqs[@]}"
+  if [[ $ROLE == display || ${LOCAL_DISPLAY:-0} == 1 ]]; then
+    case ${DISPLAY_TYPE:-rainbowhat} in
+      inky|oled)
+        info "Installing the ${DISPLAY_TYPE} screen driver..."
+        run "${pip[@]}" -r "$SRC_DIR/requirements/display-$DISPLAY_TYPE.txt" ;;
+      lcd)
+        info "Installing the Display HAT Mini driver..."
+        run "${pip[@]}" --no-deps -r "$SRC_DIR/requirements/display-lcd.txt" ;;
+    esac
+  fi
   info "Installing Pi Weather Station $APP_VERSION..."
   run "${pip[@]}" --no-deps "$APP_DIR/src"
   install -m 0755 "$SRC_DIR/weatherctl" /usr/local/sbin/weatherctl
@@ -443,6 +513,10 @@ write_config() {
       echo "SESSION_HOURS=12"
     fi
     if [[ $ROLE == display || ${LOCAL_DISPLAY:-0} == 1 ]]; then
+      echo "DISPLAY_TYPE=${DISPLAY_TYPE:-rainbowhat}"
+      echo "OLED_DRIVER=${OLED_DRIVER:-ssd1306}"
+      echo "OLED_ADDRESS=${OLED_ADDRESS:-0x3C}"
+      [[ ${DISPLAY_TYPE:-} == kiosk ]] && echo "KIOSK_USER=$KIOSK_USER"
       echo "# Starting values; the web page's Display settings take over once saved."
       echo "GUST_ALERT_MPH=$GUST_ALERT_MPH"
       echo "FROST_ALERT_F=$FROST_ALERT_F"
@@ -616,6 +690,62 @@ setup_cooling() {
   fi
 }
 
+# Touchscreen / HDMI: Chromium opens this Pi's /kiosk page full screen when the desktop
+# user logs in. The page needs no login from the Pi itself. The browser is told to
+# trust this Pi's own CA (in that user's certificate store), so no warning appears.
+setup_kiosk() {
+  [[ ${DISPLAY_TYPE:-} == kiosk && ( $ROLE == display || ${LOCAL_DISPLAY:-0} == 1 ) ]] || return 0
+  step "Setting up the full-screen page"
+  local home; home=$(getent passwd "$KIOSK_USER" | cut -d: -f6)
+  [[ -n $home && -d $home ]] || { warn "No home folder for $KIOSK_USER: skipping the kiosk set-up."; return 0; }
+  if ! command -v labwc >/dev/null && ! command -v wayfire >/dev/null; then
+    warn "No desktop found (labwc or wayfire). The touchscreen/HDMI page needs Raspberry Pi"
+    warn "OS with desktop. The page is ready at https://localhost:$WEB_PORT/kiosk; open it full"
+    warn "screen in any browser, or install the desktop and run: sudo ./install.sh --upgrade"
+    return 0
+  fi
+  local browser; browser=$(command -v chromium || command -v chromium-browser || true)
+  [[ -n $browser ]] || { warn "Chromium isn't installed: skipping the kiosk set-up."; return 0; }
+  local url="https://localhost/kiosk"
+  [[ $WEB_PORT == 443 ]] || url="https://localhost:$WEB_PORT/kiosk"
+  # trust this Pi's CA for that user (Chromium on Linux reads ~/.pki/nssdb)
+  if [[ -s $TLS_DIR/ca.crt ]]; then
+    if sudo -u "$KIOSK_USER" -H bash -c '
+      set -e; d="$HOME/.pki/nssdb"; mkdir -p "$d"
+      [[ -f $d/cert9.db ]] || certutil -d "sql:$d" -N --empty-password
+      certutil -d "sql:$d" -D -n "Pi Weather Station CA" 2>/dev/null || true
+      certutil -d "sql:$d" -A -n "Pi Weather Station CA" -t "C,," -i "$1"' _ "$TLS_DIR/ca.crt"; then
+      info "Chromium trusts this Pi's certificate for $KIOSK_USER"
+    else
+      warn "Couldn't add the certificate to $KIOSK_USER's browser; the page may show a warning."
+    fi
+  fi
+  local cmd="$browser --kiosk --noerrdialogs --disable-infobars --no-first-run"
+  cmd+=" --disable-session-crashed-bubble --password-store=basic --check-for-update-interval=31536000 $url"
+  # labwc (Raspberry Pi OS from late 2024): ~/.config/labwc/autostart
+  local auto="$home/.config/labwc/autostart"
+  sudo -u "$KIOSK_USER" mkdir -p "$(dirname "$auto")"
+  sudo -u "$KIOSK_USER" touch "$auto"
+  sed -i '/# >>> weather kiosk >>>/,/# <<< weather kiosk <<</d' "$auto"
+  printf '# >>> weather kiosk >>>\n%s &\n# <<< weather kiosk <<<\n' "$cmd" >> "$auto"
+  # wayfire (older Bookworm desktops): [autostart] in ~/.config/wayfire.ini
+  local wf="$home/.config/wayfire.ini"
+  if [[ -f $wf ]]; then
+    sed -i '/^weather_kiosk *=/d' "$wf"
+    grep -q '^\[autostart\]' "$wf" || printf '\n[autostart]\n' >> "$wf"
+    sed -i "/^\[autostart\]/a weather_kiosk = $cmd" "$wf"
+  fi
+  info "Chromium opens $url full screen when $KIOSK_USER logs in"
+  if command -v raspi-config >/dev/null; then
+    if raspi-config nonint do_boot_behaviour B4; then
+      info "Desktop logs in by itself at boot"
+    else
+      warn "Couldn't turn on desktop auto-login; use raspi-config (System, Boot / Auto login)."
+    fi
+    if raspi-config nonint do_blanking 1; then info "Screen blanking off"; fi
+  fi
+}
+
 install_units() {
   step "Starting services"
   local u units=()
@@ -738,6 +868,8 @@ upgrade() {
   MQTT_MODE=$(old MQTT_MODE)
   SENSOR_SOURCE=$(old SENSOR_SOURCE local)
   WEB_PORT=$(old WEB_PORT 8443)
+  DISPLAY_TYPE=$(old DISPLAY_TYPE rainbowhat)
+  KIOSK_USER=$(old KIOSK_USER "${SUDO_USER:-pi}")
   local from
   from=$(cat "$APP_DIR/installer/VERSION" 2>/dev/null || echo unknown)
   echo
@@ -745,6 +877,7 @@ upgrade() {
   info "Detected: $MODEL, role $ROLE$([[ $LOCAL_DISPLAY == 1 ]] && echo ' (Lite, with the display)')"
   info "Keeping your settings, passwords, certificates and data."
   STEPS=3
+  [[ $DISPLAY_TYPE == kiosk && ( $ROLE == display || $LOCAL_DISPLAY == 1 ) ]] && STEPS=4
   INSTALL_START=$SECONDS
   : >"$LOG"; chmod 0600 "$LOG"
   echo "Pi Weather Station upgrade $from -> $APP_VERSION, $(date '+%F %T'), $MODEL, role $ROLE" >>"$LOG"
@@ -754,6 +887,7 @@ upgrade() {
   create_user         # makes sure the folders and groups are right
   install_app
   install_units
+  setup_kiosk
   local mins=$(( (SECONDS - INSTALL_START + 30) / 60 ))
   echo
   bold "Upgraded to $APP_VERSION in about $mins min."
@@ -779,14 +913,14 @@ main() {
   [[ $(old LOCAL_DISPLAY 0) == 1 ]] && role_def=3
   choose ROLE_CHOICE "What is this Pi?" "$role_def" \
     "Full station: sensors on this Pi + web dashboard (or the dashboard for a Lite node)" \
-    "Indoor display (Rainbow HAT), showing a station's readings" \
-    "Lite station, all on this Pi: receives the Lite node, runs the dashboard and drives the Rainbow HAT"
+    "Indoor display (Rainbow HAT, touchscreen/HDMI, e-paper, OLED or LCD), showing a station's readings" \
+    "Lite station, all on this Pi: receives the Lite node, runs the dashboard and drives an indoor display"
   ROLE=$([[ $ROLE_CHOICE == 2 ]] && echo display || echo station)
   LOCAL_DISPLAY=$([[ $ROLE_CHOICE == 3 ]] && echo 1 || echo 0)
 
   ask_common
   if [[ $ROLE == station ]]; then ask_station; else ask_display; fi
-  [[ $LOCAL_DISPLAY == 1 ]] && ask_display_alerts
+  [[ $LOCAL_DISPLAY == 1 ]] && { ask_display_type; ask_display_alerts; }
   SETUP_EXPORTS=n SETUP_FORECAST=n
   if [[ $ROLE == station ]]; then
     echo
@@ -810,6 +944,7 @@ main() {
   STEPS=4
   [[ $ROLE == station && ${MQTT_MODE:-} == 1 ]] && STEPS=$((STEPS + 1))
   [[ ${USE_UFW:-n} == y ]] && STEPS=$((STEPS + 1))
+  [[ ${DISPLAY_TYPE:-} == kiosk && ( $ROLE == display || ${LOCAL_DISPLAY:-0} == 1 ) ]] && STEPS=$((STEPS + 1))
   INSTALL_START=$SECONDS
   : >"$LOG"; chmod 0600 "$LOG"
   echo "Pi Weather Station $APP_VERSION install, $(date '+%F %T'), $MODEL, role $ROLE" >>"$LOG"
@@ -836,6 +971,7 @@ main() {
   write_config
   set_web_password
   install_units
+  setup_kiosk
   summary
   if [[ $SETUP_FORECAST == y ]]; then "$SRC_DIR/exports.sh" forecast; fi
   if [[ $SETUP_EXPORTS == y ]]; then "$SRC_DIR/exports.sh"; fi

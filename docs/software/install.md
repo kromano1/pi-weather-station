@@ -90,7 +90,7 @@ At the end it prints:
 
 If you said yes to the CPU cap, finish with `sudo reboot`.
 
-### Indoor display (Pi Zero + Rainbow HAT), choice 2
+### Indoor display (Pi Zero + a screen), choice 2
 
 Install the outdoor station first. The display needs three things from it:
 
@@ -107,13 +107,14 @@ Then run the installer on the Pi Zero and choose **2**:
 
 | Question | What to answer |
 |---|---|
-| Gust and frost alerts, quiet hours | When it should beep, and the hours it stays quiet and dark |
+| Indoor screen | Which screen is on this Pi: Rainbow HAT, touchscreen or HDMI monitor, Inky e-paper, 128x64 OLED (then its chip and I2C address) or Display HAT Mini. See [Indoor display](display.md#which-screen) |
+| Gust and frost alerts, quiet hours | When it should beep (Rainbow HAT only), and the hours it stays quiet and dark |
 | Display settings page | Keep port 8443 and **yes** to all interfaces; choose a login for the page that sets brightness and the night schedule |
 | MQTT broker | Host `weather.local`, TLS **yes**, port **8883**, CA file `/home/pi/station-ca.crt` (the full path), username `display`, and the password from the station |
 
-### Lite station (Pi Zero + Rainbow HAT), choice 3
+### Lite station (Pi Zero + a screen), choice 3
 
-This Pi receives the readings from the Pico 2 W outdoors. It also runs the dashboard and drives the Rainbow HAT. Answer the station questions as above (if it asks where the sensors are, choose **2** On a Lite node). The broker is installed automatically, and you also get the display's alert questions.
+This Pi receives the readings from the Pico 2 W outdoors. It also runs the dashboard and drives the indoor screen. Answer the station questions as above (if it asks where the sensors are, choose **2** On a Lite node). The broker is installed automatically, and you also get the screen and alert questions.
 
 At the end, get the settings for the Pico:
 

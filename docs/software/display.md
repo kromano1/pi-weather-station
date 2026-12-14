@@ -2,7 +2,28 @@
 
 <sub>[Docs](../README.md) › Software › Indoor display</sub>
 
-The Pi Zero (2 W, W or WH) with the Pimoroni Rainbow HAT shows the live readings over MQTT, colours the LEDs by temperature and beeps on high gusts or frost.
+The indoor Pi shows the live readings over MQTT. The original screen is the Pimoroni Rainbow HAT, which also colours its LEDs by temperature and beeps on high gusts or frost; four other kinds of screen work too.
+
+## Which screen
+
+The installer asks which one is fitted (`DISPLAY_TYPE` in `/etc/weather/weather.env`; change it with `sudo weatherctl reconfigure`). All of them use the same settings page, backup weather source, night schedule and NWS warnings.
+
+| Screen | Recommended model | What it shows | Pi |
+|---|---|---|---|
+| `rainbowhat` | Pimoroni Rainbow HAT | One reading at a time on 4 characters, 7 temperature LEDs, buzzer alerts, A/B/C touch pads | Pi Zero W/WH/2 W |
+| `kiosk` | Raspberry Pi Touch Display 2 (7"), or any HDMI monitor | Everything on one full-screen page: temperature in its colour, humidity, wind, pressure, next 12 hours, warnings | Pi Zero 2 W or larger, Raspberry Pi OS **with desktop** |
+| `inky` | Pimoroni Inky wHAT, 4.2" red/black/white (any Inky is found automatically) | The same one-page layout; e-paper keeps its picture with no power and is easy to read in daylight | Pi Zero W/WH/2 W |
+| `oled` | 0.96" or 1.3" 128x64 I2C OLED (SSD1306 or SH1106) | One reading at a time, large, cycling like the Rainbow HAT | any Pi |
+| `lcd` | Pimoroni Display HAT Mini (2" colour, 320x240) | The one-page layout in colour; its RGB LED shows the temperature colour | Pi Zero W/WH/2 W |
+
+Notes for each:
+
+- **Touchscreen / HDMI.** The installer adds Chromium to the desktop user's autostart, opening `https://localhost/kiosk` full screen (the port is added if it isn't 443), tells Chromium to trust this Pi's certificate, turns on desktop auto-login and turns screen blanking off. The page opens without a login on the Pi itself; from another computer `/kiosk` needs the settings-page login. The screen's brightness is the screen's own (Screen Configuration on the Pi, or the monitor). A Pi Zero W/WH can run it, slowly; a Pi Zero 2 W or larger is recommended.
+- **E-paper.** It redraws only when what it shows changes, at most every 3 minutes, and at least every 30 minutes (each redraw flashes for a few seconds; a red/black/white panel takes about 15). Brightness and night levels don't apply.
+- **OLED.** Wire VCC to 3.3 V, GND, SDA to GPIO 2 and SCL to GPIO 3. `sudo i2cdetect -y 1` shows its address (3c or 3d). The picture moves by a pixel every few minutes so it doesn't burn in; **Off** at night blanks it.
+- **Display HAT Mini.** Button A keeps the current reading, B switches °F/°C, X wakes or dims (Y does nothing). The backlight follows the brightness levels.
+
+Only the Rainbow HAT has a buzzer, so the gust and frost alert questions and the Buzzer card are for it alone; the other screens show NWS warnings in a red bar.
 
 ## What the LEDs mean
 

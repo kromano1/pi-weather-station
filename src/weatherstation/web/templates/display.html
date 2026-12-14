@@ -29,9 +29,12 @@
 </label>
 {%- endmacro %}
 {% block content %}
+{% set SCREEN = {'rainbowhat': 'the Rainbow HAT', 'kiosk': 'the touchscreen / HDMI page', 'inky': 'the Inky e-paper display',
+                 'oled': 'the OLED', 'lcd': 'the Display HAT Mini'} %}
+{% set BUTTON = {'rainbowhat': 'Button C', 'lcd': 'Button X'} %}
 <div class="page-head">
   <h1>Display</h1>
-  <p class="muted">Settings for the Rainbow HAT{% if only %} on this Pi{% endif %}. They apply within a few seconds; no restart needed.
+  <p class="muted">Settings for {{ SCREEN.get(dtype, 'the display') }}{% if only %} on this Pi{% endif %}. They apply within a few seconds; no restart needed.
   Right now the display is <strong>{{ NOW[now_level] }}</strong>.</p>
 </div>
 
@@ -47,12 +50,14 @@
     <h2>{{ icon('sun') }} Brightness</h2>
     {{ pills('brightness', ['1', '2', '3', '4'], s.brightness, 'Daytime', LEVELS) }}
     {{ pills('dim_brightness', ['1', '2', '3', '4'], s.dim_brightness, 'Dimmed', LEVELS) }}
-    <p class="muted">Button C still steps through normal, dim and off during the day.</p>
+    {% if dtype in BUTTON %}<p class="muted">{{ BUTTON[dtype] }} still steps through normal, dim and off during the day.</p>
+    {% elif dtype == 'kiosk' %}<p class="muted">The touchscreen's own brightness is set on the Pi (Screen Configuration, or the monitor's buttons); these levels apply to the other screens.</p>
+    {% elif dtype == 'inky' %}<p class="muted">E-paper has no brightness; it keeps its picture with the power off, and refreshes when the readings change (at most every 3 minutes).</p>{% endif %}
   </section>
 
   <section class="card">
     <h2>{{ icon('moon') }} Night schedule</h2>
-    <p class="muted">Quiet hours also silence the buzzer (only an Extreme NWS warning sounds).</p>
+    {% if dtype == 'rainbowhat' %}<p class="muted">Quiet hours also silence the buzzer (only an Extreme NWS warning sounds).</p>{% endif %}
     <div class="three">
       {{ hour('quiet_start', s.quiet_start, 'Quiet hours start') }}
       {{ hour('quiet_end', s.quiet_end, 'Quiet hours end') }}
@@ -61,7 +66,7 @@
              {'off': 'Off', 'dim': 'Dimmed', 'normal': 'On as normal'}) }}
     <div class="three">
       {{ number('dim_before', s.dim_before, 'Dim this many minutes before (0 = don\'t)', 0, 240) }}
-      {{ number('wake_seconds', s.wake_seconds, 'Button C wakes it for (seconds)', 10, 600) }}
+      {{ number('wake_seconds', s.wake_seconds, (BUTTON.get(dtype, 'A button') ~ ' wakes it for (seconds)'), 10, 600) }}
     </div>
     <p class="muted">Set the start and end to the same hour for no quiet hours.</p>
   </section>
@@ -85,7 +90,7 @@
 
   <section class="card">
     <h2>{{ icon('globe') }} Backup weather source</h2>
-    <p class="muted">If the station stops sending, the display shows free online readings for your location instead, with a <strong>SRC WEB</strong> page and a magenta left LED. Station readings take over again as soon as they come back.</p>
+    <p class="muted">If the station stops sending, the display shows free online readings for your location instead, {% if dtype == 'rainbowhat' %}with a <strong>SRC WEB</strong> page and a magenta left LED{% else %}marked <strong>Online</strong>{% endif %}. Station readings take over again as soon as they come back.</p>
     {{ pills('fallback', ['open-meteo', 'nws', 'off'], s.fallback, 'Source',
              {'open-meteo': 'Open-Meteo (worldwide)', 'nws': 'National Weather Service (US)', 'off': 'Off'}) }}
     <input type="hidden" name="backup_shown" value="1">
@@ -123,6 +128,8 @@
     <p class="muted">Open-Meteo is weather-model data; the NWS uses the nearest official station (usually an airport) and adds its warnings.</p>
   </section>
 
+  {% if dtype != 'rainbowhat' %}{% if s.buzzer %}<input type="hidden" name="buzzer" value="on">{% endif %}
+  {% else %}
   <section class="card">
     <h2>{{ icon('bell') }} Buzzer</h2>
     <label class="check"><input type="checkbox" name="buzzer" {% if s.buzzer %}checked{% endif %}><span>Beep for frost, high gusts and NWS warnings</span></label>
@@ -131,6 +138,7 @@
       {{ number('gust_alert_mph', gust, 'Gust at or above (' ~ ('mph' if s.units == 'imperial' else 'm/s') ~ ')', 1, 200, 'any') }}
     </div>
   </section>
+  {% endif %}
 
   <div class="savebar">
     <button type="submit">{{ icon('check') }}<span>Save</span></button>

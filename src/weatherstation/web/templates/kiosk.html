@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<title>Weather</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='kiosk.css') }}">
+</head>
+<body>
+<main id="k" class="kiosk wait" data-url="{{ url_for('kiosk_data') }}">
+  <header>
+    <span id="place"></span><span id="tag" class="tag" hidden></span>
+    <span class="spacer"></span>
+    <span id="old" class="old" hidden>OLD</span>
+    <span id="clock"></span>
+  </header>
+  <section class="now">
+    <div class="temp"><span id="temp">--</span><span class="unit" id="unit"></span></div>
+    <dl class="readings">
+      <div id="r-hum"><dt>Humidity</dt><dd><span id="hum"></span>%</dd></div>
+      <div id="r-wind"><dt>Wind / gust</dt><dd><span id="wind"></span></dd></div>
+      <div id="r-pres"><dt>Pressure</dt><dd><span id="pres"></span></dd></div>
+      <div id="r-batt"><dt>Lite battery</dt><dd><span id="batt"></span>%</dd></div>
+    </dl>
+  </section>
+  <footer id="foot"></footer>
+  <p class="waiting" id="waiting">Waiting for readings…</p>
+</main>
+<script src="{{ url_for('static', filename='kiosk.js') }}"></script>
+</body>
+</html>

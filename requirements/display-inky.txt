@@ -1,0 +1,3 @@
+# Pimoroni Inky e-paper (DISPLAY_TYPE=inky). numpy, Pillow and spidev come from apt
+# (the venv sees them); gpiod comes from python3-libgpiod, or pip builds it.
+inky==2.7.1
