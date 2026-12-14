@@ -415,6 +415,10 @@ SEAM_C = 0.5              # chamfer on both sides of the seam: a fine shadow lin
 COVER_TOP_T = 1.0         # see-through top: printed face down on the bed
 COVER_CEIL = 31.0         # inside height: 10 mm above the HAT, over the 4-digit display
                           # and the 14-pin breakout header
+WINDOW_T = 0.6            # the top over the display and LEDs: 3 layers, much clearer than 1 mm
+WINDOW = (3.5, 67.5, 9.5, 55.0, 3.0)   # x0, x1, z0, z1, corner radius: display x 4-62.5,
+                          # z 9-36.5, and the LED arc to z 53; a 1 mm thick border all round
+WINDOW_CEIL = COVER_CEIL + COVER_TOP_T - WINDOW_T
 CATCH_Y = BASE_H + 2.2    # catch / groove height: just above the seam
 CATCH_IN = 0.8            # catch reaches 0.55 mm into its groove
 # Rainbow HAT LEDs 6..0 (tray x, z), measured from a photo against the HAT's
@@ -478,6 +482,9 @@ def display_cover():
     R, y_lo = 0.7, 8.0
     b = D(b, bx(-g - R, 0.0, y_lo, 25.5, 35.0, 51.0))               # side tab (z 37-49)
     b = D(b, bx(57.5, 70.0, y_lo, 25.5, -g - R, 0.0))               # front tab (x 60-67)
+    # thinner top over the display and the LEDs: easier to read through
+    x0, x1, z0, z1, r = WINDOW
+    b = D(b, rbox(x0, x1, COVER_CEIL - 1, WINDOW_CEIL, z0, z1, r))
     for c in cover_catches():
         b = U(b, c["catch"])
     # light tunnel over the LEDs, part of the cover
@@ -495,11 +502,11 @@ def _light_tunnel():
     """Tubes over the HAT's 7 LEDs, grown from the underside of the cover's top and
     stopping just above the LEDs, so each LED lights its own spot on the top instead
     of spreading. Built over the tray, like the cover."""
-    y0, y1 = TUNNEL_Y0, COVER_CEIL + 0.01
+    y0, y1 = TUNNEL_Y0, WINDOW_CEIL + 0.01         # up to the thin window's underside
     b = _round_union(TUNNEL_R, y0, y1)
     for x, z in LEDS:
         b = D(b, yc(x, z, y0 - 1, y1 - 1.5, TUNNEL_BORE))
-        b = D(b, yc(x, z, y1 - 1.5 - 0.001, COVER_CEIL, TUNNEL_BORE, TUNNEL_DOT))
+        b = D(b, yc(x, z, y1 - 1.5 - 0.001, WINDOW_CEIL, TUNNEL_BORE, TUNNEL_DOT))
     return b
 
 
