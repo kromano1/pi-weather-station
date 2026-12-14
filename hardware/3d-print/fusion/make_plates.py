@@ -35,9 +35,9 @@ PLATES = {
     'full-plate-3-cap-adapter-white': [('shield-cap', C - 58, C, 0), ('anemometer-adapter', C + 62, C, 0)],
     'full-plate-4-mounts-black': [('box-bracket', C - 39, C, 0), ('display-tray', C + 83, C + 52, 90),
                                   ('mast-wedge', C + 54.8, C - 45, 0), ('mast-wedge', C + 80.4, C - 45, 0),
-                                  ('mast-wedge', C + 106, C - 45, 0), ('display-light-tunnel', C + 80, C - 95, 0)],
+                                  ('mast-wedge', C + 106, C - 45, 0)],
     # clear PETG: the cover for the indoor display (fits the Lite's display too)
-    'full-plate-5-display-cover-clear': [('display-cover', C, C, 0)],
+    'full-plate-5-display-cover-clear': [('display-cover', C, C, 0), ('display-light-tunnel', 'display-cover')],
     # Lite station
     'lite-plate-1-louvers-white': [('shield-louver', C - 56, C - 56, 0), ('shield-louver', C + 56, C - 56, 0),
                                    ('shield-louver', C - 56, C + 56, 0), ('shield-louver', C + 56, C + 56, 0)],
@@ -53,16 +53,29 @@ def place(part, x, y, rot):
     if rot:
         m.apply_transform(trimesh.transformations.rotation_matrix(np.radians(rot), (0, 0, 1)))
     lo, hi = m.bounds
-    m.apply_translation((x - (lo[0] + hi[0]) / 2, y - (lo[1] + hi[1]) / 2, -lo[2]))
-    return m
+    off = (x - (lo[0] + hi[0]) / 2, y - (lo[1] + hi[1]) / 2, -lo[2])
+    m.apply_translation(off)
+    return m, off
 
 
 def main():
     os.makedirs(OUT, exist_ok=True)
     ok = True
     for name, items in PLATES.items():
-        meshes = [(p, place(p, x, y, r)) for p, x, y, r in items]
-        outlines = [trimesh.path.polygons.projected(m, normal=(0, 0, 1)) for _, m in meshes]
+        # (part, x, y, rotation), or (part, other part) for a part printed attached to
+        # another: its STL is already in that part's coordinates, so it gets the same move
+        meshes, moved, own = [], {}, []
+        for it in items:
+            if len(it) == 2:
+                p, parent = it
+                m = trimesh.load(os.path.join(STL, stl_folder(p), p + '.stl'))
+                m.apply_translation(moved[parent])
+            else:
+                p, x, y, r = it
+                m, moved[p] = place(p, x, y, r)
+                own.append(m)
+            meshes.append((p, m))
+        outlines = [trimesh.path.polygons.projected(m, normal=(0, 0, 1)) for m in own]
         lo = np.min([m.bounds[0] for _, m in meshes], axis=0)
         hi = np.max([m.bounds[1] for _, m in meshes], axis=0)
         gaps = [a.distance(b) for i, a in enumerate(outlines) for b in outlines[i + 1:]]

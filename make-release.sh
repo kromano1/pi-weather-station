@@ -38,14 +38,14 @@ Full station prints (sizes in mm, files in print orientation, no supports):
   anemometer-adapter   x1
   display-tray         x1  (optional indoor display)
   display-cover        x1  (optional clear cover for it, clear PETG, top face down)
-  display-light-tunnel x1  (optional, with the cover: black, pushes into the cover)
+  display-light-tunnel x1  (part of the cover: load with display-cover as one object, tubes in black)
 Material, settings and assembly: docs/full/assembly.md and hardware/3d-print/README.md
 weather-station-parts.f3d is the Fusion design.
 The full-plate-*.3mf files have the parts already arranged on a 256 x 256 mm bed:
   plate 1 (white): 4 louvers         plate 2 (white): 2 louvers + shield-base
   plate 3 (white): cap + anemometer-adapter
-  plate 4 (black): box-bracket + 3 mast-wedges + display-tray + display-light-tunnel
-  plate 5 (clear PETG): display-cover
+  plate 4 (black): box-bracket + 3 mast-wedges + display-tray
+  plate 5 (clear PETG, tubes black with an AMS): display-cover + its light tunnel
 EOF
 cat > "$notes/lite/PRINT.txt" <<'EOF'
 Lite station prints (sizes in mm, files in print orientation, no supports):
@@ -56,7 +56,7 @@ Lite station prints (sizes in mm, files in print orientation, no supports):
   solar-mount          x1  (solar build only: holds the Harbor Freight 57681 panel)
   display-tray         x1  (the indoor Pi Zero 2 W + Rainbow HAT)
   display-cover        x1  (optional clear cover for it, clear PETG, top face down)
-  display-light-tunnel x1  (optional, with the cover: black, pushes into the cover)
+  display-light-tunnel x1  (part of the cover: load with display-cover as one object, tubes in black)
 Round pole (25-50 mm) instead of a wall or 4x4? Print these instead of lite-pod and
 solar-mount, and use two 1/2 in hose clamps for each:
   lite-pod-pole        x1

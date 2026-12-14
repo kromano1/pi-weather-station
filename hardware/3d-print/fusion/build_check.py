@@ -5,6 +5,12 @@ bed and centred, so they open in print orientation with no rotating."""
 import math, os, time, numpy as np, trimesh
 STL = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'stl')
 
+# Parts printed attached to another part: their STL keeps that part's position, so the
+# two files load lined up (in the slicer, as one object with two filaments).
+ATTACHED = {'display-light-tunnel': 'display-cover'}
+MOVES = {}
+
+
 def stl_folder(name):
     """Which stl/ subfolder a part lives in: shared (both builds), lite or full."""
     if name in ('shield-louver', 'shield-cap', 'display-tray', 'display-cover', 'display-light-tunnel'):
@@ -38,6 +44,10 @@ for name, fn, n in G['PARTS'] + G['LITE_PARTS']:
     z_up = m.copy()
     z_up.apply_transform(trimesh.transformations.rotation_matrix(math.pi / 2, (1, 0, 0)))  # +Y -> +Z
     lo, hi = z_up.bounds
-    z_up.apply_translation((-(lo[0] + hi[0]) / 2, -(lo[1] + hi[1]) / 2, -lo[2]))
+    move = (-(lo[0] + hi[0]) / 2, -(lo[1] + hi[1]) / 2, -lo[2])
+    if name in ATTACHED:            # printed as one piece with another part: same move
+        move = MOVES[ATTACHED[name]]
+    MOVES[name] = move
+    z_up.apply_translation(move)
     os.makedirs(os.path.join(STL, stl_folder(name)), exist_ok=True)
     z_up.export(os.path.join(STL, stl_folder(name), f'{name}.stl'))

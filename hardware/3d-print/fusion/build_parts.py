@@ -416,7 +416,6 @@ LEDS = tuple((35.5 + dx, z) for dx, z in _LED[:3]) + ((35.5, 48.7),) + \
 LED_TOP = 21.0 + 1.6      # HAT top + APA102 height
 TUNNEL_Y0 = LED_TOP + 0.4  # tunnel bottom, just clear of the LEDs
 TUNNEL_R, TUNNEL_BORE, TUNNEL_DOT = 4.2, 3.2, 2.6
-TUNNEL_FIT = 0.1          # tunnel in the cover's rim
 
 
 def cover_catches():
@@ -467,24 +466,27 @@ def display_cover():
     b = D(b, bx(TRAY_OW - 1, TRAY_OW + E + 1, BASE_H - 1, 16.0, 31.9, 53.9))
     for c in cover_catches():
         b = U(b, c["catch"])
-    # rim that the light tunnel pushes into
-    rim_in = TUNNEL_R + TUNNEL_FIT
-    b = U(b, D(_round_union(rim_in + 1.0, COVER_CEIL - 1.5, COVER_CEIL + 0.01),
-               _round_union(rim_in, COVER_CEIL - 2, COVER_CEIL + 0.02)))
-    # turn it over: the see-through top goes on the bed
-    return xform(b, ((1, 0, 0), (0, -1, 0), (0, 0, -1)), (0, top, TRAY_OL))
+    return _cover_print(b)
+
+
+def _cover_print(b):
+    """Turn a part built over the tray into the cover's print position: upside down,
+    the see-through top on the bed."""
+    return xform(b, ((1, 0, 0), (0, -1, 0), (0, 0, -1)), (0, COVER_CEIL + COVER_TOP_T, TRAY_OL))
 
 
 def display_light_tunnel():
-    """Black tubes over the HAT's 7 LEDs, so each shows as a sharp dot on the clear
-    cover instead of a glow. Pushes into the rim under the cover's top and stops just
-    above the LEDs. Print in black (or any opaque) filament, this way up."""
+    """Tubes over the HAT's 7 LEDs, so each shows as a sharp dot on the clear top
+    instead of a glow. Part of the cover: they grow from the underside of its top and
+    stop just above the LEDs. The STL is in the cover's print position, so loaded with
+    the cover (or plate 5) they print as one piece: black tubes with an AMS, or all
+    clear on a single-filament printer."""
     y0, y1 = TUNNEL_Y0, COVER_CEIL
     b = _round_union(TUNNEL_R, y0, y1)
     for x, z in LEDS:
         b = D(b, yc(x, z, y0 - 1, y1 - 1.5, TUNNEL_BORE))
         b = D(b, yc(x, z, y1 - 1.5 - 0.001, y1 + 1, TUNNEL_BORE, TUNNEL_DOT))
-    return xform(b, ((1, 0, 0), (0, 1, 0), (0, 0, 1)), (0, -y0, 0))
+    return _cover_print(b)
 
 
 PARTS = [
