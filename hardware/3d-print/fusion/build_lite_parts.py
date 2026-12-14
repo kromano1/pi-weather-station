@@ -423,6 +423,9 @@ WINDOW_T = 0.6            # the top over the display and LEDs: 3 layers, much cl
 WINDOW = (3.5, 67.5, 9.5, 55.0, 3.0)   # x0, x1, z0, z1, corner radius: display x 4-62.5,
                           # z 9-36.5, and the LED arc to z 53; a 1 mm thick border all round
 WINDOW_CEIL = COVER_CEIL + COVER_TOP_T - WINDOW_T
+DISPLAY_CUT = (3.5, 63.5, 37.5, 2.0)   # x0, x1, back edge (z), corner radius: the top is
+                          # open over the 4-digit display (x 4-62.5, z 9-36.5), joining the
+                          # front opening, so the digits are seen directly
 CATCH_Y = BASE_H + 2.2    # catch / groove height: just above the seam
 CATCH_IN = 0.8            # catch reaches 0.55 mm into its groove
 # Rainbow HAT LEDs 6..0 (tray x, z), measured from a photo against the HAT's
@@ -470,7 +473,8 @@ def display_cover():
     band, its rounded outside flush with it, and three catches just above the seam snap
     into grooves in the tray's walls. Open at the front over the A/B/C touch pads and
     the USB plugs, and on the left over the SD card. A rim under the top holds the light
-    tunnel. Built in place over the tray, then turned over so the top prints on the bed."""
+    tunnel. The top is open over the 4-digit display and covers the LEDs. Built in place
+    over the tray, then turned over so the top prints on the bed."""
     E, g = COVER_GAP + COVER_WALL, COVER_GAP
     top = COVER_CEIL + COVER_TOP_T
     b = rbox(-E, TRAY_OW + E, BASE_H, top, -E, TRAY_OL + E, COVER_R, top=1.2, bottom=SEAM_C)
@@ -486,9 +490,13 @@ def display_cover():
     R, y_lo = 0.7, 8.0
     b = D(b, bx(-g - R, 0.0, y_lo, 25.5, 35.0, 51.0))               # side tab (z 37-49)
     b = D(b, bx(57.5, 70.0, y_lo, 25.5, -g - R, 0.0))               # front tab (x 60-67)
-    # thinner top over the display and the LEDs: easier to read through
+    # thinner top over the LEDs: easier to see through
     x0, x1, z0, z1, r = WINDOW
     b = D(b, rbox(x0, x1, COVER_CEIL - 1, WINDOW_CEIL, z0, z1, r))
+    # open over the display; the cut's back edge softened like the front opening's
+    cx0, cx1, cz1, cr = DISPLAY_CUT
+    b = D(b, rbox(cx0, cx1, COVER_CEIL - 1, top + 1, 0.0, cz1, cr))
+    b = D(b, diamond_x(top, cz1, cx0 + cr, cx1 - cr, 0.8))
     for c in cover_catches():
         b = U(b, c["catch"])
     # light tunnel over the LEDs, part of the cover
