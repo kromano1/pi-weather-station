@@ -126,7 +126,7 @@ Works with a Pi Zero W, Zero WH or Zero 2 W (it needs a GPIO header: the WH has 
 4. Swing the front down. The Zero's front holes drop onto the two short pins (2 mm, a loose fit), the HAT's front corners sit on the tall post and the corner block, and the two snap tabs (front-left corner and right side, behind the display) click over the HAT's edges. The HAT's 14-pin header, its touch pads and the screw heads stay uncovered.
 5. Power it through the front opening. The SD card comes straight out through the left opening without taking anything apart.
 6. To take it out, push the two snap tabs outwards with a fingernail, lift the front and slide the back edge out from under the hook.
-7. Optional clear cover: set it over the tray, open side to the front, and press it straight down until it stands on the tray's base band and its three catches click into the walls. The light tunnel is part of the cover and lands just above the 7 LEDs, so each shows as a sharp dot on the top. The cover leaves the touch pads, USB plugs and SD card free and keeps the HAT's snap tabs closed; to take it off, pull its sides out a little at the bottom and lift.
+7. Optional clear cover: set it over the tray, open side to the front, and press it straight down until it stands on the tray's base band and its three catches click into the walls. The tubes under its top (the light tunnel) land just above the 7 LEDs, so each lights its own spot on the top. The cover leaves the touch pads, USB plugs and SD card free and keeps the HAT's snap tabs closed; to take it off, pull its sides out a little at the bottom and lift.
 
 ![Cover on the tray](../images/print/display-covered.jpg)
 

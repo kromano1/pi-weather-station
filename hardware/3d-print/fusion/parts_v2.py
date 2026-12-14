@@ -407,6 +407,8 @@ def display_cover():
     b = D(b, bx(TRAY_OW - 1, TRAY_OW + E + 1, BASE_H - 1, 16.0, 31.9, 53.9))
     for c in cover_catches():
         b = U(b, c["catch"])
+    # light tunnel over the LEDs, part of the cover
+    b = U(b, _light_tunnel())
     return _cover_print(b)
 
 
@@ -416,18 +418,16 @@ def _cover_print(b):
     return xform(b, ((1, 0, 0), (0, -1, 0), (0, 0, -1)), (0, COVER_CEIL + COVER_TOP_T, TRAY_OL))
 
 
-def display_light_tunnel():
-    """Tubes over the HAT's 7 LEDs, so each shows as a sharp dot on the clear top
-    instead of a glow. Part of the cover: they grow from the underside of its top and
-    stop just above the LEDs. The STL is in the cover's print position, so loaded with
-    the cover (or plate 5) they print as one piece: black tubes with an AMS, or all
-    clear on a single-filament printer."""
-    y0, y1 = TUNNEL_Y0, COVER_CEIL
+def _light_tunnel():
+    """Tubes over the HAT's 7 LEDs, grown from the underside of the cover's top and
+    stopping just above the LEDs, so each LED lights its own spot on the top instead
+    of spreading. Built over the tray, like the cover."""
+    y0, y1 = TUNNEL_Y0, COVER_CEIL + 0.01
     b = _round_union(TUNNEL_R, y0, y1)
     for x, z in LEDS:
         b = D(b, yc(x, z, y0 - 1, y1 - 1.5, TUNNEL_BORE))
-        b = D(b, yc(x, z, y1 - 1.5 - 0.001, y1 + 1, TUNNEL_BORE, TUNNEL_DOT))
-    return _cover_print(b)
+        b = D(b, yc(x, z, y1 - 1.5 - 0.001, COVER_CEIL, TUNNEL_BORE, TUNNEL_DOT))
+    return b
 
 
 PARTS = [
@@ -440,5 +440,4 @@ PARTS = [
     ('anemometer-adapter', anemometer_adapter, 1),
     ('display-tray', display_tray, 1),
     ('display-cover', display_cover, 1),
-    ('display-light-tunnel', display_light_tunnel, 1),
 ]

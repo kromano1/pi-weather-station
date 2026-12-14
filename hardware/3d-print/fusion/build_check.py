@@ -7,13 +7,13 @@ STL = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'stl')
 
 # Parts printed attached to another part: their STL keeps that part's position, so the
 # two files load lined up (in the slicer, as one object with two filaments).
-ATTACHED = {'display-light-tunnel': 'display-cover'}
+ATTACHED = {}
 MOVES = {}
 
 
 def stl_folder(name):
     """Which stl/ subfolder a part lives in: shared (both builds), lite or full."""
-    if name in ('shield-louver', 'shield-cap', 'display-tray', 'display-cover', 'display-light-tunnel'):
+    if name in ('shield-louver', 'shield-cap', 'display-tray', 'display-cover'):
         return 'shared'
     return 'lite' if name.startswith(('lite-', 'solar-')) else 'full'
 
