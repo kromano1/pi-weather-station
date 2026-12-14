@@ -2,7 +2,7 @@
 
 <sub>[Docs](../README.md) › Full station</sub>
 
-The full build: a **Raspberry Pi 4** in a box on a pole, powered and networked by one PoE cable, with a **BME688** in a radiation shield and an **anemometer** on top. An optional **Pi Zero 2 W + Rainbow HAT** shows the readings indoors.
+The full build: a **Raspberry Pi 4** in a box on a pole, powered and networked by one PoE cable, with a **BME688** in a radiation shield and an **anemometer** on top. An optional **Pi Zero 2 W + Rainbow HAT** (or [another screen](../software/display.md#which-screen)) shows the readings indoors.
 
 ![Assembled station](../images/print/assembled.jpg)
 
@@ -26,6 +26,6 @@ Only want temperature, humidity and pressure, without a cable outside? See the *
 | Adafruit ADS1115 (#1085) | Reads the anemometer's 0.4–2.0 V signal on A0 |
 | Adafruit anemometer (#1733) | Analog voltage output, 7–24 V supply |
 | Adafruit Pi STEMMA QT Breakout (#6365) | Qwiic port on the Pi's GPIO header |
-| Pi Zero 2 W, Zero W or Zero WH + Pimoroni Rainbow HAT | Optional indoor display |
+| Pi Zero 2 W, Zero W or Zero WH + Pimoroni Rainbow HAT (or [another screen](../software/display.md#which-screen)) | Optional indoor display |
 
 The full list, with sources and the box hardware, is in [hardware.md](hardware.md).

@@ -19,11 +19,14 @@
   function clock() {
     $("clock").textContent = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
   }
+  let lastOk = Date.now();
   function render(data) {
-    const v = data && data.view;
+    const running = !!(data && data.running);
+    const v = running ? data.view : null;       // a stopped display program's view is old
     const ready = !!(v && v.ready);
     k.classList.toggle("wait", !ready);
     show("waiting", !ready);
+    $("waiting").textContent = running ? "Waiting for readings…" : "Display program not running";
     if (!v) return;
     $("place").textContent = v.place || "Weather";
     const tag = v.not_usual ? (v.source === "backup" ? "Online" + (v.provider ? ": " + v.provider : "") : "Station") : "";
@@ -53,8 +56,9 @@
   async function poll() {
     try {
       const r = await fetch(k.dataset.url, { cache: "no-store", credentials: "same-origin" });
-      if (r.ok) render(await r.json());
+      if (r.ok) { render(await r.json()); lastOk = Date.now(); return; }
     } catch (e) { /* the web service restarting: try again next time */ }
+    if (Date.now() - lastOk > 120000) show("old", true);   // no answer for 2 minutes
   }
   clock(); poll();
   setInterval(clock, 10000);

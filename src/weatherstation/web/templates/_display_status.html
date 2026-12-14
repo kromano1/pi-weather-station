@@ -3,6 +3,10 @@
   <p><span class="chip warn">{{ icon('alert') }} Display program not running</span></p>
   <p class="muted">Nothing heard from the display program in the last minute. Check it with <code>sudo weatherctl logs display</code>.</p>
   {% else %}
+  {% if st.screen_error %}
+  <p><span class="chip bad">{{ icon('alert') }} Screen not working</span></p>
+  <p class="muted">The readings keep coming in, but the screen ({{ st.display_type }}) couldn't be started: {{ st.screen_error }}. Check how it's fitted, or run <code>sudo weatherctl detect-screen</code> to see which screen this Pi finds.</p>
+  {% endif %}
   <dl class="status-facts">
     <dt>Showing</dt>
     <dd>{% if st.source == 'station' %}<span class="chip {{ 'warn' if s.backup_first and s.fallback != 'off' else 'good' }}">Station readings{% if s.backup_first and s.fallback != 'off' %} (online source unavailable){% endif %}</span>

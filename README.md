@@ -13,7 +13,7 @@ A self-hosted weather station for the Raspberry Pi, with a secure dashboard, for
 | | ![Full station](docs/images/print/assembled-shield.jpg) | ![Lite station](docs/images/print/lite-assembled.jpg) |
 | Measures | Temperature, humidity, pressure, gas, **wind and gusts** | Temperature, humidity, pressure, gas |
 | Outdoors | Raspberry Pi 4 in a box on a pole, one PoE network cable | Pico 2 W on 2 AA batteries or a small solar panel, Wi-Fi |
-| Indoors | Pi Zero (2 W, W or WH) + Rainbow HAT display (optional) | Pi Zero 2 W + Rainbow HAT: the display **and** the station software |
+| Indoors | Pi Zero (2 W, W or WH) + Rainbow HAT or [another screen](docs/software/display.md#which-screen) (optional) | Pi Zero 2 W + Rainbow HAT or another screen: the display **and** the station software |
 | Cost | See the parts list | About $54–66 |
 | **Start here** | **[Full station guide](docs/full/README.md)** | **[Lite station guide](docs/lite/README.md)** |
 
@@ -39,8 +39,8 @@ The same installer goes on every Pi; you tell it what that Pi is for. Full steps
    | Build | Pi | Choose |
    |---|---|---|
    | Full | outdoor Pi 4 (install this first) | 1 Full station |
-   | Full | indoor Pi Zero + Rainbow HAT (optional) | 2 Indoor display |
-   | Lite | indoor Pi Zero + Rainbow HAT | 3 Lite station, all on this Pi |
+   | Full | indoor Pi Zero + a screen (optional) | 2 Indoor display |
+   | Lite | indoor Pi Zero + a screen | 3 Lite station, all on this Pi |
 
 5. **Open the dashboard** at `https://weather.local:8443` and sign in.
 

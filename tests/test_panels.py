@@ -35,7 +35,8 @@ def test_view_converts_units_and_formats():
     assert v["forecast"] and "70" in str(v["pop"]) and v["place"] == "Wakefield, MA" 
     assert v["battery"] is None                          # battery is only shown for the Lite node
     m = panels.view(frame(fahrenheit=False))
-    assert m["temp"] == "3" and m["unit"] == "C" and m["pressure_unit"] == "hPa" and m["wind_unit"] == "km/h"
+    assert m["temp"] == "3" and m["unit"] == "C" and m["pressure_unit"] == "hPa" and m["wind_unit"] == "m/s"
+    assert m["wind"] == "5.0" and m["gust"] == "9.0"
     empty = panels.view(frame(reading=None, first=True))
     assert not empty["ready"]
     json.dumps(v)          # goes into display_status.json
@@ -162,3 +163,32 @@ def test_settings_page_names_the_screen(tmp_path, monkeypatch):
     monkeypatch.setenv("DISPLAY_TYPE", "rainbowhat")
     page = c.get("/display").get_data(as_text=True)
     assert "Rainbow HAT" in page and "Buzzer" in page
+
+
+def test_a_screen_that_cant_start_leaves_the_readings_running(monkeypatch):
+    def broken(cfg, store):
+        raise RuntimeError("No Inky found")
+    monkeypatch.setattr(panels, "_make_display", broken)
+    cfg = DisplayConfig("imperial", 40, 32, 22, 7, 300, display_type="inky")
+    d = panels.make_display(cfg, Store(DisplaySettings()))
+    assert isinstance(d, panels.HeadlessFeed) and "No Inky found" in d.screen_error
+
+
+def test_lite_battery_volts_when_no_percentage():
+    lite = dict(READING, wind_ms=None, gust_ms=None, cpu_temp_c=None, battery_pct=None, battery_v=3.91)
+    v = panels.view(frame(reading=lite))
+    assert v["battery"] == "3.91 V" and v["wind"] is None
+
+
+def test_status_card_shows_a_screen_error_and_settings_save_without_the_buzzer_card(tmp_path, monkeypatch):
+    from conftest import csrf_from
+    from weatherstation.display_settings import SettingsStore
+    (tmp_path / "display_status.json").write_text(json.dumps(
+        {"ts": time.time(), "source": "station", "display_type": "inky", "screen_error": "RuntimeError: No Inky found"}))
+    c = kiosk_app(tmp_path)
+    login(c)
+    monkeypatch.setenv("DISPLAY_TYPE", "inky")
+    page = c.get("/display").get_data(as_text=True)
+    assert "Screen not working" in page and "No Inky found" in page
+    r = c.post("/display", data={"csrf": csrf_from(page), "brightness": "2", "pages_shown": "1", "pages": ["temp"]})
+    assert r.status_code == 302 and SettingsStore(tmp_path).load().brightness == 2

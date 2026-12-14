@@ -4,11 +4,11 @@
 
 A smaller, cheaper build for anyone who doesn't need wind or rain: one **BME688** (temperature, humidity, pressure and gas) on a **Raspberry Pi Pico 2 W**, running from **two AA batteries or a small solar panel**. No mains power or network cable goes outside.
 
-The Pico wakes every 5 minutes, takes a reading, sends it over Wi-Fi and goes back to sleep. Indoors, **the Pi Zero 2 W with the Rainbow HAT runs everything else**:
+The Pico wakes every 5 minutes, takes a reading, sends it over Wi-Fi and goes back to sleep. Indoors, **the Pi Zero 2 W with the display runs everything else**:
 - the station software
 - the dashboard
 - history and forecasts
-- the Rainbow HAT display itself
+- the indoor display itself (Rainbow HAT or [another screen](../software/display.md#which-screen))
 - Home Assistant and the [exports](../software/exports.md), including daily backups to a NAS share (`sudo weatherctl exports` on the Pi Zero)
 
 That's the same as the full build, with wind left out. There is no second computer.
@@ -21,7 +21,7 @@ That's the same as the full build, with wind left out. There is no second comput
 | Measures | Temperature, humidity, pressure, gas, **wind and gusts** | Temperature, humidity, pressure, gas |
 | Power outside | PoE (network cable) | 2 × AA lithium, or a solar panel and 18650 cell |
 | Readings | Every 60 s | Every 5 min (adjustable) |
-| Indoors | Pi Zero 2 W + Rainbow HAT display (optional) | Pi Zero 2 W + Rainbow HAT: the display **and** the station software |
+| Indoors | Pi Zero 2 W + Rainbow HAT or another screen (optional) | Pi Zero 2 W + Rainbow HAT or another screen: the display **and** the station software |
 | Parts cost | See [parts and wiring](../full/hardware.md) | **about $54–66** |
 
 ![Dashboard for a Lite station](../images/lite-dashboard.jpg)
@@ -38,7 +38,7 @@ Prices are approximate (US, late 2026). Choose **battery** or **solar**.
 |---|---|---|
 | Raspberry Pi Pico 2 W | $7 | With headers is easiest |
 | Adafruit BME688 (#5046) | $19.95 | Same sensor as the full build. A BME680, BME280 or BMP280 board also works (see [Other sensors](#other-sensors)) |
-| Raspberry Pi Zero 2 W + Pimoroni Rainbow HAT | — | Indoors: the same display as the full build, which also runs the station software. Print the `display-tray` for it, and the optional clear `display-cover` (with its light tunnel; both in both STL zips) |
+| Raspberry Pi Zero 2 W + Pimoroni Rainbow HAT | — | Indoors: the same display as the full build, which also runs the station software. A touchscreen/HDMI monitor, Inky e-paper, 128x64 OLED or Display HAT Mini works instead of the HAT (see [Which screen](../software/display.md#which-screen)). Print the `display-tray` for it, and the optional clear `display-cover` (with its light tunnel; both in both STL zips) |
 | Printed parts | ~190 g PETG/ASA (+55 g for the solar mount) | lite-base, lite-pod, 4 × shield-louver, 1 × shield-cap, and for the solar build the solar-mount: all in `lite-station-stl.zip` on the [Releases page](https://github.com/kromano1/pi-weather-station/releases/latest), or in [hardware/3d-print](../../hardware/3d-print/README.md#lite-station) |
 | IP65 ABS junction box, about 100 × 68 × 50 mm, with mounting ears | ~$8 for 2 | Holds the Pico (and the AA holder in the battery build). Any similar box works; plastic, not metal, so Wi-Fi gets through |
 | 2 × PG7 cable glands (3–6.5 mm cable) | ~$3 | Often included with the box. One for the sensor cable, one for the power lead |
@@ -175,7 +175,7 @@ The socket's bore is 18.4 mm, for a stake tube just under 18 mm (it has to fit t
 
 ## 3. Install the software on the Pi Zero 2 W
 
-Follow **[the install guide](../software/install.md)**, steps 1 to 5, on the Pi Zero with the Rainbow HAT fitted. In short: flash Raspberry Pi OS Lite (64-bit) with SSH and Wi-Fi turned on, SSH in, download and check the release, then run:
+Follow **[the install guide](../software/install.md)**, steps 1 to 5, on the Pi Zero with its screen fitted. In short: flash Raspberry Pi OS Lite (64-bit) with SSH and Wi-Fi turned on, SSH in, download and check the release, then run:
 
 ```bash
 sudo ./install.sh
@@ -188,7 +188,7 @@ That one Pi then runs:
 - the message broker the Pico sends to
 - the publisher, which stores the readings
 - the web dashboard and forecast
-- the Rainbow HAT display
+- the indoor display
 
 Together they use about 200 MB of the Zero 2 W's 512 MB. The dashboard opens a little slower than on a Pi 4, but it's the same dashboard. A Pi Zero W or WH runs it too (with the 32-bit Raspberry Pi OS Lite), but its single slower core makes the dashboard noticeably sluggish: for this all-in-one job the Zero 2 W is the better choice.
 
@@ -247,6 +247,6 @@ To change batteries, open the box. To service the sensor, pull the shield straig
 
 - **Gas reading.** The node sends the raw gas resistance, like the full station. Bosch's BSEC air-quality library doesn't run on MicroPython, so there is no IAQ score.
 - **Self-heating.** The BME688's (or BME680's) gas heater runs for 150 ms each reading. At 5-minute intervals this has no measurable effect on temperature. Set `GAS = False` to turn it off anyway.
-- **Rainbow HAT display.** It's the same display program as the full build. On a Lite station it skips the WIND and GUST pages, shows **BATT** instead, and waits 15 minutes before showing OLD. Its brightness and night schedule are on the dashboard's **Display** tab.
+- **Indoor display.** It's the same display program as the full build, with the same choice of screens. On a Lite station it skips wind and gusts, shows the node's battery instead (**BATT** on the Rainbow HAT), and waits 15 minutes before showing OLD. Its brightness and night schedule are on the dashboard's **Display** tab.
 - **Low-battery mode (solar build).** Cells taken from cheap lights usually have no protection circuit, and running a Li-ion cell flat damages it. Below 3.30 V the node therefore stops using Wi-Fi, the biggest part of its power use, and only logs a reading once an hour. When the cell is back above 3.50 V it returns to normal and sends what it logged, with the right times. The dashboard shows no new readings meanwhile, which is the sign to check the panel. This slows the drain but can't stop it completely (deep sleep still draws a little). Change the levels with `LOW_BATTERY_V`, `RESUME_BATTERY_V` and `LOW_BATTERY_SLEEP` in config.py. It's off for AA batteries, which can't be damaged that way.
 - **Battery percentage.** The node works it out from its voltage using a curve for its battery type. Lithium AAs hold an almost flat voltage until near the end, so their percentage is only a rough guide until it starts to fall.

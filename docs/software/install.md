@@ -8,7 +8,7 @@ One installer sets up every Pi in either build. You run it once on each Pi and t
 |---|---|---|
 | Full station | 1. the outdoor Pi 4 | **1** Full station |
 | | 2. the indoor Pi Zero, if you have the display (after the Pi 4) | **2** Indoor display |
-| Lite station | the indoor Pi Zero with the Rainbow HAT | **3** Lite station, all on this Pi |
+| Lite station | the indoor Pi Zero with its screen | **3** Lite station, all on this Pi |
 
 Each install takes about 10 minutes (20-40 on a Pi Zero W/WH) and needs the Pi on your network with internet access. The installer shows every step and command as it runs, and saves it all to `/var/log/weather-install.log`.
 

@@ -36,7 +36,7 @@ def view(f: dict, provider: str = "") -> dict:
     v = {"ready": d is not None, "stale": bool(f["stale"]), "not_usual": bool(f["not_usual"]),
          "source": f["source"], "warning": None, "alerts": [], "forecast": None, "pop": None,
          "temp": None, "unit": "F" if imperial else "C", "temp_f": None, "humidity": None,
-         "wind": None, "gust": None, "wind_unit": "mph" if imperial else "km/h",
+         "wind": None, "gust": None, "wind_unit": "mph" if imperial else "m/s",
          "pressure": None, "pressure_unit": "inHg" if imperial else "hPa", "battery": None,
          "updated": None, "place": f["settings"].place or "", "provider": provider}
     if f.get("updated"):
@@ -56,17 +56,21 @@ def view(f: dict, provider: str = "") -> dict:
     v["temp"] = f"{tf if imperial else d['temp_c']:.0f}"
     if d["humidity"] is not None:
         v["humidity"] = f"{d['humidity']:.0f}"
-    speed = ms_to_mph if imperial else (lambda ms: ms * 3.6)
+    def speed(ms):    # mph whole; m/s (as the Rainbow HAT and settings use) to 0.1 below 10
+        x = ms_to_mph(ms) if imperial else ms
+        return f"{x:.0f}" if imperial or x >= 10 else f"{x:.1f}"
     if not is_lite(d):
         if d["wind_ms"] is not None:
-            v["wind"] = f"{speed(d['wind_ms']):.0f}"
+            v["wind"] = speed(d["wind_ms"])
         if d["gust_ms"] is not None:
-            v["gust"] = f"{speed(d['gust_ms']):.0f}"
+            v["gust"] = speed(d["gust_ms"])
     if d["pressure_sl_hpa"] is not None:
         p = d["pressure_sl_hpa"]
         v["pressure"] = f"{p * 0.02953:.2f}" if imperial else f"{p:.0f}"
     if is_lite(d) and d.get("battery_pct") is not None:
-        v["battery"] = f"{d['battery_pct']:.0f}"
+        v["battery"] = f"{d['battery_pct']:.0f}%"
+    elif is_lite(d) and d.get("battery_v") is not None:
+        v["battery"] = f"{d['battery_v']:.2f} V"
     return v
 
 
@@ -127,11 +131,26 @@ class Palette:
         return img
 
     def temp(self, temp_f):
-        """Colour for the big temperature: its scale on colour screens."""
+        """Colour for the big temperature on colour screens: the same scale as the kiosk
+        page (static/kiosk.js), brighter than the LED colours."""
         if self.mode != "RGB" or temp_f is None:
             return self.ink
-        r, g, b = temp_colour(temp_f)
-        return (max(r, 60), max(g, 60), max(b, 60))
+        return screen_colour(temp_f)
+
+
+# blue, cyan, green, yellow, red: the Rainbow HAT LED scale, at full screen brightness
+SCREEN_STOPS = ((20, (80, 130, 255)), (37.5, (60, 220, 230)), (55, (70, 220, 110)),
+                (72.5, (255, 215, 60)), (90, (255, 80, 60)))
+
+
+def screen_colour(temp_f: float) -> tuple[int, int, int]:
+    if temp_f <= SCREEN_STOPS[0][0]:
+        return SCREEN_STOPS[0][1]
+    for (a, ca), (b, cb) in zip(SCREEN_STOPS, SCREEN_STOPS[1:], strict=False):
+        if temp_f <= b:
+            t = (temp_f - a) / (b - a)
+            return tuple(round(x + (y - x) * t) for x, y in zip(ca, cb, strict=True))
+    return SCREEN_STOPS[-1][1]
 
 
 def render_large(v: dict, w: int, h: int, pal: Palette):
@@ -173,7 +192,7 @@ def render_large(v: dict, w: int, h: int, pal: Palette):
     if v["pressure"] is not None:
         rows.append(("Pressure", f"{v['pressure']} {v['pressure_unit']}"))
     if v["battery"] is not None:
-        rows.append(("Lite battery", f"{v['battery']}%"))
+        rows.append(("Lite battery", v["battery"]))
     if rows:
         slot = (body_bot - body_top) / len(rows)
         lab = _font(max(8, round(min(slot * 0.28, h * 0.06))))
@@ -211,7 +230,7 @@ def small_pages(v: dict, show) -> list[tuple[str, str]]:
             ("wind", f"WIND {v['wind_unit']}", v["wind"]),
             ("gust", f"GUST {v['wind_unit']}", v["gust"]),
             ("pressure", v["pressure_unit"].upper(), v["pressure"]),
-            ("battery", "LITE BATTERY", f"{v['battery']}%" if v["battery"] else None),
+            ("battery", "LITE BATTERY", v["battery"]),
             ("forecast", "NEXT 12 H", v["forecast"]),
             ("precip", "RAIN/SNOW", f"{v['pop']}%" if v["pop"] is not None else None)]
     out += [(label, val) for key, label, val in cand if val and key in show]
@@ -227,9 +246,9 @@ def render_small(v: dict, page: tuple[str, str], w: int, h: int, pal: Palette, s
     tag = source_tag(v)
     top = " ".join(t for t in (label, "OLD" if v["stale"] else "", tag) if t)
     lab = _font(max(8, h // 7))
-    dr.text((shift, 0), top, font=lab, fill=pal.ink)
-    lh = h // 7 + 3
-    f = _fit(dr, value, w - 2 - abs(shift), h - lh - 2, bold=True)
+    dr.text((2 + shift, 1), top, font=lab, fill=pal.ink)
+    lh = h // 7 + 4
+    f = _fit(dr, value, w - 4 - abs(shift), h - lh - 2, bold=True)
     dr.text((w / 2 + shift, lh + (h - lh) / 2), value, font=f, fill=pal.ink, anchor="mm")
     return img
 
@@ -305,8 +324,8 @@ class OledPanel(Panel):
 
 
 class LcdPanel(Panel):
-    """Pimoroni Display HAT Mini: A = hold page / all, B = °F/°C, X = brightness or wake,
-    Y = next reading. The RGB LED shows the temperature colour, red for a warning."""
+    """Pimoroni Display HAT Mini: A = keep the current reading, B = °F/°C, X = wake or dim
+    (Y does nothing). The RGB LED shows the temperature colour, red for a warning."""
 
     def __init__(self, feed: Feed):
         from PIL import Image
@@ -417,9 +436,9 @@ class PanelDisplay(Feed):
         self.panel.close()
 
 
-class KioskFeed(Feed):
-    """Touchscreen / HDMI: no driver. The readings go into display_status.json (see the
-    Supervisor), and Chromium shows them full screen from this Pi's /kiosk page."""
+class HeadlessFeed(Feed):
+    """No screen to drive: keeps the readings and status going."""
+    screen_error = ""
 
     def run(self):
         while True:
@@ -427,7 +446,27 @@ class KioskFeed(Feed):
             time.sleep(2)
 
 
+class KioskFeed(HeadlessFeed):
+    """Touchscreen / HDMI: no driver. The readings go into display_status.json (see the
+    Supervisor), and Chromium shows them full screen from this Pi's /kiosk page."""
+
+
 def make_display(cfg, store):
+    """The screen DISPLAY_TYPE names. If it can't be started (not fitted, I2C or SPI off,
+    driver missing), log why and carry on without it, so the readings, backup source
+    and settings page keep working and the page's Status card shows the error."""
+    try:
+        return _make_display(cfg, store)
+    except Exception as e:   # noqa: BLE001 - any driver failure
+        msg = f"{type(e).__name__}: {e}"[:200]
+        log.error("couldn't start the %s screen (%s); running without it. "
+                  "Check the wiring, or run: sudo weatherctl detect-screen", cfg.display_type, msg)
+        feed = HeadlessFeed(cfg, store)
+        feed.screen_error = msg
+        return feed
+
+
+def _make_display(cfg, store):
     t = cfg.display_type
     if t == "kiosk":
         return KioskFeed(cfg, store)
@@ -441,5 +480,5 @@ def make_display(cfg, store):
     return Display(cfg, store)
 
 
-__all__ = ["LED_LEVELS", "KioskFeed", "PanelDisplay", "make_display", "render_large",
+__all__ = ["LED_LEVELS", "HeadlessFeed", "KioskFeed", "PanelDisplay", "make_display", "render_large",
            "render_small", "small_pages", "view"]

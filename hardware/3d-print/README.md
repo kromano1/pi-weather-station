@@ -131,7 +131,7 @@ The anemometer's bolt pattern isn't published, so its plate has four radial slot
 
 - **Pegs and crush ribs:** each louver has four 6 mm pegs on top and four sockets underneath. Three thin ribs in each socket crush slightly as you press the next louver on, so the stack holds without glue.
 - **Pole rings and wedges:** each ring has a 45° pointed slot on one side of the bore. The wedge goes into that slot and is tapped down, pressing the pole against the far side of the ring. It's tapered 1 in 16, so it stays put; tap it up from below to release it.
-- **Snap-fit tray:** the Rainbow HAT pushes past small lips on the tray walls, which hold it and the Zero underneath.
+- **Display tray:** the Rainbow HAT's back edge tucks under a hook on the back wall, and two snap tabs, cut free from the walls, click over its front. The clear cover snaps over the tray's base band with three catches. The tray fits the Rainbow HAT only; the other screens have no printed case yet.
 
 ## Changing the parts
 

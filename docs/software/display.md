@@ -16,12 +16,22 @@ The installer looks for the screen and suggests it, then asks which one is fitte
 | `oled` | 0.96" or 1.3" 128x64 I2C OLED (SSD1306 or SH1106) | One reading at a time, large, cycling like the Rainbow HAT | any Pi |
 | `lcd` | Pimoroni Display HAT Mini (2" colour, 320x240) | The one-page layout in colour; its RGB LED shows the temperature colour | Pi Zero W/WH/2 W |
 
+What each one looks like (made-up readings; the pictures are drawn by the display's own code):
+
+| Touchscreen / HDMI (`/kiosk`) | Inky wHAT e-paper |
+|---|---|
+| ![Kiosk page on a touchscreen](../images/screens/kiosk.png) | ![Inky wHAT, red/black/white](../images/screens/inky-what.png) |
+| **Display HAT Mini**, with an NWS warning | **128x64 OLED**, three of its pages |
+| ![Display HAT Mini LCD showing a warning](../images/screens/lcd.png) | ![OLED pages](../images/screens/oled.png) |
+
 Notes for each:
 
-- **Touchscreen / HDMI.** The installer adds Chromium to the desktop user's autostart, opening `https://localhost/kiosk` full screen (the port is added if it isn't 443), tells Chromium to trust this Pi's certificate, turns on desktop auto-login and turns screen blanking off. The page opens without a login on the Pi itself; from another computer `/kiosk` needs the settings-page login. The screen's brightness is the screen's own (Screen Configuration on the Pi, or the monitor). A Pi Zero W/WH can run it, slowly; a Pi Zero 2 W or larger is recommended.
+- **Touchscreen / HDMI.** The installer adds Chromium to the desktop user's autostart, opening `https://localhost/kiosk` full screen (the port is added if it isn't 443), tells Chromium to trust this Pi's certificate, turns on desktop auto-login and turns screen blanking off. The page opens without a login on the Pi itself; from another computer `/kiosk` needs the settings-page login. The screen's brightness is the screen's own (Screen Configuration on the Pi, or the monitor). At boot Chromium waits for the page to answer before opening it, so it doesn't stick on an error page; the page shows **OLD** if it stops getting answers, and "Display program not running" if the display service stops. A Pi Zero W/WH can run it, slowly; a Pi Zero 2 W or larger is recommended.
 - **E-paper.** It redraws only when what it shows changes, at most every 3 minutes, and at least every 30 minutes (each redraw flashes for a few seconds; a red/black/white panel takes about 15). Brightness and night levels don't apply.
 - **OLED.** Wire VCC to 3.3 V, GND, SDA to GPIO 2 and SCL to GPIO 3. `sudo i2cdetect -y 1` shows its address (3c or 3d). The picture moves by a pixel every few minutes so it doesn't burn in; **Off** at night blanks it.
 - **Display HAT Mini.** Button A keeps the current reading, B switches °F/°C, X wakes or dims (Y does nothing). The backlight follows the brightness levels.
+
+Units follow the settings page: °F, mph and inHg, or °C, m/s and hPa (the Rainbow HAT shows hPa either way). If the chosen screen can't be started (not fitted, I2C or SPI off), the display keeps the readings and backup source going without it, and the settings page's Status card says **Screen not working** with the reason.
 
 Only the Rainbow HAT has a buzzer, so the gust and frost alert questions and the Buzzer card are for it alone; the other screens show NWS warnings in a red bar.
 
@@ -41,7 +51,7 @@ Brightness has five levels: off, lowest, low, medium and high. The LEDs have 32 
 
 ![Display settings page](../images/display-settings.png)
 
-The Pi with the Rainbow HAT has a **Display** page: on its own web address for a display-only Pi Zero (`https://<pi>.local:8443`, its own login), or as an extra tab on the dashboard for a Lite station that runs on the same Pi. Changes apply within a few seconds.
+The Pi with the screen has a **Display** page: on its own web address for a display-only Pi Zero (`https://<pi>.local:8443`, its own login), or as an extra tab on the dashboard for a Lite station that runs on the same Pi. Changes apply within a few seconds.
 
 - **Brightness:** daytime and dimmed levels. Dimming lowers the characters as well as the LEDs.
 - **Night schedule:** starts from the quiet hours you set in the installer. During quiet hours the display turns off (or dims, or stays on), and it dims for an hour before (0 to skip). Quiet hours also silence the buzzer except for Extreme NWS warnings.

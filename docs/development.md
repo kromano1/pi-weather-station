@@ -7,14 +7,14 @@
 ```text
 BME688 ─┐                                    ┌─> SQLite (/var/lib/weather) ──> weather-web (gunicorn + Flask, HTTPS)
 ADS1115 ┴─> weather-publisher (every 60 s) ──┤
-(anemometer)                                 └─> MQTT weather/outdoor (retained JSON) ──> weather-display (Rainbow HAT)
+(anemometer)                                 └─> MQTT weather/outdoor (retained JSON) ──> weather-display (screen)
 ```
 
 | Service | Runs on | Does |
 |---|---|---|
 | `weather-publisher` | Station | Samples wind every second; every interval stores average/gust and BME688 readings, publishes JSON |
 | `weather-web` | Station, display | Dashboard and JSON API (`/api/latest`, `/api/history?range=24h`, `/api/export.csv`); on a display-only Pi, just the Display settings page |
-| `weather-display` | Display | Subscribes to the topic and drives the Rainbow HAT |
+| `weather-display` | Display | Subscribes to the topic and drives the screen: the Rainbow HAT (`display.py`), or e-paper, OLED or LCD (`panels.py`); for a touchscreen/HDMI it only feeds the `/kiosk` page. Writes `display_status.json` for the settings page and kiosk |
 | `weather-uploader` | Station | Sends readings to the enabled weather networks and home-lab tools |
 | `weather-forecast` | Station | Fetches the NWS forecast and alerts every few minutes (when turned on) |
 | `weather-nas-export.timer` | Station (optional) | Hourly CSV and backup copy to the NAS |
@@ -39,7 +39,7 @@ python -m pytest -q
 ./make-release.sh        # builds dist/: software tarball, STL and firmware zips, checksums
 ```
 
-The sensor code talks to I2C through a small `smbus2` adapter, so the tests run without hardware.
+The sensor code talks to I2C through a small `smbus2` adapter, so the tests run without hardware. The other screens are drawn with Pillow (`panels.py`), so their pictures can be checked without one too: `tools/screen_previews.py` remakes the screen images in the display docs. `detect-screen` is tested with a fake `i2cdetect`.
 
 `tools/screenshots.py` remakes the dashboard screenshots from made-up data (a generic station name and a fictional town), so nothing in them points at a real location.
 

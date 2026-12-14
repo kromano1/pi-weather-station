@@ -22,7 +22,7 @@ This is the full station. For the battery or solar Pico 2 W build without wind s
 | STEMMA QT cable, 400 mm (#5385) | Mouser 485-5385 | ADS1115 to BME688 |
 | Premium F/M jumper wires (#1954) | Mouser 485-1954 | 3 used |
 | WAGO 221-412 lever connectors ×3 | Mouser 1089-221412VE00-2500 | 12 V, GND, signal |
-| Pi Zero 2 W, Zero W or Zero WH + Pimoroni Rainbow HAT (#3354) | — | Optional indoor display; needs a GPIO header (the WH comes with one). On a Zero W or WH use the 32-bit Raspberry Pi OS Lite |
+| Pi Zero 2 W, Zero W or Zero WH + Pimoroni Rainbow HAT (#3354) | — | Optional indoor display; needs a GPIO header (the WH comes with one). On a Zero W or WH use the 32-bit Raspberry Pi OS Lite. Or another screen instead of the HAT: touchscreen/HDMI, Inky e-paper, 128x64 OLED or Display HAT Mini (see [Which screen](../software/display.md#which-screen)); the 3D-printed tray fits the Rainbow HAT only |
 
 ### Enclosure and mounting
 

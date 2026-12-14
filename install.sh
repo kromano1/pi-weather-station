@@ -136,7 +136,7 @@ preflight() {
   os_ids=$( [[ -r /etc/os-release ]] && . /etc/os-release && echo "${ID:-} ${ID_LIKE:-}" ) || true
   [[ " $os_ids " == *" debian "* || " $os_ids " == *" raspbian "* ]] \
     || die "This installer supports Raspberry Pi OS / Debian only."
-  for f in pyproject.toml requirements/station.txt requirements/display.txt systemd/weather-web.service weatherctl detect-screen; do
+  for f in pyproject.toml requirements/station.txt requirements/display.txt systemd/weather-web.service weatherctl detect-screen kiosk-browser; do
     [[ -f $SRC_DIR/$f ]] || die "Missing $f. Run install.sh from inside the extracted folder."
   done
   MODEL=$( { tr -d '\0' < /proc/device-tree/model; } 2>/dev/null || echo "unknown")
@@ -389,7 +389,7 @@ apt_install() {
       rainbowhat|lcd) ;;
       inky) dpk=(python3-spidev python3-numpy python3-pil python3-dev fonts-dejavu-core) ;;
       oled) dpk=(python3-pil fonts-dejavu-core) ;;
-      kiosk) dpk=(libnss3-tools) ;;
+      kiosk) dpk=(libnss3-tools curl) ;;
     esac
     [[ ${DISPLAY_TYPE:-rainbowhat} == lcd ]] && dpk=(python3-spidev python3-numpy python3-pil fonts-dejavu-core)
     if [[ ${DISPLAY_TYPE:-rainbowhat} == rainbowhat || ${DISPLAY_TYPE:-} == lcd ]]; then
@@ -504,7 +504,7 @@ install_app() {
   info "Installing Pi Weather Station $APP_VERSION..."
   run "${pip[@]}" --no-deps "$APP_DIR/src"
   install -m 0755 "$SRC_DIR/weatherctl" /usr/local/sbin/weatherctl
-  chmod 0755 "$APP_DIR/installer/detect-screen"
+  chmod 0755 "$APP_DIR/installer/detect-screen" "$APP_DIR/installer/kiosk-browser"
 }
 
 write_config() {
@@ -733,8 +733,8 @@ setup_kiosk() {
     warn "screen in any browser, or install the desktop and run: sudo ./install.sh --upgrade"
     return 0
   fi
-  local browser; browser=$(command -v chromium || command -v chromium-browser || true)
-  [[ -n $browser ]] || { warn "Chromium isn't installed: skipping the kiosk set-up."; return 0; }
+  command -v chromium >/dev/null || command -v chromium-browser >/dev/null \
+    || { warn "Chromium isn't installed: skipping the kiosk set-up."; return 0; }
   local url="https://localhost/kiosk"
   [[ $WEB_PORT == 443 ]] || url="https://localhost:$WEB_PORT/kiosk"
   # trust this Pi's CA for that user (Chromium on Linux reads ~/.pki/nssdb)
@@ -749,20 +749,21 @@ setup_kiosk() {
       warn "Couldn't add the certificate to $KIOSK_USER's browser; the page may show a warning."
     fi
   fi
-  local cmd="$browser --kiosk --noerrdialogs --disable-infobars --no-first-run"
-  cmd+=" --disable-session-crashed-bubble --password-store=basic --check-for-update-interval=31536000 $url"
+  local cmd="$APP_DIR/installer/kiosk-browser $url"
   # labwc (Raspberry Pi OS from late 2024): ~/.config/labwc/autostart
   local auto="$home/.config/labwc/autostart"
   sudo -u "$KIOSK_USER" mkdir -p "$(dirname "$auto")"
   sudo -u "$KIOSK_USER" touch "$auto"
   sed -i '/# >>> weather kiosk >>>/,/# <<< weather kiosk <<</d' "$auto"
   printf '# >>> weather kiosk >>>\n%s &\n# <<< weather kiosk <<<\n' "$cmd" >> "$auto"
+  chown "$KIOSK_USER:" "$auto"        # sed -i leaves a new file owned by root
   # wayfire (older Bookworm desktops): [autostart] in ~/.config/wayfire.ini
   local wf="$home/.config/wayfire.ini"
   if [[ -f $wf ]]; then
     sed -i '/^weather_kiosk *=/d' "$wf"
     grep -q '^\[autostart\]' "$wf" || printf '\n[autostart]\n' >> "$wf"
     sed -i "/^\[autostart\]/a weather_kiosk = $cmd" "$wf"
+    chown "$KIOSK_USER:" "$wf"
   fi
   info "Chromium opens $url full screen when $KIOSK_USER logs in"
   if command -v raspi-config >/dev/null; then

@@ -696,6 +696,7 @@ class Supervisor(threading.Thread):
             shown = None
         status = {"ts": int(now), "source": d.source, "view": shown,
                   "display_type": d.cfg.display_type,
+                  "screen_error": getattr(d, "screen_error", "") or "",
                   "station": {**self.link, "last_message": int(d.rx) if d.rx else None},
                   "backup": {k: self.bk[k] for k in ("provider", "place", "updated", "error")},
                   "backup_active": d.source == "backup"}

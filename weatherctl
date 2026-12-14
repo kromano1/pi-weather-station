@@ -183,6 +183,13 @@ cmd_uninstall() {
   done
   rmdir /mnt/weathernas 2>/dev/null || true
   rm -rf /etc/systemd/system/weather-web.service.d
+  local ku kh                       # the touchscreen page's autostart entry
+  ku=$(conf KIOSK_USER)
+  if [[ -n $ku ]] && kh=$(getent passwd "$ku" | cut -d: -f6) && [[ -n $kh ]]; then
+    [[ -f $kh/.config/labwc/autostart ]] && sed -i '/# >>> weather kiosk >>>/,/# <<< weather kiosk <<</d' "$kh/.config/labwc/autostart" \
+      && chown "$ku:" "$kh/.config/labwc/autostart"
+    [[ -f $kh/.config/wayfire.ini ]] && sed -i '/^weather_kiosk *=/d' "$kh/.config/wayfire.ini" && chown "$ku:" "$kh/.config/wayfire.ini"
+  fi
   systemctl daemon-reload
   if [[ -f /etc/mosquitto/conf.d/weather.conf ]]; then
     rm -f /etc/mosquitto/conf.d/weather.conf /etc/mosquitto/weather.passwd /etc/mosquitto/weather.acl \
