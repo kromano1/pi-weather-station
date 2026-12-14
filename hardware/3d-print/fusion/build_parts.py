@@ -413,8 +413,9 @@ COVER_R = 4.5             # outside corner radius of the cover and the tray's ba
 BASE_H = 3.0              # tray base band: the cover stands on it, flush with it
 SEAM_C = 0.5              # chamfer on both sides of the seam: a fine shadow line
 COVER_TOP_T = 1.0         # see-through top: printed face down on the bed
-COVER_CEIL = 31.0         # inside height: 10 mm above the HAT, over the 4-digit display
-                          # and the 14-pin breakout header
+COVER_CEIL = 32.0         # inside height: 11 mm above the HAT, over the 4-digit display
+                          # and the 14-pin breakout header (31 left the display's
+                          # digits touching the top on a real HAT)
 WINDOW_T = 0.6            # the top over the display and LEDs: 3 layers, much clearer than 1 mm
 WINDOW = (3.5, 67.5, 9.5, 55.0, 3.0)   # x0, x1, z0, z1, corner radius: display x 4-62.5,
                           # z 9-36.5, and the LED arc to z 53; a 1 mm thick border all round

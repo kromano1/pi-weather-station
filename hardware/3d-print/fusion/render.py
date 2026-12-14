@@ -29,6 +29,18 @@ C = {
 }
 
 
+def part_constants():
+    """The cover and tray sizes from parts_v2.py (it can't be imported alone: the build
+    scripts give it the geometry functions), so the fitted-cover picture follows them."""
+    import re
+    ns = {}
+    with open(os.path.join(HERE, 'parts_v2.py')) as f:
+        for line in f:
+            if re.match(r'(COVER_CEIL|COVER_TOP_T|TRAY_OW, TRAY_OL, TRAY_TOP)\s*=', line):
+                exec(line.split('#')[0], ns)
+    return ns
+
+
 def jobs():
     """name -> (items, camera). items: list of (part name or mesh key, 4x4 matrix)."""
     import numpy as np
@@ -49,7 +61,8 @@ def jobs():
     J['display-tray'] = ([('display-tray', I4)], dict(az=140, el=35))   # from the front-left: both openings
     J['display-cover'] = ([('display-cover', I4)], dict(az=200, el=62))  # as printed: top on the bed
     on = np.eye(4)                                                        # cover turned back over the tray
-    on[1, 1], on[2, 2], on[1, 3], on[2, 3] = -1, -1, 32.0, 62.0
+    k = part_constants()
+    on[1, 1], on[2, 2], on[1, 3], on[2, 3] = -1, -1, k["COVER_CEIL"] + k["COVER_TOP_T"], k["TRAY_OL"]
     J['display-covered'] = ([('display-tray', I4), ('display-cover', on)], dict(az=150, el=30))
     J['lite-pod'] = ([('lite-pod', I4)], dict(az=-30, el=40))
     J['solar-mount'] = ([('solar-mount', I4)], dict(az=-40, el=30))
