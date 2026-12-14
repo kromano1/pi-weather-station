@@ -141,7 +141,17 @@ Optional extras, on the station:
 
 ## Updating
 
-Download the new release (step 3) and run `sudo ./install.sh` again. It keeps your settings and data and only asks about anything new.
+Get the new version, then upgrade without any questions:
+
+```bash
+cd pi-weather-station
+git pull                       # or download and unpack the new release (step 3)
+sudo ./install.sh --upgrade
+```
+
+`--upgrade` installs the new code, Python libraries and services and restarts them. Your settings, passwords, certificates, broker, firewall and data stay exactly as they are. Run it from the new copy: `sudo weatherctl reconfigure` runs the installer saved by the last install, not the new one.
+
+To change settings as well, run `sudo ./install.sh` (no option) instead: it asks every question again, with your current answers as the defaults.
 
 ## Managing it
 

@@ -298,9 +298,21 @@ class Display:
         self.forecast: dict | None = None
         self.warned: dict[str, float] = {}   # warning id -> when first seen
 
-        rh.touch.A.press()(self._press_a)
-        rh.touch.B.press()(self._press_b)
-        rh.touch.C.press()(self._press_c)
+        self.buttons = self._setup_buttons(rh)
+
+    def _setup_buttons(self, rh) -> bool:
+        """Wire up the A/B/C touch pads. If the GPIO library can't watch the pins
+        (RPi.GPIO on a newer kernel: "Failed to add edge detection"), carry on without
+        the buttons rather than crash: the readings matter more. rpi-lgpio fixes it."""
+        try:
+            rh.touch.A.press()(self._press_a)
+            rh.touch.B.press()(self._press_b)
+            rh.touch.C.press()(self._press_c)
+            return True
+        except (RuntimeError, OSError) as e:
+            log.error("touch pads disabled: %s. The GPIO library can't watch the pins on this "
+                      "kernel; install python3-rpi-lgpio (sudo ./install.sh --upgrade does).", e)
+            return False
 
     # Button handlers run on RPi.GPIO's callback thread.
     def _press_a(self, *_):

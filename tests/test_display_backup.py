@@ -395,3 +395,15 @@ def test_callbacks_from_an_old_connection_are_ignored(tmp_path):
     old_fail(old, None)                 # late callback from the first client
     assert sup.link["error"] == "" and sup.link["host"] == "10.0.0.9"
     sup.stop_link()
+
+
+def test_display_keeps_running_when_the_touch_pads_cant_be_watched(tmp_path):
+    from weatherstation.config import DisplayConfig
+
+    class Pad:
+        def press(self):
+            raise RuntimeError("Failed to add edge detection")
+
+    hat = type("Hat", (), {"touch": type("T", (), {"A": Pad(), "B": Pad(), "C": Pad()})})
+    d = display.Display(DisplayConfig("imperial", 40, 32, 22, 7, 300), SettingsStore(tmp_path), rh=hat)
+    assert d.buttons is False

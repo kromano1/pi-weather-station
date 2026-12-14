@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # Pi Weather Station installer.
 #
-#   sudo ./install.sh                 # install or upgrade, with prompts
+#   sudo ./install.sh                 # install, or change settings, with prompts
 #   sudo ./install.sh --reconfigure   # change settings, keep data
+#   sudo ./install.sh --upgrade       # new version, no questions: keeps settings,
+#                                     # passwords, certificates and data
 #
 # Roles:
 #   station  Outdoor Pi 4: sensors, local database, HTTPS dashboard,
@@ -316,10 +318,13 @@ apt_install() {
   info "Installing: ${pkgs[*]}"
   run "${apt[@]}" install "${pkgs[@]}"
   if [[ $ROLE == display || ${LOCAL_DISPLAY:-0} == 1 ]]; then
-    info "Installing the GPIO library for the Rainbow HAT..."
-    run "${apt[@]}" install python3-rpi.gpio \
-      || run "${apt[@]}" install python3-rpi-lgpio \
-      || die "Couldn't install RPi.GPIO (python3-rpi.gpio or python3-rpi-lgpio)."
+    # rpi-lgpio first: the original RPi.GPIO can't watch pins on newer kernels (Bookworm,
+    # Trixie), so the touch pads failed with "Failed to add edge detection". It's a
+    # drop-in replacement (same 'import RPi.GPIO') and replaces python3-rpi.gpio.
+    info "Installing the GPIO library for the Rainbow HAT (rpi-lgpio)..."
+    run "${apt[@]}" install python3-rpi-lgpio \
+      || run "${apt[@]}" install python3-rpi.gpio \
+      || die "Couldn't install a GPIO library (python3-rpi-lgpio or python3-rpi.gpio)."
   fi
 }
 
@@ -720,9 +725,46 @@ summary() {
 }
 
 # ---------------------------------------------------------------------------
+# --upgrade: install this version's code, Python libraries and services over an existing
+# install, asking nothing. Settings (weather.conf), passwords, certificates, the broker,
+# firewall, boot config and data are left exactly as they are.
+upgrade() {
+  preflight
+  load_old_config
+  ROLE=$(old ROLE)
+  [[ $ROLE == station || $ROLE == display ]] \
+    || die "Nothing to upgrade: no install found ($CONF). Run: sudo ./install.sh"
+  LOCAL_DISPLAY=$(old LOCAL_DISPLAY 0)
+  MQTT_MODE=$(old MQTT_MODE)
+  SENSOR_SOURCE=$(old SENSOR_SOURCE local)
+  WEB_PORT=$(old WEB_PORT 8443)
+  local from
+  from=$(cat "$APP_DIR/installer/VERSION" 2>/dev/null || echo unknown)
+  echo
+  bold "Pi Weather Station upgrade: $from -> $APP_VERSION"
+  info "Detected: $MODEL, role $ROLE$([[ $LOCAL_DISPLAY == 1 ]] && echo ' (Lite, with the display)')"
+  info "Keeping your settings, passwords, certificates and data."
+  STEPS=3
+  INSTALL_START=$SECONDS
+  : >"$LOG"; chmod 0600 "$LOG"
+  echo "Pi Weather Station upgrade $from -> $APP_VERSION, $(date '+%F %T'), $MODEL, role $ROLE" >>"$LOG"
+  [[ $(uname -m) == armv6l ]] && warn "On a Pi Zero W / WH this takes 10-30 minutes; lines will keep scrolling."
+  apt_install         # also picks up any package a new version needs
+  wifi_powersave_off
+  create_user         # makes sure the folders and groups are right
+  install_app
+  install_units
+  local mins=$(( (SECONDS - INSTALL_START + 30) / 60 ))
+  echo
+  bold "Upgraded to $APP_VERSION in about $mins min."
+  info "Check it with: sudo weatherctl status    Logs: sudo weatherctl logs"
+  info "Change settings with: sudo weatherctl reconfigure"
+}
+
 main() {
   case ${1-} in
-    -h|--help) sed -n '2,12p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,14p' "$0"; exit 0 ;;
+    --upgrade) upgrade; exit 0 ;;
     --reconfigure|"") ;;
     *) die "Unknown option: $1" ;;
   esac
