@@ -291,6 +291,9 @@ HOOK_DEPTH = 1.8     # how far the hook reaches in from the back wall (over 1.3 
 HOOK_LEAD = 1.0      # 45-degree lead-in on the hook's lower front edge
 SNAP_CATCH = 2.2     # snap tab catch depth: reaches 1.2 mm over the HAT's edge
 SNAP_SLOT = 1.2      # slots that free the snap tabs from the wall
+SNAP_GAP = 0.7       # snap tab catch underside above the HAT: room for the edge to get under,
+                     # allowing for the underside sagging as it prints (was 0.2: the catch
+                     # ended up resting on the HAT's edge instead of clicking over it)
 
 
 def display_tray():
@@ -344,7 +347,7 @@ def display_tray():
     # Snap tabs: a piece of wall cut free on both sides by slots, so it bends outwards,
     # with a 45-degree catch at the top: the HAT's edge pushes the ramp out of the way,
     # then the flat underside holds it down.
-    y0, c = hat_top + 0.2, SNAP_CATCH
+    y0, c = hat_top + SNAP_GAP, SNAP_CATCH
     slot_y = fl + 4                                  # tabs bend from here up (17 mm)
     # front, left corner (seen from the front): past the C pad, clear of the corner
     fx0, fx1 = ox + 57, ox + 64                      # tab wall
@@ -473,6 +476,11 @@ def display_cover():
     b = D(b, diamond_x(top, 8.0, 6.0, 65.0, 1.0))
     # SD card (the tray's left wall opening)
     b = D(b, bx(TRAY_OW - 1, TRAY_OW + E + 1, BASE_H - 1, 16.0, 31.9, 53.9))
+    # relief over the HAT's two snap tabs: a tab only just out of line (or not quite
+    # closed over the HAT) would otherwise jam the cover 0.25 mm away
+    R, y_lo = 0.7, 8.0
+    b = D(b, bx(-g - R, 0.0, y_lo, 25.5, 35.0, 51.0))               # side tab (z 37-49)
+    b = D(b, bx(57.5, 70.0, y_lo, 25.5, -g - R, 0.0))               # front tab (x 60-67)
     for c in cover_catches():
         b = U(b, c["catch"])
     # light tunnel over the LEDs, part of the cover
