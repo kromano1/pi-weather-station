@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Display cover: the opening is fitted to the display (51 x 33 mm: back edge 4.5 mm further forward, left side 3 mm and right side 6 mm further in, seen from above with the front towards you) and its edges flare out 45 degrees through the top. The top stays 1 mm thick round it; the 0.6 mm window now covers the LEDs only. The light tubes come down 1 mm further, round the LEDs (their bottoms widened to clear the 5 mm LED bodies). Reprint `display-cover.stl`.
 - Display cover: the top is now open over the 4-digit display (joining the front opening over the touch pads), so the digits are seen directly rather than through plastic; it still covers the LEDs and holds the light tunnel. Reprint `display-cover.stl`.
 - Display cover: 1 mm taller inside (ceiling 32 mm above the tray's floor, 11 mm above the HAT) so the 4-digit display's digits clear the top; the cover now stands 30 mm tall. Reprint `display-cover.stl`; the tray is unchanged.
 - Fix: with apt's rpi-lgpio in use (previous fix), the Rainbow HAT display crashed with "GPIO not allocated". Its LEDs are driven on GPIO 8, 10 and 11, SPI's pins, and the installer had turned SPI on for the Rainbow HAT, so the SPI driver held them (the old pip RPi.GPIO had written to them regardless). SPI is now turned on only for the screens that use it (Inky, Display HAT Mini, Waveshare) and off for the Rainbow HAT, by the installer and by `--upgrade`, which asks for a reboot. If the LEDs can't be driven anyway, the display logs why once and carries on without them instead of restarting over and over.

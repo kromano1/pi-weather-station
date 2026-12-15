@@ -358,12 +358,14 @@ COVER_CEIL = 32.0         # inside height: 11 mm above the HAT, over the 4-digit
                           # and the 14-pin breakout header (31 left the display's
                           # digits touching the top on a real HAT)
 WINDOW_T = 0.6            # the top over the display and LEDs: 3 layers, much clearer than 1 mm
-WINDOW = (3.5, 67.5, 9.5, 55.0, 3.0)   # x0, x1, z0, z1, corner radius: display x 4-62.5,
-                          # z 9-36.5, and the LED arc to z 53; a 1 mm thick border all round
+WINDOW = (3.5, 67.5, 34.5, 55.0, 3.0)  # x0, x1, z0, z1, corner radius: over the LED arc
+                          # (to z 53); the top stays 1 mm thick round the display opening
 WINDOW_CEIL = COVER_CEIL + COVER_TOP_T - WINDOW_T
-DISPLAY_CUT = (3.5, 63.5, 37.5, 2.0)   # x0, x1, back edge (z), corner radius: the top is
-                          # open over the 4-digit display (x 4-62.5, z 9-36.5), joining the
-                          # front opening, so the digits are seen directly
+DISPLAY_CUT = (9.5, 60.5, 33.0, 2.0)   # x0, x1, back edge (z), corner radius: the top is
+                          # open over the 4-digit display (two 25.2 mm modules), joining the
+                          # front opening, so the digits are seen directly. x0 is the right
+                          # side seen from above with the front towards you, x1 the left.
+DISPLAY_FLARE = 1.0       # the opening's edges flare out 45 degrees through the top
 CATCH_Y = BASE_H + 2.2    # catch / groove height: just above the seam
 CATCH_IN = 0.8            # catch reaches 0.55 mm into its groove
 # Rainbow HAT LEDs 6..0 (tray x, z), measured from a photo against the HAT's
@@ -372,7 +374,10 @@ _LED = ((21.3, 43.0), (14.6, 46.3), (7.4, 48.2), (0.0, 48.7))
 LEDS = tuple((35.5 + dx, z) for dx, z in _LED[:3]) + ((35.5, 48.7),) + \
     tuple((35.5 - dx, z) for dx, z in reversed(_LED[:3]))
 LED_TOP = 21.0 + 1.6      # HAT top + APA102 height
-TUNNEL_Y0 = LED_TOP + 0.4  # tunnel bottom, just clear of the LEDs
+TUNNEL_Y0 = LED_TOP - 0.6  # tunnel bottom: comes down round the LEDs (a printed cover showed
+                          # a gap above them at LED_TOP + 0.4)
+LED_CLEAR = 3.7           # bore radius at the bottom, round the 5 mm square LED bodies
+                          # (corners 3.54 from the centre)
 TUNNEL_R, TUNNEL_BORE, TUNNEL_DOT = 4.2, 3.2, 2.6
 
 
@@ -431,10 +436,13 @@ def display_cover():
     # thinner top over the LEDs: easier to see through
     x0, x1, z0, z1, r = WINDOW
     b = D(b, rbox(x0, x1, COVER_CEIL - 1, WINDOW_CEIL, z0, z1, r))
-    # open over the display; the cut's back edge softened like the front opening's
+    # open over the display, its left, right and back edges flared out to the top: the
+    # body cut away is the opening's size at the top's underside and grows 45 degrees
+    # (a bottom chamfer) to DISPLAY_FLARE bigger at the outside
     cx0, cx1, cz1, cr = DISPLAY_CUT
-    b = D(b, rbox(cx0, cx1, COVER_CEIL - 1, top + 1, 0.0, cz1, cr))
-    b = D(b, diamond_x(top, cz1, cx0 + cr, cx1 - cr, 0.8))
+    F = DISPLAY_FLARE
+    b = D(b, rbox(cx0, cx1, COVER_CEIL - 1, COVER_CEIL + 0.01, -5.0, cz1, cr))
+    b = D(b, rbox(cx0 - F, cx1 + F, COVER_CEIL, top + 1, -5.0 - F, cz1 + F, cr + F, bottom=F))
     for c in cover_catches():
         b = U(b, c["catch"])
     # light tunnel over the LEDs, part of the cover
@@ -457,6 +465,7 @@ def _light_tunnel():
     for x, z in LEDS:
         b = D(b, yc(x, z, y0 - 1, y1 - 1.5, TUNNEL_BORE))
         b = D(b, yc(x, z, y1 - 1.5 - 0.001, WINDOW_CEIL, TUNNEL_BORE, TUNNEL_DOT))
+        b = D(b, yc(x, z, y0 - 1, LED_TOP + 0.3, LED_CLEAR))    # room round the LED body
     return b
 
 
