@@ -358,14 +358,9 @@ COVER_CEIL = 32.0         # inside height: 11 mm above the HAT, over the 4-digit
                           # and the 14-pin breakout header (31 left the display's
                           # digits touching the top on a real HAT)
 WINDOW_T = 0.6            # the top over the display and LEDs: 3 layers, much clearer than 1 mm
-WINDOW = (3.5, 67.5, 34.5, 55.0, 3.0)  # x0, x1, z0, z1, corner radius: over the LED arc
-                          # (to z 53); the top stays 1 mm thick round the display opening
+WINDOW = (3.5, 67.5, 9.5, 55.0, 3.0)   # x0, x1, z0, z1, corner radius: display x 4-62.5,
+                          # z 9-36.5, and the LED arc to z 53; a 1 mm thick border all round
 WINDOW_CEIL = COVER_CEIL + COVER_TOP_T - WINDOW_T
-DISPLAY_CUT = (9.5, 60.5, 33.0, 2.0)   # x0, x1, back edge (z), corner radius: the top is
-                          # open over the 4-digit display (two 25.2 mm modules), joining the
-                          # front opening, so the digits are seen directly. x0 is the right
-                          # side seen from above with the front towards you, x1 the left.
-DISPLAY_FLARE = 1.0       # the opening's edges flare out 45 degrees through the top
 CATCH_Y = BASE_H + 2.2    # catch / groove height: just above the seam
 CATCH_IN = 0.8            # catch reaches 0.55 mm into its groove
 # Rainbow HAT LEDs 6..0 (tray x, z), measured from a photo against the HAT's
@@ -378,7 +373,8 @@ TUNNEL_Y0 = LED_TOP - 0.6  # tunnel bottom: comes down round the LEDs (a printed
                           # a gap above them at LED_TOP + 0.4)
 LED_CLEAR = 3.7           # bore radius at the bottom, round the 5 mm square LED bodies
                           # (corners 3.54 from the centre)
-TUNNEL_R, TUNNEL_BORE, TUNNEL_DOT = 4.2, 3.2, 2.6
+TUNNEL_R, TUNNEL_BORE, TUNNEL_DOT = 4.8, 2.9, 2.6   # walls ~1.9 mm outside, ~1.65 mm
+                          # between neighbours (LEDs 7.45 apart): less light through the sides
 
 
 def cover_catches():
@@ -416,8 +412,7 @@ def display_cover():
     band, its rounded outside flush with it, and three catches just above the seam snap
     into grooves in the tray's walls. Open at the front over the A/B/C touch pads and
     the USB plugs, and on the left over the SD card. A rim under the top holds the light
-    tunnel. The top is open over the 4-digit display and covers the LEDs. Built in place
-    over the tray, then turned over so the top prints on the bed."""
+    tunnel. Built in place over the tray, then turned over so the top prints on the bed."""
     E, g = COVER_GAP + COVER_WALL, COVER_GAP
     top = COVER_CEIL + COVER_TOP_T
     b = rbox(-E, TRAY_OW + E, BASE_H, top, -E, TRAY_OL + E, COVER_R, top=1.2, bottom=SEAM_C)
@@ -433,16 +428,9 @@ def display_cover():
     R, y_lo = 0.7, 8.0
     b = D(b, bx(-g - R, 0.0, y_lo, 25.5, 35.0, 51.0))               # side tab (z 37-49)
     b = D(b, bx(57.5, 70.0, y_lo, 25.5, -g - R, 0.0))               # front tab (x 60-67)
-    # thinner top over the LEDs: easier to see through
+    # thinner top over the display and the LEDs: easier to read through
     x0, x1, z0, z1, r = WINDOW
     b = D(b, rbox(x0, x1, COVER_CEIL - 1, WINDOW_CEIL, z0, z1, r))
-    # open over the display, its left, right and back edges flared out to the top: the
-    # body cut away is the opening's size at the top's underside and grows 45 degrees
-    # (a bottom chamfer) to DISPLAY_FLARE bigger at the outside
-    cx0, cx1, cz1, cr = DISPLAY_CUT
-    F = DISPLAY_FLARE
-    b = D(b, rbox(cx0, cx1, COVER_CEIL - 1, COVER_CEIL + 0.01, -5.0, cz1, cr))
-    b = D(b, rbox(cx0 - F, cx1 + F, COVER_CEIL, top + 1, -5.0 - F, cz1 + F, cr + F, bottom=F))
     for c in cover_catches():
         b = U(b, c["catch"])
     # light tunnel over the LEDs, part of the cover
@@ -456,12 +444,29 @@ def _cover_print(b):
     return xform(b, ((1, 0, 0), (0, -1, 0), (0, 0, -1)), (0, COVER_CEIL + COVER_TOP_T, TRAY_OL))
 
 
-def _light_tunnel():
-    """Tubes over the HAT's 7 LEDs, grown from the underside of the cover's top and
-    stopping just above the LEDs, so each LED lights its own spot on the top instead
-    of spreading. Built over the tray, like the cover."""
-    y0, y1 = TUNNEL_Y0, WINDOW_CEIL + 0.01         # up to the thin window's underside
+def _tunnel_block(y0, y1):
+    """One solid block over the LED arc: the tubes, the gaps between them filled, and a
+    flat wall on the display side (the front) running straight from the first LED to
+    the last."""
+    import math
     b = _round_union(TUNNEL_R, y0, y1)
+    for (xa, za), (xb, zb) in zip(LEDS, LEDS[1:]):        # fill between neighbours
+        L = math.hypot(xb - xa, zb - za)
+        c, s = (xb - xa) / L, (zb - za) / L
+        band = bx(-L / 2, L / 2, y0, y1, -TUNNEL_R, TUNNEL_R)
+        b = U(b, xform(band, ((c, 0, s), (0, 1, 0), (-s, 0, c)), ((xa + xb) / 2, 0, (za + zb) / 2)))
+    xs = [x for x, _ in LEDS]
+    zf = min(z for _, z in LEDS) - TUNNEL_R            # front of the end tubes
+    b = U(b, bx(min(xs), max(xs), y0, y1, zf, zf + 6.8))  # flat front, back into the tubes
+    return b
+
+
+def _light_tunnel():
+    """A solid block over the HAT's 7 LEDs with a bore for each, grown from the
+    underside of the cover's top down round the LEDs, so each LED lights its own spot
+    on the top instead of spreading. Built over the tray, like the cover."""
+    y0, y1 = TUNNEL_Y0, WINDOW_CEIL + 0.01         # up to the thin window's underside
+    b = _tunnel_block(y0, y1)
     for x, z in LEDS:
         b = D(b, yc(x, z, y0 - 1, y1 - 1.5, TUNNEL_BORE))
         b = D(b, yc(x, z, y1 - 1.5 - 0.001, WINDOW_CEIL, TUNNEL_BORE, TUNNEL_DOT))
