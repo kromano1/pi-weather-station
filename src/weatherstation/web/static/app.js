@@ -221,6 +221,8 @@
 
   // A Lite node has no anemometer and no Pi to report on. (Not the battery: on USB
   // power the node leaves its battery reading out.)
+  var POINTS = ["N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"];
+  function compass(deg) { return POINTS[Math.round((((deg % 360) + 360) % 360) / 22.5) % 16]; }
   function isLite(L) { return !!L && L.cpu_temp_c == null && L.wind_ms == null && L.gust_ms == null; }
   // A Lite node sends every ~5 minutes, so allow two missed readings before "stale".
   function staleAfter(L) { return isLite(L) ? 900 : 600; }
@@ -256,6 +258,11 @@
     setText("c-wind-unit", " " + wUnit());
     setText("c-gust", fmt(w(L.gust_ms), 1) + " " + wUnit());
     setText("c-gustmax", fmt(w(T.gust_max), 1) + " " + wUnit());
+    var dirRow = document.getElementById("c-dir-row");   // only with a wind vane
+    if (dirRow) {
+      dirRow.hidden = L.wind_dir_deg == null;
+      if (L.wind_dir_deg != null) setText("c-dir", compass(L.wind_dir_deg) + " (" + Math.round(L.wind_dir_deg) + "°)");
+    }
     setChip("c-beaufort", L.wind_ms == null ? "–" : beaufort(L.wind_ms));
 
     // humidity

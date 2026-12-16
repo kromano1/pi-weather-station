@@ -19,6 +19,7 @@ import logging
 import time
 from datetime import datetime
 
+from .vane import compass
 from .display import (LED_LEVELS, Feed, c_to_f, forecast_word, is_lite, ms_to_mph,
                       temp_colour)
 
@@ -41,7 +42,7 @@ def view(f: dict, provider: str = "") -> dict:
     v = {"ready": d is not None, "stale": bool(f["stale"]), "not_usual": bool(f["not_usual"]),
          "source": f["source"], "warning": None, "alerts": [], "forecast": None, "pop": None,
          "temp": None, "unit": "F" if imperial else "C", "temp_f": None, "humidity": None,
-         "wind": None, "gust": None, "wind_unit": "mph" if imperial else "m/s",
+         "wind": None, "gust": None, "wind_unit": "mph" if imperial else "m/s", "dir": None,
          "pressure": None, "pressure_unit": "inHg" if imperial else "hPa", "battery": None,
          "updated": None, "place": f["settings"].place or "", "provider": provider}
     if f.get("updated"):
@@ -69,6 +70,8 @@ def view(f: dict, provider: str = "") -> dict:
             v["wind"] = speed(d["wind_ms"])
         if d["gust_ms"] is not None:
             v["gust"] = speed(d["gust_ms"])
+        if f.get("direction") is not None:
+            v["dir"] = compass(f["direction"])
     if d["pressure_sl_hpa"] is not None:
         p = d["pressure_sl_hpa"]
         v["pressure"] = f"{p * 0.02953:.2f}" if imperial else f"{p:.0f}"
@@ -193,7 +196,8 @@ def render_large(v: dict, w: int, h: int, pal: Palette):
         rows.append(("Humidity", f"{v['humidity']}%"))
     if v["wind"] is not None:
         g = f" / {v['gust']}" if v["gust"] is not None else ""
-        rows.append(("Wind / gust" if g else "Wind", f"{v['wind']}{g} {v['wind_unit']}"))
+        dr_ = f" {v['dir']}" if v.get("dir") else ""
+        rows.append(("Wind / gust" if g else "Wind", f"{v['wind']}{g} {v['wind_unit']}{dr_}"))
     if v["pressure"] is not None:
         rows.append(("Pressure", f"{v['pressure']} {v['pressure_unit']}"))
     if v["battery"] is not None:

@@ -82,7 +82,7 @@ Sent fields: temperature, humidity, dew point, sea-level pressure, wind speed an
 
 ## Home lab
 
-**InfluxDB 2.x:** URL, org, bucket and a write-only token for that bucket. Measurement `weather`, tag `station`, fields `temp_c`, `humidity`, `pressure_hpa`, `pressure_sl_hpa`, `gas_ohms`, `wind_ms`, `gust_ms`, `cpu_temp_c`, `throttled`. For a private CA, give its file path.
+**InfluxDB 2.x:** URL, org, bucket and a write-only token for that bucket. Measurement `weather`, tag `station`, fields `temp_c`, `humidity`, `pressure_hpa`, `pressure_sl_hpa`, `gas_ohms`, `wind_ms`, `gust_ms`, `wind_dir_deg` (with a wind vane), `cpu_temp_c`, `throttled`. Weather Underground, PWSWeather, WOW, Windy and CWOP get the wind direction too when a vane is fitted. For a private CA, give its file path.
 
 **Prometheus:** turn on *Prometheus /metrics*; the menu prints a ready-made scrape job:
 

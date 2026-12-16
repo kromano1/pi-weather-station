@@ -2,7 +2,7 @@
 
 <sub>[Docs](../README.md) › Software › Indoor display</sub>
 
-The indoor Pi shows the live readings over MQTT. The original screen is the Pimoroni Rainbow HAT, which also colours its LEDs by temperature and beeps on high gusts or frost; five other kinds of screen work too.
+The indoor Pi shows the live readings over MQTT. The original screen is the Pimoroni Rainbow HAT, whose LEDs follow the reading on show (temperature colour, a wind-speed bar or a wind-direction compass) and which beeps on high gusts or frost; five other kinds of screen work too.
 
 ## Which screen
 
@@ -10,7 +10,7 @@ The installer looks for the screen and suggests it, then asks which one is fitte
 
 | Screen | Recommended model | What it shows | Pi |
 |---|---|---|---|
-| `rainbowhat` | Pimoroni Rainbow HAT | One reading at a time on 4 characters, 7 temperature LEDs, buzzer alerts, A/B/C touch pads | Pi Zero W/WH/2 W |
+| `rainbowhat` | Pimoroni Rainbow HAT | One reading at a time on 4 characters, 7 LEDs that follow the reading, buzzer alerts, A/B/C touch pads | Pi Zero W/WH/2 W |
 | `kiosk` | Raspberry Pi Touch Display 2 (7"), or any HDMI monitor | Everything on one full-screen page: temperature in its colour, humidity, wind, pressure, next 12 hours, warnings | Pi Zero 2 W or larger, Raspberry Pi OS **with desktop** |
 | `inky` | Pimoroni Inky wHAT, 4.2" red/black/white (any Inky is found automatically) | The same one-page layout; e-paper keeps its picture with no power and is easy to read in daylight | Pi Zero W/WH/2 W |
 | `oled` | 0.96" or 1.3" 128x64 I2C OLED (SSD1306 or SH1106) | One reading at a time, large, cycling like the Rainbow HAT | any Pi |
@@ -45,13 +45,27 @@ Only the Rainbow HAT has a buzzer, so the gust and frost alert questions and the
 
 ## What the LEDs mean
 
+The LEDs change with the page on the display:
+
+| Page | LEDs |
+|---|---|
+| **WIND** and **GUST** | A bar filling from the left, one LED per 5 mph (all 7 from 31 mph, about 14 m/s), coloured green on the left, through yellow, to red on the right. Calm (under 1 mph) is one dim green LED on the left |
+| **DIR** | Where the wind comes from, as on a map with north up: west on the left, east on the right, one LED per 30°. **Blue** for a wind from the northern half (NW, N, NE), **orange** from the southern half (SW, S, SE). So N and S both light the middle LED, blue or orange; due east is the rightmost, due west the leftmost |
+| **IN T** | The indoor temperature's colour on all 7 |
+| Every other page | The outside temperature's colour on all 7: blue at 20 °F (−7 °C) or colder, then cyan, green around 55 °F (13 °C), yellow, and red at 90 °F (32 °C) or hotter |
+
+On any page:
+
 | LEDs | Meaning |
 |---|---|
-| All 7, one colour | Outside temperature: blue at 20 °F (−7 °C) or colder, then cyan, green around 55 °F (13 °C), yellow, and red at 90 °F (32 °C) or hotter |
 | Only the middle one, red | No readings yet, or the last one is older than the **Show OLD after** time |
-| Rightmost (0) blinking red | An NWS warning is active for your area (the display also shows **ALRT WARN**) |
-| Leftmost (6) magenta | Not the usual source: backup online readings (with a **SRC WEB** page), or, with **Use it first**, the station's readings because the online source is down |
+| Rightmost blinking red | An NWS warning is active for your area (the display also shows **ALRT WARN**) |
+| Leftmost magenta (temperature pages) | Not the usual source: backup online readings (with a **SRC WEB** page), or, with **Use it first**, the station's readings because the online source is down |
 | All off | Brightness off, or quiet hours set to off |
+
+### Wind direction
+
+The **DIR** page shows the direction the wind comes from as a compass point (N, NNE ... NW, NNW). It comes from the station's wind vane if one is fitted (see the full station's wiring), otherwise from the backup online source (Open-Meteo or NWS) for the location set on the settings page: while the station has no vane, the display fetches it every 10 minutes just for the direction, and leaves the DIR page out if no location is set or the backup source is off. A Lite station has no wind sensor, so no DIR page. The touchscreen, e-paper, OLED and LCD screens add the compass point to the wind line, and the station's dashboard shows the vane's direction on the Wind card.
 
 Brightness has five levels: off, lowest, low, medium and high. The LEDs have 32 brightness steps, and the levels use steps 1, 2, 4 and 8, each twice the last.
 
@@ -65,7 +79,7 @@ The Pi with the screen has a **Display** page: on its own web address for a disp
 - **Night schedule:** starts from the quiet hours you set in the installer. During quiet hours the display turns off (or dims, or stays on), and it dims for an hour before (0 to skip). Quiet hours also silence the buzzer except for Extreme NWS warnings.
 - **Button C:** in the daytime it steps through normal, dim and off; at night it wakes the display for a minute.
 - **Status:** what the display is showing right now (station readings, backup readings or nothing yet), whether it's connected to the station, when the last reading came in, and how the backup source is doing.
-- **Readings:** units, seconds per reading, which readings to cycle through (temperature, humidity, wind, gusts, pressure, Lite battery, indoor temperature, forecast word, chance of precipitation), and how long without data before it shows `OLD`.
+- **Readings:** units, seconds per reading, which readings to cycle through (temperature, humidity, wind, gusts, wind direction, pressure, Lite battery, indoor temperature, forecast word, chance of precipitation; a page added in an update starts switched on), and how long without data before it shows `OLD`.
 - **Backup weather source:** see below.
 - **Buzzer:** the frost and gust beeps.
 - **Indoor sensor** (Rainbow HAT): whether to send its indoor readings to the station, and a temperature correction. See below.

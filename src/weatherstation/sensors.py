@@ -96,7 +96,7 @@ class LinuxI2C:
 class Sensors:
     """BME688 + ADS1115 on I2C bus 1."""
 
-    def __init__(self, bme_address: int, ads_address: int, ads_channel: int):
+    def __init__(self, bme_address: int, ads_address: int, ads_channel: int, vane_channel: int = -1):
         # Imported here so tests and the web app don't need the drivers.
         import adafruit_bme680
         from adafruit_ads1x15 import ads1115, ads1x15
@@ -107,11 +107,16 @@ class Sensors:
         self.ads = ads1115.ADS1115(i2c, address=ads_address)
         # Gain 1 = +/-4.096 V, so anemometer gusts above 2.048 V aren't clipped.
         self.ads.gain = 1
-        pin = (ads1x15.Pin.A0, ads1x15.Pin.A1, ads1x15.Pin.A2, ads1x15.Pin.A3)[ads_channel]
-        self.wind = AnalogIn(self.ads, pin)
+        pins = (ads1x15.Pin.A0, ads1x15.Pin.A1, ads1x15.Pin.A2, ads1x15.Pin.A3)
+        self.wind = AnalogIn(self.ads, pins[ads_channel])
+        self.vane = AnalogIn(self.ads, pins[vane_channel]) if vane_channel >= 0 else None
 
     def wind_voltage(self) -> float:
         return self.wind.voltage
+
+    def vane_voltage(self) -> float | None:
+        """The wind vane's input, or None without one (see vane.py)."""
+        return self.vane.voltage if self.vane is not None else None
 
     def environment(self) -> dict:
         return {

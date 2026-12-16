@@ -47,7 +47,9 @@ PAGES = {
     "temp": "Temperature", "humidity": "Humidity", "wind": "Wind", "gust": "Gusts",
     "pressure": "Pressure", "battery": "Lite node battery", "inside": "Indoor temperature (HAT sensor)",
     "forecast": "Forecast word (RAIN, SNOW, DRY...)", "precip": "Chance of precipitation",
+    "dir": "Wind direction (wind vane, or online)",
 }
+NEW_PAGES = ("dir",)   # added after settings files without "pages_known" were written
 FALLBACKS = ("off", "open-meteo", "nws")
 
 
@@ -66,6 +68,8 @@ class DisplaySettings:
     gust_alert_mph: float = 40.0
     frost_alert_f: float = 32.0
     pages: tuple = tuple(PAGES)       # readings to show
+    pages_known: tuple = tuple(PAGES)  # readings offered when these settings were saved:
+                                      # newer ones start shown, so a new page appears
     stale_minutes: int = 5            # older data shows "OLD"
     fallback: str = "open-meteo"      # backup source when the station is quiet
     fallback_after: int = 10          # minutes without station data before using it
@@ -92,6 +96,7 @@ _RULES = {
     "gust_alert_mph": (float, 1.0, 200.0),
     "frost_alert_f": (float, -60.0, 60.0),
     "pages": ("pages",),
+    "pages_known": ("pages",),
     "stale_minutes": (int, 1, 1440),
     "fallback": FALLBACKS,
     "fallback_after": (int, 1, 1440),
@@ -196,6 +201,10 @@ class SettingsStore:
                 clean, errors = validate(raw if isinstance(raw, dict) else {})
                 if errors:
                     log.warning("ignored invalid display settings: %s", ", ".join(errors))
+                known = clean.get("pages_known") or tuple(k for k in PAGES if k not in NEW_PAGES)
+                if "pages" in clean:       # pages added since: on, in their place
+                    clean["pages"] = tuple(k for k in PAGES if k in clean["pages"] or k not in known)
+                clean["pages_known"] = tuple(PAGES)
                 self._cached = replace(self.defaults, **clean)
             except (OSError, ValueError) as e:
                 log.warning("couldn't read %s: %s", self.path, e)

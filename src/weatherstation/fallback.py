@@ -27,9 +27,10 @@ OPEN_METEO = "https://api.open-meteo.com/v1/forecast"
 GEOCODE = "https://geocoding-api.open-meteo.com/v1/search"
 NAMES = {"open-meteo": "Open-Meteo", "nws": "National Weather Service"}
 EMPTY = {"temp_c": None, "humidity": None, "pressure_sl_hpa": None, "wind_ms": None,
-         "gust_ms": None, "cpu_temp_c": None, "battery_v": None, "battery_pct": None}
+         "gust_ms": None, "cpu_temp_c": None, "battery_v": None, "battery_pct": None,
+         "wind_dir_deg": None}
 LIMITS = {"temp_c": (-80, 70), "humidity": (0, 100), "pressure_sl_hpa": (800, 1100),
-          "wind_ms": (0, 120), "gust_ms": (0, 120)}
+          "wind_ms": (0, 120), "gust_ms": (0, 120), "wind_dir_deg": (0, 360)}
 
 
 class BackupError(RuntimeError):
@@ -96,7 +97,8 @@ def parse_open_meteo(js: dict) -> tuple[dict, dict]:
                    humidity=_num(cur.get("relative_humidity_2m"), "humidity"),
                    pressure_sl_hpa=_num(cur.get("pressure_msl"), "pressure_sl_hpa"),
                    wind_ms=_num(cur.get("wind_speed_10m"), "wind_ms"),
-                   gust_ms=_num(cur.get("wind_gusts_10m"), "gust_ms"))
+                   gust_ms=_num(cur.get("wind_gusts_10m"), "gust_ms"),
+                   wind_dir_deg=_num(cur.get("wind_direction_10m"), "wind_dir_deg"))
     if reading["temp_c"] is None:
         raise BackupError("no temperature in the reply")
     hourly = js.get("hourly") if isinstance(js.get("hourly"), dict) else {}
@@ -114,7 +116,8 @@ def parse_open_meteo(js: dict) -> tuple[dict, dict]:
 def open_meteo(lat: float, lon: float) -> tuple[dict, dict]:
     js = _json(OPEN_METEO, {
         "latitude": f"{lat:.4f}", "longitude": f"{lon:.4f}",
-        "current": "temperature_2m,relative_humidity_2m,pressure_msl,wind_speed_10m,wind_gusts_10m",
+        "current": "temperature_2m,relative_humidity_2m,pressure_msl,wind_speed_10m,wind_gusts_10m,"
+                   "wind_direction_10m",
         "hourly": "precipitation_probability,weather_code", "forecast_hours": 12,
         "wind_speed_unit": "ms", "timezone": "GMT"})
     return parse_open_meteo(js)
@@ -146,7 +149,8 @@ def parse_nws_observation(js: dict) -> dict:
                    pressure_sl_hpa=(_si(p.get("seaLevelPressure"), "pressure_sl_hpa")
                                     or _si(p.get("barometricPressure"), "pressure_sl_hpa")),
                    wind_ms=_si(p.get("windSpeed"), "wind_ms"),
-                   gust_ms=_si(p.get("windGust"), "gust_ms"))
+                   gust_ms=_si(p.get("windGust"), "gust_ms"),
+                   wind_dir_deg=_si(p.get("windDirection"), "wind_dir_deg"))
     if reading["temp_c"] is None:
         raise BackupError("the nearest NWS station has no recent temperature")
     if reading["gust_ms"] is None:

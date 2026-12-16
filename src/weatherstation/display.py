@@ -44,6 +44,7 @@ from pathlib import Path
 
 from .config import ConfigError, DisplayConfig
 from .display_connection import ConnectionStore
+from .vane import compass
 from .display_settings import (
     LED_LEVELS,
     PAGES,
@@ -72,7 +73,10 @@ LIMITS = {
     "cpu_temp_c": (-40, 120),     # only sent by a full station (its Pi)
     "battery_v": (0, 6),          # only sent by a Lite node
     "battery_pct": (0, 100),
+    "wind_dir_deg": (0, 360),     # only with a wind vane fitted
 }
+CALM_MPH = 1.0                # below this the wind LEDs show calm
+MPH_PER_LED = 5.0             # wind LEDs: one per 5 mph, all 7 from 31 mph
 
 
 def sanitize(payload: bytes) -> dict | None:
@@ -184,11 +188,11 @@ def is_lite(d: dict) -> bool:
 
 
 PAGE_IDS = {"TEMP": "temp", "HUM": "humidity", "WIND": "wind", "GUST": "gust", "PRES": "pressure",
-            "BATT": "battery", "IN T": "inside", "FCST": "forecast", "PCPN": "precip"}
+            "BATT": "battery", "IN T": "inside", "FCST": "forecast", "PCPN": "precip", "DIR": "dir"}
 
 
 def pages(d: dict, fahrenheit: bool, inside_c: float | None, fc: dict | None = None,
-          show=tuple(PAGES), backup: bool = False):
+          show=tuple(PAGES), backup: bool = False, direction: float | None = None):
     """(label, text, numeric) tuples sized for the 4-character display, limited to
     the readings in `show`. An NWS warning and backup data get a page of their own."""
     t = c_to_f(d["temp_c"]) if fahrenheit else d["temp_c"]
@@ -203,6 +207,8 @@ def pages(d: dict, fahrenheit: bool, inside_c: float | None, fc: dict | None = N
     if not lite:
         out.append(("WIND", fmt_num(wind), True))
         out.append(("GUST", fmt_num(gust), True))
+        if direction is not None:
+            out.append(("DIR", compass(direction), False))
     if d["pressure_sl_hpa"] is not None:
         out.append(("PRES", f"{d['pressure_sl_hpa']:.0f}", False))
     if lite and d.get("battery_v") is not None:
@@ -237,6 +243,14 @@ def needs_backup(s, now: float, station_rx: float, started: float) -> bool:
     return s.backup_first or quiet_for(now, station_rx, started) > s.fallback_after * 60
 
 
+def needs_direction(s, station: dict | None) -> bool:
+    """Whether to fetch the backup source just for the wind direction: the DIR page
+    is on and the station (with an anemometer) has no wind vane."""
+    if s.fallback == "off" or s.latitude is None or s.longitude is None or "dir" not in s.pages:
+        return False
+    return station is not None and not is_lite(station) and station.get("wind_dir_deg") is None
+
+
 def choose_source(s, now: float, station_rx: float, started: float, backup_rx: float) -> str:
     """'station', 'backup' or 'wait' (nothing to show yet)."""
     # As the main source, stop trusting it after a couple of missed fetches.
@@ -257,6 +271,71 @@ def temp_colour(temp_f: float):
     if x < 0.5:
         return 0, int(255 * x * 2), int(255 * (1 - x * 2))
     return int(255 * (x - 0.5) * 2), int(255 * (1 - (x - 0.5) * 2)), 0
+
+
+def _scale(rgb, k: float):
+    return tuple(int(c * k) for c in rgb)
+
+
+def speed_colour(i: int):
+    """Green at the first wind LED, through yellow, to red at the seventh."""
+    x = i / 6
+    if x < 0.5:
+        return int(255 * x * 2), 255, 0
+    return 255, int(255 * (1 - (x - 0.5) * 2)), 0
+
+
+def speed_leds(ms: float) -> list:
+    """Wind LEDs, listed left to right: one lit per 5 mph from the left, coloured
+    green to red by position; calm is one dim green LED."""
+    mph = ms_to_mph(ms)
+    if mph < CALM_MPH:
+        return [(0, 60, 0)] + [(0, 0, 0)] * 6
+    lit = max(1, min(7, math.ceil(mph / MPH_PER_LED)))
+    return [speed_colour(i) if i < lit else (0, 0, 0) for i in range(7)]
+
+
+NORTHERLY = (0, 140, 255)     # wind from the northern half: blue
+SOUTHERLY = (255, 110, 0)     # from the southern half: orange
+
+
+def compass_leds(deg: float) -> list:
+    """Direction the wind comes from, listed left to right as on a map with north
+    up: west on the left, east on the right, one LED per 30 degrees. Blue for a
+    northerly wind (NW-N-NE), orange for a southerly one (SW-S-SE)."""
+    deg %= 360
+    northerly = deg <= 90 or deg >= 270
+    east = deg if deg <= 180 else deg - 360          # -180..180, east positive
+    across = east if northerly else 180 - deg
+    # across: -90 (west) .. 90 (east), measured from N (northerly) or S (southerly)
+    across = max(-90.0, min(90.0, across))
+    pos = 3 + round(across / 30)                      # 0 = left/west .. 6 = right/east
+    colour = NORTHERLY if northerly else SOUTHERLY
+    out = [(0, 0, 0)] * 7
+    for i in (pos - 1, pos + 1):
+        if 0 <= i < 7:
+            out[i] = _scale(colour, 0.12)
+    out[pos] = colour
+    return out
+
+
+def led_pattern(label: str, d: dict, fahrenheit: bool = True, inside_c: float | None = None,
+                direction: float | None = None, backup: bool = False) -> list:
+    """The 7 LED colours, left to right, for the page on the display: wind speed on
+    WIND and GUST, wind direction on DIR, the indoor temperature on IN T, and the
+    outdoor temperature everywhere else (with the leftmost LED magenta when the
+    readings aren't from the usual source)."""
+    if label == "WIND" and d.get("wind_ms") is not None:
+        return speed_leds(d["wind_ms"])
+    if label == "GUST" and d.get("gust_ms") is not None:
+        return speed_leds(d["gust_ms"])
+    if label == "DIR" and direction is not None:
+        return compass_leds(direction)
+    temp = inside_c if label == "IN T" and inside_c is not None else d["temp_c"]
+    out = [temp_colour(c_to_f(temp))] * 7
+    if backup:   # magenta never appears in the temperature colours
+        out[0] = (255, 0, 255)
+    return out
 
 
 def current_level(settings, now: datetime, manual: int, wake_until: float, t: float) -> str:
@@ -427,6 +506,20 @@ class Feed:
             if use_fc:
                 self._maybe_warn(fc)
 
+    def wind_direction(self, d: dict | None, now: float | None = None) -> float | None:
+        """Where the wind is from: the station's vane, else the backup source's
+        reading when that is under an hour old."""
+        if d is None:
+            return None
+        if d.get("wind_dir_deg") is not None:
+            return d["wind_dir_deg"]
+        now = time.time() if now is None else now
+        with self.lock:
+            b, rx = self.backup, self.backup_rx
+        if b and rx and now - rx <= BACKUP_MAX_AGE:
+            return b.get("wind_dir_deg")
+        return None
+
     def snapshot(self, s, now: float):
         """What to show right now: (reading, forecast, stale, source)."""
         with self.lock:
@@ -458,6 +551,7 @@ class Feed:
         first = s.backup_first and s.fallback != "off" and s.latitude is not None
         return dict(settings=s, level=level, idx=level_index(s, level), fahrenheit=fahrenheit,
                     pinned=pinned, reading=d, forecast=fc, stale=stale, source=src,
+                    direction=self.wind_direction(d, now) if "dir" in s.pages else None,
                     first=first, not_usual=(src == "backup") != first and d is not None,
                     updated=(self.backup_rx if src == "backup" else self.rx) or None,
                     warning=bool(fc and any(a["warning"] for a in fc["alerts"])))
@@ -547,13 +641,14 @@ class Display(Feed):
             disp.print_str(text[:4])
         disp.show()
 
-    def leds(self, d, stale: bool, bright: float, warning: bool = False, backup: bool = False):
-        """Set the 7 LEDs. If they can't be driven, say why once and carry on without
-        them: the readings matter more than the LEDs."""
+    def leds(self, pattern: list | None, bright: float, warning: bool = False):
+        """Set the 7 LEDs to `pattern` (left to right; None = no reading). If they
+        can't be driven, say why once and carry on without them: the readings
+        matter more than the LEDs."""
         if not getattr(self, "leds_ok", True):
             return
         try:
-            self._leds(d, stale, bright, warning, backup)
+            self._leds(pattern, bright, warning)
         except Exception as e:   # noqa: BLE001 - lgpio.error isn't an OSError
             self.leds_ok = False
             self._forget_led_exit()
@@ -571,22 +666,19 @@ class Display(Feed):
         if mod is not None and hasattr(mod, "_exit"):
             atexit.unregister(mod._exit)
 
-    def _leds(self, d, stale: bool, bright: float, warning: bool, backup: bool):
+    def _leds(self, pattern: list | None, bright: float, warning: bool):
         rb = self.rh.rainbow
+        rb.clear()
         if bright == 0:
-            rb.clear()
-        elif d is None or stale:
-            rb.clear()
+            pass
+        elif pattern is None:          # no reading, or an old one: middle LED red
             rb.set_pixel(3, 255, 0, 0, brightness=bright)
         else:
-            r, g, b = temp_colour(c_to_f(d["temp_c"]))
-            rb.set_all(r, g, b, brightness=bright)
-            if warning:  # last LED blinks red while an NWS warning is active
+            for i, (r, g, b) in enumerate(pattern):   # pixel 6 is the leftmost
+                rb.set_pixel(6 - i, r, g, b, brightness=bright)
+            if warning:  # rightmost LED blinks red while an NWS warning is active
                 on = int(time.time()) % 2 == 0
                 rb.set_pixel(0, 255 if on else 0, 0, 0, brightness=max(bright, LED_LEVELS[1]))
-            if backup:   # leftmost LED magenta: not the usual source (backup, or station
-                # when backup is first). Magenta never appears in the temperature colours.
-                rb.set_pixel(6, 255, 0, 255, brightness=bright)
         rb.show()
 
     def run(self):
@@ -597,7 +689,8 @@ class Display(Feed):
             s, d, fc, stale = f["settings"], f["reading"], f["forecast"], f["stale"]
             bright = LED_LEVELS[f["idx"]]
             self.set_text_level(TEXT_LEVELS[f["idx"]])
-            self.leds(d, stale, bright, f["warning"], f["not_usual"])
+            if d is None or stale or bright == 0:
+                self.leds(None, bright, f["warning"])
             if bright == 0:
                 rh.display.clear()
                 rh.display.show()
@@ -612,9 +705,12 @@ class Display(Feed):
                 time.sleep(2)
             inside = self.indoor_temp() if "inside" in s.pages else None
             backup_page = f["source"] == "backup" and not f["first"]
-            ps = pages(d, f["fahrenheit"], inside, fc, s.pages, backup_page)
+            ps = pages(d, f["fahrenheit"], inside, fc, s.pages, backup_page, f["direction"])
             with self.lock:
                 label, text, numeric = ps[self.page % len(ps)]
+            if not stale:   # the LEDs follow the page: speed, direction or temperature
+                self.leds(led_pattern(label, d, f["fahrenheit"], inside, f["direction"],
+                                      f["not_usual"]), bright, f["warning"])
             if not f["pinned"]:
                 self.show(label)
                 time.sleep(1)
@@ -725,7 +821,9 @@ class Supervisor(threading.Thread):
         if s.fallback != "off" and (s.latitude is None or s.longitude is None):
             self.bk["error"] = "set a location to use it"
             return
-        if not needs_backup(s, now, d.rx, d.started) or now < self.bk["next"]:
+        if now < self.bk["next"]:
+            return
+        if not needs_backup(s, now, d.rx, d.started) and not needs_direction(s, d.data):
             return
         try:
             reading, fc = fallback.fetch(s.fallback, s.latitude, s.longitude, self.cache)

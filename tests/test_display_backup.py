@@ -479,7 +479,8 @@ def test_source_led_is_magenta_and_warning_led_never_below_the_lowest_step():
 
     d.rh = type("H", (), {"rainbow": Rb()})
     from weatherstation.display_settings import LED_LEVELS
-    d.leds(dict(STATION, temp_c=-10.0), False, LED_LEVELS[1], warning=True, backup=True)
+    pattern = display.led_pattern("TEMP", dict(STATION, temp_c=-10.0), backup=True)
+    d.leds(pattern, LED_LEVELS[1], warning=True)
     assert px[6][:3] == (255, 0, 255) and px[3][:3] == display.temp_colour(14.0)
     assert int(31 * px[0][3]) >= 1
 
@@ -503,9 +504,9 @@ def test_leds_that_cant_be_driven_dont_stop_the_display(caplog):
 
     d = make_display(DisplaySettings())
     d.rh = type("Hat", (), {"rainbow": Rainbow(), "display": Shown()})()
-    d.leds({"temp_c": 5.0}, False, 0.5)
+    d.leds([(0, 255, 0)] * 7, 0.5)
     assert d.leds_ok is False and "carrying on without them" in caplog.text
-    d.leds({"temp_c": 5.0}, False, 0.5)          # not tried again
+    d.leds([(0, 255, 0)] * 7, 0.5)          # not tried again
     assert Rainbow.calls == 1
     d.close()                                    # blanks the characters, leaves the LEDs alone
     assert Rainbow.calls == 1 and Shown.n == 1

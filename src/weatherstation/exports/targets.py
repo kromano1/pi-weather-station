@@ -85,6 +85,7 @@ def wu_params(rec: dict, ts: int) -> dict:
         "baromin": fmt(hpa_to_inhg(rec.get("pressure_sl_hpa")), 3),
         "windspeedmph": fmt(ms_to_mph(rec.get("wind_ms")), 1),
         "windgustmph": fmt(ms_to_mph(rec.get("gust_ms")), 1),
+        "winddir": fmt(rec.get("wind_dir_deg"), 0),      # only with a wind vane
         "softwaretype": SOFTWARE,
     })
 
@@ -169,6 +170,7 @@ class Windy(Target):
             "humidity": fmt(h, 0),
             "wind": fmt(rec.get("wind_ms"), 1),
             "gust": fmt(rec.get("gust_ms"), 1),
+            "winddir": fmt(rec.get("wind_dir_deg"), 0),
             "pressure": fmt(None if p is None else p * 100, 0),  # Pa
         })
         status, body = http_request("GET", self.url, params=params,
@@ -208,8 +210,10 @@ def cwop_packet(call: str, lat: float, lon: float, rec: dict, ts: int) -> str:
     wind = ms_to_mph(rec.get("wind_ms"))
     gust = ms_to_mph(rec.get("gust_ms"))
     when = _utc(ts).strftime("%d%H%M")
-    # No wind vane, so the direction is "..." (unknown).
-    return (f"{call}>APWXPI,TCPIP*:@{when}z{aprs_position(lat, lon)}_.../{num(wind, 3)}"
+    # Direction 001-360 (north is 360); "..." (unknown) without a wind vane.
+    deg = rec.get("wind_dir_deg")
+    dir_txt = "..." if deg is None else f"{(round(deg) % 360) or 360:03d}"
+    return (f"{call}>APWXPI,TCPIP*:@{when}z{aprs_position(lat, lon)}_{dir_txt}/{num(wind, 3)}"
             f"g{num(gust, 3)}t{num(temp_f, 3)}h{hum_txt}b{pres_txt}.PiWX")
 
 
@@ -287,7 +291,7 @@ class OpenSenseMap(Target):
 
 # ---- Home lab ---------------------------------------------------------------
 FIELD_NAMES = ("temp_c", "humidity", "pressure_hpa", "pressure_sl_hpa", "gas_ohms",
-               "wind_ms", "gust_ms", "cpu_temp_c", "battery_v", "battery_pct")
+               "wind_ms", "gust_ms", "wind_dir_deg", "cpu_temp_c", "battery_v", "battery_pct")
 
 
 def _escape_tag(value: str) -> str:

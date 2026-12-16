@@ -59,6 +59,15 @@ Pin by pin:
 
 Check the polarity marking on the PoE HAT (C)'s 12 V header before connecting the anemometer. I²C addresses: ADS1115 0x48, BME688 0x77 (`i2cdetect -y 1`).
 
+### Wind vane (optional)
+
+A wind vane goes on a spare ADS1115 input; A1 is the installer's suggestion. Without one, the indoor display shows the online wind direction instead.
+
+- **Reed-switch vane** (SparkFun SEN-15901 / Argent 80422 style, two wires, 16 directions): one wire to the ADS1115's 3.3 V (VDD), the other to A1, and a 10 kΩ resistor from A1 to GND. The vane's resistors and the 10 kΩ make a voltage divider; the station matches the reading to the nearest of the 16 positions.
+- **Potentiometer vane, or one with a 0–3.3 V output:** wiper or output to A1, ends to 3.3 V and GND (keep the output under 3.3 V; a 0–5 V vane needs a divider).
+
+Run `sudo weatherctl reconfigure`, answer **yes** to the wind-vane question, and give the input, the vane type, the pull-up (10000) and an offset in degrees if the vane's N mark doesn't face north (for example 90 if N points east). The settings go in `/etc/weather/weather.conf` as `WIND_VANE_CHANNEL`, `WIND_VANE_TYPE`, `WIND_VANE_PULLUP`, `WIND_VANE_SUPPLY_V` and `WIND_VANE_OFFSET`. Each reading stores `wind_dir_deg`, the average direction over the interval weighted by wind speed (so the vane's drift in calm air counts little), and Home Assistant gets a *Wind direction* sensor.
+
 ## Enclosure
 
 ![Enclosure layout](../images/enclosure.png)

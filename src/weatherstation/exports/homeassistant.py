@@ -23,6 +23,7 @@ SENSORS = (
     ("cpu_temp_c", "CPU temperature", "°C", "temperature", "measurement", "mdi:chip"),
     ("battery_v", "Battery voltage (Lite node)", "V", "voltage", "measurement", "mdi:flash"),
     ("battery_pct", "Battery (Lite node)", "%", "battery", "measurement", "mdi:battery"),
+    ("wind_dir_deg", "Wind direction", "°", None, "measurement", "mdi:compass-outline"),
 )
 # Sensors read from <topic>/forecast: (key, name, template, unit, icon)
 FORECAST_SENSORS = (
@@ -55,7 +56,7 @@ FULL_ONLY = {"wind_ms", "gust_ms", "cpu_temp_c", "throttled"}   # anemometer and
 
 
 def discovery_messages(state_topic: str, prefix: str, hostname: str,
-                       station_name: str, lite: bool = False) -> list[tuple[str, str]]:
+                       station_name: str, lite: bool = False, vane: bool = False) -> list[tuple[str, str]]:
     if not PREFIX_RE.match(prefix) or "+" in prefix or "#" in prefix:
         raise ValueError("bad discovery prefix")
     node = node_id(hostname)
@@ -69,6 +70,8 @@ def discovery_messages(state_topic: str, prefix: str, hostname: str,
     out = []
     for field, name, unit, dev_class, state_class, icon in SENSORS:
         if field in (FULL_ONLY if lite else LITE_ONLY):
+            continue
+        if field == "wind_dir_deg" and (lite or not vane):   # only with a wind vane
             continue
         cfg = {
             "name": name,

@@ -116,6 +116,34 @@ RE_CIDR='^([0-9]{1,3}\.){3}[0-9]{1,3}/([0-9]|[12][0-9]|3[0-2])(,([0-9]{1,3}\.){3
 
 # Existing settings become the defaults when re-running.
 declare -A OLD=()
+# Wind vane on a spare ADS1115 input (the anemometer uses ADS1115_CHANNEL, 0 by default).
+ask_wind_vane() {
+  local ads; ads=$(old ADS1115_CHANNEL 0)
+  WIND_VANE_TYPE=$(old WIND_VANE_TYPE resistor); WIND_VANE_PULLUP=$(old WIND_VANE_PULLUP 10000)
+  WIND_VANE_SUPPLY_V=$(old WIND_VANE_SUPPLY_V 3.3); WIND_VANE_OFFSET=$(old WIND_VANE_OFFSET 0)
+  ask_yn VANE_YN "Is a wind vane wired to the ADS1115?" "$([[ $(old WIND_VANE_CHANNEL -1) -ge 0 ]] && echo y || echo n)"
+  if [[ $VANE_YN != y ]]; then
+    WIND_VANE_CHANNEL=-1
+    info "The display's DIR page uses the online wind direction (backup source) until one is fitted."
+    return
+  fi
+  local def; def=$(old WIND_VANE_CHANNEL -1); [[ $def -ge 0 ]] || def=$(( ads == 1 ? 2 : 1 ))
+  while true; do
+    ask WIND_VANE_CHANNEL "ADS1115 input the vane is on (0-3, not $ads)" "$def" '^[0-3]$'
+    [[ $WIND_VANE_CHANNEL != "$ads" ]] && break
+    echo "    The anemometer is on input $ads; pick another."
+  done
+  choose VANE_KIND "Vane type" "$([[ $WIND_VANE_TYPE == pot ]] && echo 2 || echo 1)" \
+    "Reed switches and resistors (SparkFun/Argent/Davis-style, 16 points) with a pull-up" \
+    "Potentiometer or 0-3.3 V output (continuous)"
+  WIND_VANE_TYPE=$([[ $VANE_KIND == 2 ]] && echo pot || echo resistor)
+  if [[ $WIND_VANE_TYPE == resistor ]]; then
+    ask WIND_VANE_PULLUP "Pull-up resistor in ohms" "$WIND_VANE_PULLUP" "$RE_NUM"
+  fi
+  ask WIND_VANE_OFFSET "Degrees to add so north reads 0 (0 if the vane's N mark faces north)" \
+    "$WIND_VANE_OFFSET" "$RE_NUM"
+}
+
 load_old_config() {
   [[ -f $CONF ]] || return 0
   local k v
@@ -178,6 +206,7 @@ ask_station() {
       (( 10#$PUBLISH_INTERVAL >= 10 && 10#$PUBLISH_INTERVAL <= 3600 )) && break
       echo "    Must be between 10 and 3600."
     done
+    ask_wind_vane
   fi
   ask RETENTION_DAYS "Days of history to keep" "$(old RETENTION_DAYS 730)" "$RE_INT"
 
@@ -575,6 +604,13 @@ write_config() {
       echo "STATION_NAME=$STATION_NAME"
       echo "ALTITUDE_M=$ALTITUDE_M"
       echo "PUBLISH_INTERVAL=$PUBLISH_INTERVAL"
+      if [[ $SENSOR_SOURCE == local ]]; then
+        echo "WIND_VANE_CHANNEL=${WIND_VANE_CHANNEL:--1}"
+        echo "WIND_VANE_TYPE=${WIND_VANE_TYPE:-resistor}"
+        echo "WIND_VANE_PULLUP=${WIND_VANE_PULLUP:-10000}"
+        echo "WIND_VANE_SUPPLY_V=${WIND_VANE_SUPPLY_V:-3.3}"
+        echo "WIND_VANE_OFFSET=${WIND_VANE_OFFSET:-0}"
+      fi
       echo "RETENTION_DAYS=$RETENTION_DAYS"
       echo "DB_PATH=$STATE_DIR/weather.db"
       echo "STATE_DIR=$STATE_DIR"

@@ -38,7 +38,7 @@
     const c = tempColour(v.temp_f);
     $("temp").style.color = "rgb(" + c.join(",") + ")";
     $("hum").textContent = v.humidity; show("r-hum", v.humidity !== null);
-    $("wind").textContent = v.wind + (v.gust !== null ? " / " + v.gust : "") + " " + v.wind_unit;
+    $("wind").textContent = v.wind + (v.gust !== null ? " / " + v.gust : "") + " " + v.wind_unit + (v.dir ? " " + v.dir : "");
     show("r-wind", v.wind !== null);
     $("pres").textContent = v.pressure + " " + v.pressure_unit; show("r-pres", v.pressure !== null);
     $("batt").textContent = v.battery; show("r-batt", v.battery !== null);

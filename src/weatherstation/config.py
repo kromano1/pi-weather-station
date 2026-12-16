@@ -113,6 +113,11 @@ class StationConfig:
     ads_address: int
     ads_channel: int
     mqtt: MqttConfig
+    vane_channel: int = -1           # ADS1115 input for a wind vane; -1 = none fitted
+    vane_type: str = "resistor"      # resistor (reed-switch ladder) or pot
+    vane_pullup_ohms: float = 10000.0
+    vane_supply_v: float = 3.3
+    vane_offset_deg: float = 0.0
 
     @classmethod
     def from_env(cls) -> "StationConfig":
@@ -133,7 +138,23 @@ class StationConfig:
             ads_address=_int("ADS1115_ADDRESS", 0x48, 0x08, 0x77),
             ads_channel=_int("ADS1115_CHANNEL", 0, 0, 3),
             mqtt=MqttConfig.from_env(),
+            **_vane_from_env(),
         )
+
+
+def _vane_from_env() -> dict:
+    """WIND_VANE_CHANNEL (0-3, or -1 for none), WIND_VANE_TYPE, WIND_VANE_PULLUP,
+    WIND_VANE_SUPPLY_V, WIND_VANE_OFFSET."""
+    ch = _int("WIND_VANE_CHANNEL", -1, -1, 3)
+    if ch >= 0 and ch == _int("ADS1115_CHANNEL", 0, 0, 3):
+        raise ConfigError("WIND_VANE_CHANNEL must be a different ADS1115 input from ADS1115_CHANNEL")
+    kind = _str("WIND_VANE_TYPE", "resistor").lower()
+    if kind not in ("resistor", "pot"):
+        raise ConfigError(f"WIND_VANE_TYPE must be resistor or pot, got {kind!r}")
+    return {"vane_channel": ch, "vane_type": kind,
+            "vane_pullup_ohms": _float("WIND_VANE_PULLUP", 10000.0, 100.0, 1_000_000.0),
+            "vane_supply_v": _float("WIND_VANE_SUPPLY_V", 3.3, 1.0, 5.5),
+            "vane_offset_deg": _float("WIND_VANE_OFFSET", 0.0, -360.0, 360.0)}
 
 
 DISPLAY_TYPES = ("rainbowhat", "kiosk", "inky", "oled", "lcd", "waveshare213")

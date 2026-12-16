@@ -16,7 +16,7 @@ import socket
 import time
 from pathlib import Path
 
-from . import db, forecast, indoor
+from . import db, forecast, indoor, vane
 from .config import ConfigError, StationConfig
 from .sensors import Sensors, cpu_temp_c, sea_level_hpa, throttled_flags, volts_to_ms
 
@@ -71,9 +71,12 @@ def _finite(v):
     return v if isinstance(v, (int, float)) and math.isfinite(v) else None
 
 
-def build_record(env: dict, speeds: list[float], altitude_m: float, host_health: bool = True) -> dict:
+def build_record(env: dict, speeds: list[float], altitude_m: float, host_health: bool = True,
+                 dirs: list | None = None) -> dict:
     """One stored reading. host_health=False leaves out this computer's CPU temperature and
-    throttling, for readings that come from somewhere else (the Lite node)."""
+    throttling, for readings that come from somewhere else (the Lite node). dirs: wind
+    vane directions sampled with `speeds` (None where the vane gave none); their
+    speed-weighted average becomes wind_dir_deg."""
     t = _finite(env.get("temp_c"))
     p = _finite(env.get("pressure_hpa"))
     rec = {
@@ -87,6 +90,10 @@ def build_record(env: dict, speeds: list[float], altitude_m: float, host_health:
         "cpu_temp_c": cpu_temp_c() if host_health else None,
         "throttled": throttled_flags() if host_health else None,
     }
+    if dirs is not None:                          # a wind vane is fitted
+        pairs = [(d, sp) for d, sp in zip(dirs, speeds, strict=False) if d is not None]
+        rec["wind_dir_deg"] = vane.mean_direction([d for d, _ in pairs],
+                                                  [sp + 0.1 for _, sp in pairs]) if pairs else None
     for key in ("battery_v", "battery_pct"):     # Lite node only
         if key in env:
             rec[key] = _finite(env.get(key))
@@ -114,7 +121,8 @@ def discovery_messages_for(cfg) -> list:
         return discovery_messages(
             cfg.mqtt.topic, os.environ.get("HA_DISCOVERY_PREFIX", "homeassistant").strip(),
             socket.gethostname(), os.environ.get("STATION_NAME", "Weather station").strip(),
-            lite=os.environ.get("SENSOR_SOURCE", "local").strip() == "lite")
+            lite=os.environ.get("SENSOR_SOURCE", "local").strip() == "lite",
+            vane=getattr(cfg, "vane_channel", -1) >= 0)
     except ValueError as e:
         log.error("Home Assistant discovery disabled: %s", e)
         return []
@@ -210,19 +218,29 @@ def main() -> None:
     signal.signal(signal.SIGINT, stop)
 
     if source == "local":
-        sensors = Sensors(cfg.bme_address, cfg.ads_address, cfg.ads_channel)
+        sensors = Sensors(cfg.bme_address, cfg.ads_address, cfg.ads_channel, cfg.vane_channel)
+        has_vane = cfg.vane_channel >= 0
+        if has_vane:
+            log.info("wind vane (%s) on ADS1115 input A%d", cfg.vane_type, cfg.vane_channel)
 
         def readings():
             """Yield (ts, record) every PUBLISH_INTERVAL from the sensors on this Pi."""
             while running:
                 speeds: list[float] = []
+                dirs: list = []
                 end = time.monotonic() + cfg.interval
                 while running and time.monotonic() < end:
                     try:
                         speeds.append(volts_to_ms(sensors.wind_voltage(), cfg.v_min,
                                                   cfg.v_max, cfg.wind_max_ms))
+                        if has_vane:
+                            dirs.append(vane.direction(sensors.vane_voltage(), cfg.vane_type,
+                                                       cfg.vane_supply_v, cfg.vane_pullup_ohms,
+                                                       cfg.vane_offset_deg))
                     except OSError as e:
                         log.warning("ADS1115 read failed: %s", e)
+                        if len(dirs) > len(speeds):
+                            dirs.pop()
                     time.sleep(cfg.wind_sample)
                 if not running:
                     return
@@ -231,7 +249,8 @@ def main() -> None:
                 except OSError as e:
                     log.warning("BME688 read failed: %s", e)
                     env = {}
-                yield int(time.time()), build_record(inside.fill_pressure(env), speeds, cfg.altitude_m)
+                yield int(time.time()), build_record(inside.fill_pressure(env), speeds, cfg.altitude_m,
+                                                     dirs=dirs if has_vane else None)
     else:
         from .lite import parse_reading
 

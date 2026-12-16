@@ -33,10 +33,10 @@ CREATE TABLE IF NOT EXISTS indoor (
 """
 
 # Columns added after the first release, created on older databases at startup.
-MIGRATIONS = {"battery_v": "REAL", "battery_pct": "REAL"}
+MIGRATIONS = {"battery_v": "REAL", "battery_pct": "REAL", "wind_dir_deg": "REAL"}
 
 FIELDS = ("temp_c", "humidity", "pressure_hpa", "pressure_sl_hpa", "gas_ohms",
-          "wind_ms", "gust_ms", "cpu_temp_c", "throttled", "battery_v", "battery_pct")
+          "wind_ms", "gust_ms", "cpu_temp_c", "throttled", "battery_v", "battery_pct", "wind_dir_deg")
 
 # Range name -> (seconds covered, bucket size in seconds)
 RANGES = {
@@ -182,6 +182,8 @@ def history(conn: sqlite3.Connection, range_name: str, now: int | None = None) -
 
 
 def export_rows(conn: sqlite3.Connection, since: int):
-    cols = ", ".join(("ts",) + FIELDS)
+    # a column the station hasn't added yet (it migrates when it next starts) exports empty
+    have = {r[1] for r in conn.execute("PRAGMA table_info(readings)")}
+    cols = ", ".join(("ts",) + tuple(f if f in have else f"NULL AS {f}" for f in FIELDS))
     return conn.execute(f"SELECT {cols} FROM readings WHERE ts >= ? ORDER BY ts",
                         (since,))
