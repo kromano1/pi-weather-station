@@ -5,6 +5,9 @@
 WIFI_SSID = "your-network"
 WIFI_PASSWORD = "your-wifi-password"      # 2.4 GHz network (the Pico 2 W has no 5 GHz)
 
+WEB_PASSWORD = "your-8-char-password"   # 8+ characters; login user is "admin"
+HOSTNAME = "weather-lite"               # optional: sets http://weather-lite.local
+
 MQTT_HOST = "192.168.1.50"                # the station computer
 MQTT_PORT = 8883
 MQTT_USER = "lite"
