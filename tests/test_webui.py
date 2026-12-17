@@ -76,3 +76,39 @@ def test_upload_post_saves_allowed_file_and_keeps_backup(webui, monkeypatch, tmp
     assert b"HTTP/1.0 200 OK" in conn.response
     assert Path("webui.py").read_text(encoding="utf-8") == "new firmware"
     assert Path("webui.py.bak").read_text(encoding="utf-8") == "old firmware"
+
+
+def test_settings_page_shows_always_on_option(webui):
+    config = types.SimpleNamespace(WEBUI_ALWAYS_ON=True)
+    server = webui.Server(config, "password", lambda: {})
+    conn = request(server, "GET", "/settings")
+
+    server.handle(conn)
+
+    assert b"Keep Web UI on while battery-powered" in conn.response
+    assert b'name="WEBUI_ALWAYS_ON" value=1 checked' in conn.response
+
+
+def test_always_on_setting_is_saved_by_settings_form(webui, monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    Path("config.py").write_text("WIFI_SSID = 'network'\nMQTT_HOST = 'station'\n", encoding="utf-8")
+    config = types.SimpleNamespace(WIFI_SSID="network", MQTT_HOST="station")
+    form = {"WIFI_SSID": "network", "MQTT_HOST": "station", "WEBUI_ALWAYS_ON": "1"}
+    for key, kind, _, default, _ in webui.fields():
+        if kind == "choice":
+            value = getattr(config, key, default)
+            form[key] = str(next(i for i, (choice, _) in enumerate(webui.CHOICES[key]) if choice == value))
+        elif kind == "bool" and default:
+            form[key] = "1"
+        elif kind not in ("bool", "secret", "auto"):
+            form.setdefault(key, str(getattr(config, key, default)))
+
+    server = webui.Server(config, "password", lambda: {})
+    body = urlencode({"token": server.token, **form}).encode()
+    conn = request(server, "POST", "/settings", body)
+
+    server.handle(conn)
+
+    assert b"Saved " in conn.response
+    assert config.WEBUI_ALWAYS_ON is True
+    assert "WEBUI_ALWAYS_ON = True" in Path("config.py").read_text(encoding="utf-8")

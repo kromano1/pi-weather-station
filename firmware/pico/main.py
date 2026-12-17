@@ -27,6 +27,7 @@ QUEUE_FILE = "queue.json"
 STATE_FILE = "state.json"           # low-battery mode and how long the last sleep was
 MAX_QUEUE = 288                     # a day at 5-minute readings (12 days in low-battery mode)
 AWAKE_LIMIT_MS = 45000              # give up and sleep if a wake takes longer than this
+WEBUI_STARTUP_MS = 10 * 60 * 1000   # leave time to troubleshoot after a battery-powered boot
 MAX_LOGS = 40
 
 
@@ -42,6 +43,7 @@ LOW_BATTERY_V = cfg("LOW_BATTERY_V", _low_def[0])
 RESUME_BATTERY_V = cfg("RESUME_BATTERY_V", _low_def[1] if _low_def[1] else (LOW_BATTERY_V or 0) + 0.2)
 LOW_BATTERY_SLEEP = max(INTERVAL, int(cfg("LOW_BATTERY_SLEEP", 3600)))
 DEBUG = cfg("DEBUG", False)
+WEBUI_ALWAYS_ON = cfg("WEBUI_ALWAYS_ON", False)
 ON_USB = False                      # set each wake by run_once()
 
 BOOT_MS = ticks_ms()
@@ -177,10 +179,40 @@ def save_state(state):
         log("state not saved:", e)
 
 
+_reset_cause = getattr(machine, "reset_cause", None)
+_deepsleep_reset = getattr(machine, "DEEPSLEEP_RESET", None)
+STARTUP_WINDOW_DONE = bool(
+    _reset_cause is not None and _deepsleep_reset is not None and
+    _reset_cause() == _deepsleep_reset and load_state().get("webui_startup_done", False)
+)
+
+
+def mark_startup_window_done():
+    global STARTUP_WINDOW_DONE
+    if not STARTUP_WINDOW_DONE:
+        state = load_state()
+        state["webui_startup_done"] = True
+        save_state(state)
+        STARTUP_WINDOW_DONE = True
+
+
 def low_battery(v, was_low):
     if LOW_BATTERY_V is None or v is None:
         return False
     return v < (RESUME_BATTERY_V if was_low else LOW_BATTERY_V)
+
+
+def startup_window_active():
+    return not STARTUP_WINDOW_DONE and ticks_diff(ticks_ms(), BOOT_MS) < WEBUI_STARTUP_MS
+
+
+def webui_awake():
+    startup = startup_window_active()
+    if ON_USB:
+        return True
+    if STATUS["low_battery"]:
+        return startup
+    return DEBUG or WEBUI_ALWAYS_ON or startup
 
 
 def wifi_up(start, keep_awake=False):
@@ -345,13 +377,22 @@ def run_once():
         log("low-battery mode:", "on" if low else "off", v)
     if low:
         save_queue(batch)
-        if state != {"low": True, "slept": LOW_BATTERY_SLEEP}:
-            save_state({"low": True, "slept": LOW_BATTERY_SLEEP})
-        return LOW_BATTERY_SLEEP, None
-    if state != {"low": False, "slept": INTERVAL}:
-        save_state({"low": False, "slept": INTERVAL})
+        low_state = {"low": True, "slept": LOW_BATTERY_SLEEP}
+        if state.get("webui_startup_done"):
+            low_state["webui_startup_done"] = True
+        if state != low_state:
+            save_state(low_state)
+        if not startup_window_active():
+            return LOW_BATTERY_SLEEP, None
+        batch = []  # Offer a short troubleshooting window without sending while low.
+    else:
+        normal_state = {"low": False, "slept": INTERVAL}
+        if state.get("webui_startup_done"):
+            normal_state["webui_startup_done"] = True
+        if state != normal_state:
+            save_state(normal_state)
 
-    keep_awake = ON_USB or DEBUG
+    keep_awake = webui_awake()
     if not batch and not keep_awake:
         return INTERVAL, None
 
@@ -438,7 +479,10 @@ def main():
             log("error:", e)
             STATUS["error"] = str(e)
         wait = sleep_ms_until_next(start, seconds)
-        if not (ON_USB or DEBUG):
+        awake = webui_awake()
+        if not awake:
+            if not STARTUP_WINDOW_DONE and ticks_diff(ticks_ms(), BOOT_MS) >= WEBUI_STARTUP_MS:
+                mark_startup_window_done()
             if wlan is not None:
                 wifi_down(wlan)
             machine.deepsleep(wait)
@@ -454,8 +498,16 @@ def main():
                 actions={"clear_queue": lambda: save_queue([])},
             )
         print("Web UI ready at http://%s (user: admin, pass: %s)" % (STATUS["ip"], pw))
-        print("On USB power: staying awake. Ctrl+C for the REPL; next reading in %d s." % (wait // 1000))
-        deadline = ticks_add(ticks_ms(), wait)
+        if ON_USB or DEBUG or WEBUI_ALWAYS_ON:
+            print("Staying awake. Ctrl+C for the REPL; next reading in %d s." % (wait // 1000))
+        else:
+            print("Web UI available during startup troubleshooting window.")
+        now = ticks_ms()
+        deadline = ticks_add(now, wait)
+        if awake and not (ON_USB or DEBUG or WEBUI_ALWAYS_ON):
+            remaining = WEBUI_STARTUP_MS - ticks_diff(now, BOOT_MS)
+            if remaining < wait:
+                deadline = ticks_add(now, max(0, remaining))
         action = server.serve(deadline)
         if action == "reboot":
             time.sleep_ms(300)

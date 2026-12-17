@@ -220,7 +220,7 @@ Keep the Pi Zero somewhere with good Wi-Fi. The Pico has to reach it, and you'll
    mpremote cp main.py webui.py bme688.py bme280.py mqtt_lite.py config.py ca.py :
    ```
 4. Press reset. On USB power the node **stays awake**: it takes a reading on its normal schedule, prints it, and waits instead of deep-sleeping, so the USB console stays connected. A reading should appear on the dashboard within a few seconds. (It doesn't report a battery level on USB, since it would only be measuring the USB supply.)
-5. Unplug USB and connect the battery. From the next wake it deep-sleeps between readings.
+5. Unplug USB and connect the battery. The web UI stays available for the first 10 minutes after startup for troubleshooting, then the node deep-sleeps between readings. Open `http://weather-lite.local` (or its IP address from your router). To keep it available all the time, enable **Keep Web UI on while battery-powered** on its Settings page; this keeps Wi-Fi active and drains the battery faster. Low-battery mode still suspends the UI to protect the cell.
 
 **Changing files later:** plug the Pico into USB and it stays awake. In Thonny press **Stop** (or Ctrl+C in mpremote) to get the prompt, then copy the new files and press reset. If the Pico is running on the battery when you plug USB in, it notices at its next wake (within 5 minutes); press reset to make it notice straight away.
 

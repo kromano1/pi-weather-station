@@ -10,7 +10,7 @@ MicroPython for the Raspberry Pi Pico 2 W in the [Lite station](../../docs/lite/
 | [firmware/bme688.py](bme688.py) | Minimal BME688 / BME680 driver: one forced-mode reading, Bosch's compensation formulas |
 | [firmware/bme280.py](bme280.py) | Minimal BME280 / BMP280 driver, the same way (no gas; no humidity on the BMP280) |
 | [firmware/mqtt_lite.py](mqtt_lite.py) | Minimal MQTT 3.1.1 publisher: TLS with certificate and hostname checks, QoS 1 |
-| [firmware/webui.py](webui.py) | Password-protected status and settings GUI, served on port 80 while USB-powered |
+| [firmware/webui.py](webui.py) | Password-protected status and settings GUI, served on port 80 over USB and for the first 10 minutes after battery-powered boot |
 | [firmware/config_example.py](config_example.py) | Settings. Copy to `config.py` |
 | `ca.py` | Made on the station with `sudo weatherctl lite-ca > ca.py` |
 
@@ -22,5 +22,7 @@ Each message is JSON on `<MQTT_TOPIC>/lite`, for example:
 ```
 
 `age` is how many seconds ago the reading was taken; it's above 0 for readings that were queued while the station couldn't be reached. On the station, `weather-publisher` (the same service as the full build, with `SENSOR_SOURCE=lite`) checks the ranges, stores the reading and republishes it on the normal topics.
+
+Set `WEBUI_ALWAYS_ON = True` in `config.py` or on the Web UI's Settings page to keep the GUI available on battery power; this keeps Wi-Fi active and uses more battery.
 
 The driver and MQTT client also run on ordinary Python; [tests/test_lite.py](../../tests/test_lite.py) checks the BME688 and BME280 maths against Bosch's integer reference (and the datasheet's worked example), sensor detection, and the MQTT packets against a test broker.

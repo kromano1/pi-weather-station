@@ -18,7 +18,8 @@ class Slept(Exception):
 
 @pytest.fixture
 def fw(monkeypatch, tmp_path):
-    hw = types.SimpleNamespace(vbus=0, vsys_raw=40000, pins=[], deepsleep=None, sleeps=[])
+    hw = types.SimpleNamespace(vbus=0, vsys_raw=40000, pins=[], deepsleep=None, sleeps=[], now_ms=1000,
+                               reset_cause=1)
 
     class Pin:
         IN, OUT, PULL_UP = 0, 1, 2
@@ -46,6 +47,8 @@ def fw(monkeypatch, tmp_path):
     machine = types.ModuleType("machine")
     machine.Pin, machine.ADC, machine.deepsleep = Pin, ADC, deepsleep
     machine.reset = lambda: None
+    machine.PWRON_RESET, machine.DEEPSLEEP_RESET = 1, 4
+    machine.reset_cause = lambda: hw.reset_cause
     config = types.ModuleType("config")
     config.MQTT_HOST = "station"
     config.BATTERY = "liion"
@@ -63,14 +66,29 @@ def fw(monkeypatch, tmp_path):
     monkeypatch.setattr(main, "wifi_down", lambda w: None)
     monkeypatch.setattr(main, "set_clock", lambda: None)
     monkeypatch.setattr(main, "send", lambda batch, rssi: sent.append(batch) or len(batch))
+    monkeypatch.setattr(main, "ticks_ms", lambda: hw.now_ms)
+    monkeypatch.setattr(main, "ticks_add", lambda a, b: a + b, raising=False)
+    main.BOOT_MS = 0
+    webui = types.ModuleType("webui")
+
+    class Server:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def serve(self, deadline):
+            raise Slept()
+
+    webui.Server = Server
+    monkeypatch.setitem(sys.modules, "webui", webui)
 
     def sleep_ms(ms):
         hw.sleeps.append(ms)
         raise Slept()
     import time as _t
     fake_time = types.SimpleNamespace(
-        ticks_ms=lambda: int(_t.monotonic() * 1000),
+        ticks_ms=lambda: hw.now_ms,
         ticks_diff=lambda a, b: a - b,
+        ticks_add=lambda a, b: a + b,
         sleep_ms=sleep_ms, sleep=lambda s: None, time=_t.time, localtime=_t.localtime)
     monkeypatch.setattr(main, "time", fake_time)
     hw.main, hw.sent = main, sent
@@ -78,17 +96,19 @@ def fw(monkeypatch, tmp_path):
 
 
 def test_on_battery_it_reports_the_battery_and_deep_sleeps(fw):
+    fw.now_ms = fw.main.WEBUI_STARTUP_MS
     with pytest.raises(Slept):
         fw.main.main()
     assert fw.deepsleep is not None and not fw.sleeps
     assert "battery_v" in fw.sent[0][0]
+    assert fw.main.load_state()["webui_startup_done"]
 
 
 def test_on_usb_it_stays_awake_and_does_not_report_vsys_as_the_battery(fw):
     fw.vbus = 1
     with pytest.raises(Slept):
         fw.main.main()
-    assert fw.deepsleep is None and fw.sleeps        # light sleep: the REPL stays up
+    assert fw.deepsleep is None
     r = fw.sent[0][0]
     assert "temp_c" in r and "battery_v" not in r and "battery_pct" not in r
 
@@ -129,3 +149,42 @@ def test_usb_starts_webui_server(fw, monkeypatch):
         fw.main.main()
 
     assert calls == ["created", "serving"]
+
+
+@pytest.mark.parametrize("always_on, boot_age", [(False, 450000), (True, 700000)])
+def test_webui_is_available_during_startup_or_when_always_on(fw, monkeypatch, always_on, boot_age):
+    fw.now_ms = boot_age
+    fw.main.WEBUI_ALWAYS_ON = always_on
+    calls = []
+
+    class Server:
+        def __init__(self, *args, **kwargs):
+            calls.append("created")
+
+        def serve(self, deadline):
+            calls.append(("serving", deadline))
+            raise Slept()
+
+    webui = types.ModuleType("webui")
+    webui.Server = Server
+    monkeypatch.setitem(sys.modules, "webui", webui)
+
+    with pytest.raises(Slept):
+        fw.main.main()
+
+    assert calls[0] == "created"
+    assert calls[1][0] == "serving"
+    if always_on:
+        assert calls[1][1] > fw.now_ms
+    else:
+        assert calls[1][1] == fw.main.WEBUI_STARTUP_MS
+
+
+def test_startup_window_does_not_restart_after_deep_sleep(fw):
+    fw.main.mark_startup_window_done()
+    fw.reset_cause = 4
+
+    importlib.reload(fw.main)
+
+    assert fw.main.STARTUP_WINDOW_DONE
+    assert not fw.main.startup_window_active()

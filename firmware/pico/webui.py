@@ -1,8 +1,8 @@
 # Small web page for the Lite node: live status, settings and a few actions.
 #
-# It runs only while the node is awake: on USB power (or with DEBUG = True). On
-# batteries the node deep-sleeps between readings and serves nothing. Plain HTTP on
-# your own network, behind a password (WEB_PASSWORD in config.py, user "admin").
+# It runs on USB, during the first 10 minutes after battery-powered boot, or when
+# WEBUI_ALWAYS_ON / DEBUG is enabled. Plain HTTP on your own network, behind a
+# password (WEB_PASSWORD in config.py, user "admin").
 # Settings are written back into config.py, keeping its comments, and take effect
 # after a restart; the previous file is kept as config.bak.
 #
@@ -80,6 +80,7 @@ SECTIONS = (
         ("OTA_ENABLED", "bool", "Check station for firmware updates", True, ""),
         ("OTA_PORT", "int", "OTA HTTP port", 8080, ""),
         ("WEB_PASSWORD", "secret", "New password", "", "8 or more characters. Also the setup network's password"),
+        ("WEBUI_ALWAYS_ON", "bool", "Keep Web UI on while battery-powered", False, "Keeps Wi-Fi active and drains the battery"),
         ("DEBUG", "bool", "Stay awake on battery (drains it quickly)", False, ""),
     )),
 )
@@ -385,6 +386,54 @@ tick();setInterval(tick,5000);
 
 def page(title, body):
     return HEAD.replace("@TITLE@", esc(title)) + body + "</main></body></html>"
+
+
+def settings_html(config, token, form=None, errors=None, notice=None, notice_kind="good"):
+    submitted = form is not None
+    form, errors = form or {}, errors or {}
+    out = ['<header><h1>Settings</h1><a href="/">Status</a></header>']
+    if notice:
+        out.append('<div class="msg %s">%s</div>' % (notice_kind, esc(notice)))
+    out.append('<form method=post action=/settings><input type=hidden name=token value="%s">' % esc(token))
+    for section, section_fields in SECTIONS:
+        out.append('<fieldset><legend>%s</legend>' % esc(section))
+        for key, kind, label, default, note in section_fields:
+            value = form.get(key, None)
+            current = getattr(config, key, default)
+            err = errors.get(key)
+            if kind == "bool":
+                checked = value not in ("", "0") if value is not None else bool(current) and not submitted
+                out.append('<label><input type=checkbox name="%s" value=1%s> %s</label>' %
+                           (key, " checked" if checked else "", esc(label)))
+            elif kind == "choice":
+                selected = value
+                if selected is None:
+                    selected = next((str(i) for i, (v, _) in enumerate(CHOICES[key]) if v == current), "0")
+                out.append('<label for="%s">%s</label><select id="%s" name="%s">' %
+                           (key, esc(label), key, key))
+                for i, (choice, title) in enumerate(CHOICES[key]):
+                    out.append('<option value="%d"%s>%s</option>' %
+                               (i, " selected" if str(i) == selected else "", esc(title)))
+                out.append("</select>")
+            else:
+                if kind == "secret":
+                    value = ""
+                elif value is None:
+                    if kind == "auto":
+                        value = "" if not hasattr(config, key) else "off" if current is None else str(current)
+                    else:
+                        value = "" if current is None else str(current)
+                input_type = "password" if kind == "secret" else "text"
+                out.append('<label for="%s">%s</label><input id="%s" name="%s" type="%s" value="%s">' %
+                           (key, esc(label), key, key, input_type, esc(value)))
+            if note:
+                out.append('<p class=n>%s</p>' % esc(note))
+            if err:
+                out.append('<p class=err>%s</p>' % esc(err))
+        out.append("</fieldset>")
+    out.append('<section class=row><button class=p>Save settings</button></section></form>')
+    out.append('<p class=n>Restart the node after saving for changes to take effect.</p>')
+    return page("Settings", "".join(out))
 
 
 def upload_html(token, notice=None, notice_kind="good"):
