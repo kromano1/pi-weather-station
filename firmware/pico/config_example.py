@@ -31,6 +31,7 @@ I2C_SCL = 5
 SENSOR_ADDRESS = None     # None: try 0x77 then 0x76. Or set 0x77 / 0x76 to use only that one
 
 GAS = True                # BME688/BME680: read the gas sensor (heater runs 150 ms per reading)
+HEATER_MS = 300           # BME688/BME680: heater on for this many milliseconds per reading (150-300)
 BATTERY = "liion"         # "liion": solar build (18650 + charger); "aa2": 2 x lithium AA in series
 BATTERY_PIN = 29          # 29 = read VSYS (AA build, and solar option A: cell wired straight to VSYS).
                           # Solar option B (bq25185): 26, with two 100k resistors from the
