@@ -13,9 +13,12 @@ auth.json
 secret_key
 *.key
 *.pem
+.env
+.env.*
+!.env.example
 
 # Lite node secrets (Wi-Fi and MQTT passwords, CA)
-lite/firmware/config.py
-lite/firmware/ca.py
-lite/firmware/queue.json
-lite/firmware/state.json
+firmware/pico/config.py
+firmware/pico/ca.py
+firmware/pico/queue.json
+firmware/pico/state.json

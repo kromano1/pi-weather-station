@@ -214,10 +214,10 @@ Keep the Pi Zero somewhere with good Wi-Fi. The Pico has to reach it, and you'll
    - your Wi-Fi network: 2.4 GHz only
    - the lines from `weatherctl lite`
    - `BATTERY = "aa2"` for two AAs, or `"liion"` for solar
-3. Copy the six files onto the Pico, with Thonny or mpremote:
+3. Copy the seven files onto the Pico, with Thonny or mpremote:
    ```bash
    cd lite-firmware-1.3.0          # or firmware/pico in the repo
-   mpremote cp main.py bme688.py bme280.py mqtt_lite.py config.py ca.py :
+   mpremote cp main.py webui.py bme688.py bme280.py mqtt_lite.py config.py ca.py :
    ```
 4. Press reset. On USB power the node **stays awake**: it takes a reading on its normal schedule, prints it, and waits instead of deep-sleeping, so the USB console stays connected. A reading should appear on the dashboard within a few seconds. (It doesn't report a battery level on USB, since it would only be measuring the USB supply.)
 5. Unplug USB and connect the battery. From the next wake it deep-sleeps between readings.

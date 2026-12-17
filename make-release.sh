@@ -75,7 +75,7 @@ zip_set "lite-station-stl-$version.zip" "lite-station-stl-$version" \
   "$S/lite/solar-mount.stl" "$S/lite/lite-pod-pole.stl" "$S/lite/solar-mount-pole.stl" "$S/shared/display-tray.stl" "$S/shared/display-cover.stl" \
   hardware/3d-print/plates/lite/*.3mf "$notes/lite/PRINT.txt"
 zip_set "lite-firmware-$version.zip" "lite-firmware-$version" \
-  firmware/pico/main.py firmware/pico/bme688.py firmware/pico/bme280.py firmware/pico/mqtt_lite.py \
+  firmware/pico/main.py firmware/pico/webui.py firmware/pico/bme688.py firmware/pico/bme280.py firmware/pico/mqtt_lite.py \
   firmware/pico/config_example.py firmware/pico/README.md
 rm -rf "$notes"
 
