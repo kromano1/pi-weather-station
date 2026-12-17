@@ -20,6 +20,9 @@ MQTT_SERVER_NAME = None
 INTERVAL = 300            # seconds between readings (60 or more; 300 = about 0.15 Wh/day)
 NTP_HOST = "pool.ntp.org" # or your router / NTP server
 
+OTA_ENABLED = True        # check Pi Zero for firmware updates after sending readings
+OTA_PORT = 8080           # HTTP port serving /pico-ota/manifest.json on MQTT_HOST
+
 # Sensor: a BME688 (recommended), BME680, BME280 or BMP280 breakout. The node finds it
 # and works out which one it is. A BME280 has no gas sensor (no air-quality reading);
 # a BMP280 has no gas or humidity sensor either.

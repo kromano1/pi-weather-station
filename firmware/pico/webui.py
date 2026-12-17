@@ -338,7 +338,7 @@ input[type=checkbox]{width:auto;margin-right:6px}.n{color:var(--mute);font-size:
 HEAD = """<!doctype html><html lang=en><head><meta charset=utf-8>
 <meta name=viewport content="width=device-width,initial-scale=1"><title>@TITLE@</title><style>""" + CSS + "</style></head><body><main>"
 
-STATUS_PAGE = """<header><span class=dot id=dot></span><h1 id=name>Lite node</h1><a href=/settings>Settings</a></header>
+STATUS_PAGE = """<header><span class=dot id=dot></span><h1 id=name>Lite node</h1><a href=/upload>Upload</a><a href=/settings>Settings</a></header>
 <div class=grid>
 <div class=card><div class=l>Temperature</div><div class=v id=temp>&ndash;</div></div>
 <div class=card><div class=l>Humidity</div><div class=v id=hum>&ndash;</div></div>
@@ -384,60 +384,30 @@ def page(title, body):
     return HEAD.replace("@TITLE@", esc(title)) + body + "</main></body></html>"
 
 
-def settings_html(config, token, form=None, errors=None, notice=None, notice_kind="good"):
-    errors = errors or {}
-    out = ['<header><h1>Settings</h1><a href="/">Status</a></header>']
+def upload_html(token, notice=None, notice_kind="good"):
+    out = ['<header><h1>Upload Firmware</h1><a href="/">Status</a></header>']
     if notice:
         out.append('<div class="msg %s">%s</div>' % (notice_kind, notice))
-    out.append('<form method=post action=/settings><input type=hidden name=token value="%s">' % esc(token))
-    for title, fs in SECTIONS:
-        out.append("<fieldset><legend>%s</legend>" % esc(title))
-        for key, kind, label, default, note in fs:
-            if form is not None and kind != "secret":
-                raw = form.get(key, "")
-            else:
-                raw = None
-            cur = getattr(config, key, default)
-            if kind == "bool":
-                on = (raw not in ("", "0")) if raw is not None else bool(cur)
-                out.append('<label><input type=checkbox name=%s value=1%s>%s</label>'
-                           % (key, " checked" if on else "", esc(label)))
-            elif kind == "choice":
-                out.append('<label for=%s>%s</label><select id=%s name=%s>' % (key, esc(label), key, key))
-                for i, (val, text) in enumerate(CHOICES[key]):
-                    sel = (raw == str(i)) if raw is not None else (cur == val and type(cur) is type(val))
-                    out.append('<option value=%d%s>%s</option>' % (i, " selected" if sel else "", esc(text)))
-                out.append("</select>")
-            else:
-                if kind == "secret":
-                    value = ""
-                    ph = "unchanged" if getattr(config, key, "") else "not set"
-                    typ = "password"
-                else:
-                    if raw is not None:
-                        value = raw
-                    elif kind == "auto":
-                        value = "" if not hasattr(config, key) else ("off" if cur is None else cur)
-                    else:
-                        value = "" if cur is None else cur
-                    ph = "default" if kind == "auto" else ""
-                    typ = "number" if kind == "int" else "text"
-                extra = ' autocomplete="new-password"' if kind == "secret" else ""
-                if kind in ("float", "auto"):
-                    extra += " inputmode=decimal"
-                out.append('<label for=%s>%s</label><input id=%s name=%s type=%s value="%s" placeholder="%s"%s>'
-                           % (key, esc(label), key, key, typ, esc(value), ph, extra))
-            if key in errors:
-                out.append('<p class=err>%s</p>' % esc(errors[key]))
-            if note:
-                out.append('<p class=n>%s</p>' % esc(note))
-        out.append("</fieldset>")
-    out.append('<section class=row><button class=p>Save</button><a href="/" style="align-self:center">Cancel</a></section></form>')
+    out.append('<form method=post action=/upload><input type=hidden name=token value="%s">' % esc(token))
+    out.append('<fieldset><legend>Push Python File to Pico</legend>')
+    out.append('<label for=file>Select .py file</label>')
+    out.append('<input id=file type=file accept=".py" required>')
+    out.append('<input type=hidden id=fname name=filename>')
+    out.append('<input type=hidden id=fdata name=content>')
+    out.append('<p class=n>Allowed: main.py, web.py, ota.py, bme688.py, bme280.py, mqtt_lite.py. Previous file is saved as .bak.</p>')
+    out.append('</fieldset><section class=row><button class=p id=ubtn disabled>Upload &amp; Save</button></section></form>')
     out.append('<form method=post action=/action><section><input type=hidden name=token value="%s">'
-               '<button name=do value=restart>Restart the node</button>'
-               '<p class=n>Saved settings take effect after a restart. The previous settings are kept in config.bak.</p>'
-               '</section></form>' % esc(token))
-    return page("Settings", "".join(out))
+               '<button name=do value=restart>Restart the node</button></section></form>' % esc(token))
+    out.append('''<script>
+    document.getElementById('file').onchange = async (e) => {
+      const f = e.target.files[0]; if (!f) return;
+      document.getElementById('fname').value = f.name;
+      document.getElementById('fdata').value = await f.text();
+      document.getElementById('ubtn').disabled = false;
+    };
+    </script>''')
+    return page("Upload Firmware", "".join(out))
+
 
 
 # ---- HTTP ------------------------------------------------------------------------------
