@@ -27,6 +27,8 @@ zip_set() {
 }
 S=hardware/3d-print/stl
 notes=$(mktemp -d)
+lite_firmware=$(mktemp -d)
+printf '%s\n' "$version" > "$lite_firmware/version.txt"
 mkdir -p "$notes/full" "$notes/lite"
 cat > "$notes/full/PRINT.txt" <<'EOF'
 Full station prints (sizes in mm, files in print orientation, no supports):
@@ -75,8 +77,9 @@ zip_set "lite-station-stl-$version.zip" "lite-station-stl-$version" \
   "$S/lite/solar-mount.stl" "$S/lite/lite-pod-pole.stl" "$S/lite/solar-mount-pole.stl" "$S/shared/display-tray.stl" "$S/shared/display-cover.stl" \
   hardware/3d-print/plates/lite/*.3mf "$notes/lite/PRINT.txt"
 zip_set "lite-firmware-$version.zip" "lite-firmware-$version" \
-  firmware/pico/main.py firmware/pico/webui.py firmware/pico/bme688.py firmware/pico/bme280.py firmware/pico/mqtt_lite.py \
+  firmware/pico/main.py firmware/pico/webui.py firmware/pico/ota.py firmware/pico/bme688.py firmware/pico/bme280.py firmware/pico/mqtt_lite.py \
+  "$lite_firmware/version.txt" \
   firmware/pico/config_example.py firmware/pico/README.md
-rm -rf "$notes"
+rm -rf "$notes" "$lite_firmware"
 
 ( cd dist && for f in *.tar.gz *.zip; do sha256sum "$f" > "$f.sha256"; done && cat ./*.sha256 )

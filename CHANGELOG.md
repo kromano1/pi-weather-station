@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## 2.0.0
+
+- Lite Pico firmware reports its installed version and can fetch a staged, hash-verified update from the station at its next eligible check-in. The Display settings page can stage station firmware or an uploaded release ZIP and shows installed/staged status.
+- Battery-powered Lite troubleshooting has separate, configurable Web UI and DEBUG awake timeouts, while preserving the initial 10-minute Web UI window across deep-sleep wakes.
+
 - New printed part: **lite-box-mount-pole**, a V-block pole mount for the Lite's electronics box (the 100 × 68 × 50 mm IP65 box with fixed ears, holes 114 × 42 mm). The box screws to its front; two hose clamps hold it to a 25–50 mm pole. Added to the Lite pole plate.
 - New: the Rainbow HAT's LEDs follow the reading on the display. On **WIND** and **GUST** they show a speed bar (one LED per 5 mph, green to red); on the new **DIR** page, a compass (west left, east right, blue for a northerly wind, orange for a southerly); on **IN T**, the indoor temperature's colour; on the rest, the outside temperature as before. The NWS-warning LED still blinks on every page. See "What the LEDs mean" in the display docs.
 - New: wind direction. The station can read a wind vane on a spare ADS1115 input (a SparkFun/Argent-style reed-switch vane with a 10 kΩ pull-up, or a potentiometer vane): the installer asks about it, each reading stores `wind_dir_deg` (averaged over the interval, weighted by wind speed), the dashboard's Wind card shows it, CSV exports include it and Home Assistant gets a *Wind direction* sensor. Until a vane is fitted, the indoor display takes the direction from the backup online source (Open-Meteo or NWS, which now both supply it) for its new **DIR** page. The other screens add the compass point to the wind line. Existing display settings get the DIR page switched on; untick it on the settings page to hide it.

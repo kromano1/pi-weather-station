@@ -80,8 +80,10 @@ SECTIONS = (
         ("OTA_ENABLED", "bool", "Check station for firmware updates", True, ""),
         ("OTA_PORT", "int", "OTA HTTP port", 8080, ""),
         ("WEB_PASSWORD", "secret", "New password", "", "8 or more characters. Also the setup network's password"),
-        ("WEBUI_ALWAYS_ON", "bool", "Keep Web UI on while battery-powered", False, "Keeps Wi-Fi active and drains the battery"),
-        ("DEBUG", "bool", "Stay awake on battery (drains it quickly)", False, ""),
+        ("WEBUI_ALWAYS_ON", "bool", "Keep Web UI on while battery-powered", False, "Keeps Wi-Fi active; timeout below"),
+        ("WEBUI_TIMEOUT_MINUTES", "int", "Web UI timeout on battery (minutes)", 10, "0 = unlimited; from boot"),
+        ("DEBUG", "bool", "Stay awake on battery (DEBUG)", False, "Also prints verbose logs; timeout below"),
+        ("DEBUG_TIMEOUT_MINUTES", "int", "Stay-awake timeout on battery (minutes)", 10, "0 = unlimited; from boot"),
     )),
 )
 
@@ -94,7 +96,8 @@ CHOICES = {
 
 LIMITS = {
     "MQTT_PORT": (1, 65535), "OTA_PORT": (1, 65535), "INTERVAL": (60, 86400),
-    "LOW_BATTERY_SLEEP": (60, 86400),
+    "LOW_BATTERY_SLEEP": (60, 86400), "WEBUI_TIMEOUT_MINUTES": (0, 1440),
+    "DEBUG_TIMEOUT_MINUTES": (0, 1440),
     "TEMP_OFFSET": (-20, 20), "BATTERY_DIVIDER": (1, 20), "BATTERY_OFFSET": (-1, 1),
     "LOW_BATTERY_V": (1.5, 4.5), "RESUME_BATTERY_V": (1.5, 4.5),
 }

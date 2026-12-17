@@ -1,0 +1,231 @@
+"""Stage Lite-node firmware and serve it to the Pico on its next check-in."""
+from __future__ import annotations
+
+import hashlib
+import http.server
+import json
+import logging
+import os
+import re
+import threading
+import time
+import zipfile
+from io import BytesIO
+from pathlib import Path, PurePosixPath
+
+log = logging.getLogger("weather-pico-ota")
+
+FILES = ("main.py", "webui.py", "ota.py", "bme688.py", "bme280.py", "mqtt_lite.py")
+MAX_BUNDLE_BYTES = 2 * 1024 * 1024
+MAX_FILE_BYTES = 512 * 1024
+_VERSION_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9.+_-]{0,63}\Z")
+_DIGEST_RE = re.compile(r"[0-9a-f]{64}\Z")
+_BASE_PATH = "/pico-ota"
+
+
+class PicoOTAError(ValueError):
+    """A firmware bundle is invalid or can't be staged."""
+
+
+class PicoOTAStore:
+    def __init__(self, firmware_dir: Path, state_dir: Path):
+        self.firmware_dir = Path(firmware_dir)
+        self.root = Path(state_dir) / "pico-ota"
+        self.bundles = self.root / "bundles"
+        self.bundles.mkdir(parents=True, exist_ok=True)
+
+    def bundled_version(self) -> str | None:
+        path = self.firmware_dir.parent.parent / "VERSION"
+        try:
+            version = path.read_text(encoding="utf-8").strip()
+        except OSError:
+            return None
+        return version if _VERSION_RE.fullmatch(version) else None
+
+    def stage_local(self) -> str:
+        version = self.bundled_version()
+        if version is None:
+            raise PicoOTAError("The station's firmware VERSION file is missing or invalid.")
+        files = {}
+        for name in FILES:
+            path = self.firmware_dir / name
+            try:
+                if path.stat().st_size > MAX_FILE_BYTES:
+                    raise PicoOTAError("%s is too large to stage." % name)
+                files[name] = path.read_bytes()
+            except OSError as e:
+                raise PicoOTAError("Couldn't read station firmware file %s." % name) from e
+        return self._stage(version, files)
+
+    def stage_upload(self, raw: bytes) -> str:
+        if not raw or len(raw) > MAX_BUNDLE_BYTES:
+            raise PicoOTAError("Choose a firmware ZIP no larger than 2 MB.")
+        try:
+            archive = zipfile.ZipFile(BytesIO(raw))
+        except (OSError, zipfile.BadZipFile) as e:
+            raise PicoOTAError("The uploaded file isn't a valid firmware ZIP.") from e
+
+        files = {}
+        version = None
+        total = 0
+        with archive:
+            for info in archive.infolist():
+                if info.is_dir():
+                    continue
+                parts = PurePosixPath(info.filename).parts
+                if not parts or any(part in ("", ".", "..") for part in parts) or info.filename.startswith("/"):
+                    raise PicoOTAError("The ZIP contains an unsafe file path.")
+                name = parts[-1]
+                if name != "version.txt" and name not in FILES:
+                    continue
+                if len(parts) > 2:
+                    raise PicoOTAError("Firmware files must be at the ZIP root or one folder below it.")
+                if info.file_size > MAX_FILE_BYTES:
+                    raise PicoOTAError("%s is too large to stage." % name)
+                total += info.file_size
+                if total > MAX_BUNDLE_BYTES:
+                    raise PicoOTAError("The expanded firmware bundle is too large.")
+                if name == "version.txt":
+                    if version is not None:
+                        raise PicoOTAError("The ZIP contains more than one version.txt.")
+                    try:
+                        version = archive.read(info).decode("utf-8").strip()
+                    except (UnicodeError, OSError) as e:
+                        raise PicoOTAError("The ZIP's version.txt isn't valid UTF-8.") from e
+                else:
+                    if name in files:
+                        raise PicoOTAError("The ZIP contains duplicate %s files." % name)
+                    files[name] = archive.read(info)
+        if version is None or not _VERSION_RE.fullmatch(version):
+            raise PicoOTAError("The firmware ZIP must include a valid version.txt.")
+        missing = [name for name in FILES if name not in files]
+        if missing:
+            raise PicoOTAError("The firmware ZIP is missing: " + ", ".join(missing))
+        return self._stage(version, files)
+
+    def _stage(self, version: str, files: dict[str, bytes]) -> str:
+        if not _VERSION_RE.fullmatch(version) or set(files) != set(FILES):
+            raise PicoOTAError("The firmware bundle is incomplete or has an invalid version.")
+        digest = hashlib.sha256()
+        hashes = {}
+        for name in sorted(files):
+            data = files[name]
+            if not isinstance(data, bytes) or len(data) > MAX_FILE_BYTES:
+                raise PicoOTAError("%s is not a valid firmware file." % name)
+            digest.update(name.encode() + b"\0" + data)
+            hashes[name] = hashlib.sha256(data).hexdigest()
+        bundle_id = digest.hexdigest()
+        bundle_dir = self.bundles / bundle_id
+        bundle_dir.mkdir(exist_ok=True)
+        for name, data in files.items():
+            tmp = bundle_dir / (name + ".new")
+            tmp.write_bytes(data)
+            os.replace(tmp, bundle_dir / name)
+        manifest = {"version": version, "files": hashes}
+        (bundle_dir / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+        pointer = self.root / "active.json"
+        tmp_pointer = self.root / "active.json.new"
+        tmp_pointer.write_text(json.dumps({"bundle": bundle_id}), encoding="utf-8")
+        os.replace(tmp_pointer, pointer)
+        return version
+
+    def manifest(self) -> dict | None:
+        bundle = self._active_bundle()
+        return bundle[1] if bundle else None
+
+    def read_file(self, name: str) -> bytes | None:
+        if name not in FILES:
+            return None
+        bundle = self._active_bundle()
+        if bundle is None or name not in bundle[1]["files"]:
+            return None
+        return (bundle[0] / name).read_bytes()
+
+    def status(self) -> dict:
+        device_path = self.root.parent / "pico-status.json"
+        try:
+            device = json.loads(device_path.read_text(encoding="utf-8"))
+            if not isinstance(device, dict):
+                device = {}
+        except (OSError, ValueError):
+            device = {}
+        bundle = self._active_bundle()
+        staged_version = bundle[1]["version"] if bundle else None
+        return {
+            "installed_version": device.get("version"),
+            "last_seen": device.get("last_seen"),
+            "station_version": self.bundled_version(),
+            "staged_version": staged_version,
+            "update_pending": bool(staged_version and staged_version != device.get("version")),
+        }
+
+    def _active_bundle(self) -> tuple[Path, dict] | None:
+        try:
+            pointer = json.loads((self.root / "active.json").read_text(encoding="utf-8"))
+            bundle_id = pointer.get("bundle") if isinstance(pointer, dict) else None
+            if not isinstance(bundle_id, str) or not _DIGEST_RE.fullmatch(bundle_id):
+                raise ValueError("invalid bundle id")
+            bundle_dir = self.bundles / bundle_id
+            manifest = json.loads((bundle_dir / "manifest.json").read_text(encoding="utf-8"))
+            if (not isinstance(manifest, dict) or not _VERSION_RE.fullmatch(str(manifest.get("version", "")))
+                    or not isinstance(manifest.get("files"), dict)
+                    or set(manifest["files"]) != set(FILES)):
+                raise ValueError("invalid manifest")
+            return bundle_dir, manifest
+        except FileNotFoundError:
+            return None
+        except (OSError, ValueError, TypeError) as e:
+            raise PicoOTAError("The staged Pico firmware metadata is unreadable.") from e
+
+
+def record_device_version(state_dir: Path, payload: bytes) -> str | None:
+    try:
+        message = json.loads(payload)
+    except (ValueError, UnicodeDecodeError):
+        return None
+    version = message.get("firmware_version") if isinstance(message, dict) else None
+    if not isinstance(version, str) or not _VERSION_RE.fullmatch(version):
+        return None
+    path = Path(state_dir) / "pico-status.json"
+    tmp = path.with_suffix(".json.new")
+    tmp.write_text(json.dumps({"version": version, "last_seen": int(time.time())}), encoding="utf-8")
+    os.replace(tmp, path)
+    return version
+
+
+def make_handler(store: PicoOTAStore):
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            path = self.path.split("?", 1)[0]
+            if path == _BASE_PATH + "/manifest.json":
+                manifest = store.manifest()
+                if manifest is None:
+                    self._respond(404, b"")
+                else:
+                    self._respond(200, json.dumps(manifest).encode(), "application/json")
+                return
+            prefix = _BASE_PATH + "/"
+            name = path[len(prefix):] if path.startswith(prefix) else ""
+            data = store.read_file(name)
+            self._respond(200, data) if data is not None else self._respond(404, b"")
+
+        def _respond(self, code: int, body: bytes, content_type: str = "application/octet-stream"):
+            self.send_response(code)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Connection", "close")
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, fmt, *args):
+            log.info("OTA client %s: %s", self.client_address[0], fmt % args)
+
+    return Handler
+
+
+def start_server(store: PicoOTAStore, host: str = "0.0.0.0", port: int = 8080):
+    server = http.server.ThreadingHTTPServer((host, port), make_handler(store))
+    server.daemon_threads = True
+    threading.Thread(target=server.serve_forever, name="pico-ota-http", daemon=True).start()
+    return server

@@ -214,15 +214,17 @@ Keep the Pi Zero somewhere with good Wi-Fi. The Pico has to reach it, and you'll
    - your Wi-Fi network: 2.4 GHz only
    - the lines from `weatherctl lite`
    - `BATTERY = "aa2"` for two AAs, or `"liion"` for solar
-3. Copy the seven files onto the Pico, with Thonny or mpremote:
+3. Copy the firmware files and `version.txt` onto the Pico, with Thonny or mpremote. Keep `config.py` and `ca.py` from your setup:
    ```bash
-   cd lite-firmware-1.3.0          # or firmware/pico in the repo
-   mpremote cp main.py webui.py bme688.py bme280.py mqtt_lite.py config.py ca.py :
+   cd lite-firmware-2.0.0          # or firmware/pico in the repo
+   mpremote cp main.py webui.py ota.py bme688.py bme280.py mqtt_lite.py version.txt config.py ca.py :
    ```
 4. Press reset. On USB power the node **stays awake**: it takes a reading on its normal schedule, prints it, and waits instead of deep-sleeping, so the USB console stays connected. A reading should appear on the dashboard within a few seconds. (It doesn't report a battery level on USB, since it would only be measuring the USB supply.)
-5. Unplug USB and connect the battery. The web UI stays available for the first 10 minutes after startup for troubleshooting, then the node deep-sleeps between readings. Open `http://weather-lite.local` (or its IP address from your router). To keep it available all the time, enable **Keep Web UI on while battery-powered** on its Settings page; this keeps Wi-Fi active and drains the battery faster. Low-battery mode still suspends the UI to protect the cell.
+5. Unplug USB and connect the battery. The web UI stays available for the first 10 minutes after startup for troubleshooting, then the node deep-sleeps between readings. Open `http://weather-lite.local` (or its IP address from your router). **Keep Web UI on while battery-powered** keeps Wi-Fi and browser access available; **Stay awake on battery (DEBUG)** also prints verbose logs for serial/REPL troubleshooting. You don't need both for browser access. Each has a separate timeout in minutes (10 by default); set its timeout to `0` for unlimited. The timeout starts at boot, and low-battery mode still suspends the UI to protect the cell.
 
 **Changing files later:** plug the Pico into USB and it stays awake. In Thonny press **Stop** (or Ctrl+C in mpremote) to get the prompt, then copy the new files and press reset. If the Pico is running on the battery when you plug USB in, it notices at its next wake (within 5 minutes); press reset to make it notice straight away.
+
+**Updating firmware from the Display page:** on a Lite station, open **Display → Pico firmware** to stage the station's release or upload a `lite-firmware-<version>.zip`. The Pico downloads a staged update on its next check-in when powered by USB or when its battery is at least 3.60 V. The page shows its reported version and whether an update is pending. Firmware installed before OTA support (without `ota.py`) needs a one-time USB update first; include `ota.py` and `version.txt` as shown above.
 
 Optional: a jumper from GP22 (pin 29) to GND at power-up stops the firmware from running at all, if you ever need the prompt without it taking readings.
 

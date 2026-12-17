@@ -1,4 +1,7 @@
 """Rainbow HAT display settings: the store, the night schedule and the web page."""
+import io
+import random
+import zipfile
 from datetime import datetime
 
 import pytest
@@ -139,6 +142,52 @@ def test_display_only_pi_has_just_the_settings_page(tmp_path):
         assert c.get(path).status_code == 404
     page = c.get("/display").get_data(as_text=True)
     assert "Customize" not in page and "Night schedule" in page
+
+
+def test_lite_display_can_stage_station_firmware(tmp_path, monkeypatch):
+    root = tmp_path / "station"
+    firmware_dir = root / "firmware" / "pico"
+    firmware_dir.mkdir(parents=True)
+    (root / "VERSION").write_text("1.3.0", encoding="utf-8")
+    for name in ("main.py", "webui.py", "ota.py", "bme688.py", "bme280.py", "mqtt_lite.py"):
+        (firmware_dir / name).write_text("firmware: " + name, encoding="utf-8")
+    monkeypatch.setenv("SENSOR_SOURCE", "lite")
+    monkeypatch.setenv("PICO_FIRMWARE_DIR", str(firmware_dir))
+
+    c = display_app(tmp_path, "local")
+    login(c)
+    page = c.get("/display").get_data(as_text=True)
+    assert "Pico firmware" in page and "Not reported yet" in page
+    response = c.post("/display/pico-ota/local",
+                      data={"csrf": csrf_from(page)})
+    assert response.status_code == 302
+    page = c.get("/display").get_data(as_text=True)
+    assert "Firmware 1.3.0 staged" in page
+    assert "update is staged" in page
+
+
+def test_lite_display_upload_requires_login_csrf_and_valid_firmware_zip(tmp_path, monkeypatch):
+    monkeypatch.setenv("SENSOR_SOURCE", "lite")
+    c = display_app(tmp_path, "local")
+    assert c.post("/display/pico-ota/upload").status_code == 302
+    login(c)
+    assert c.post("/display/pico-ota/upload", data={"csrf": "forged"}).status_code == 400
+
+    data = io.BytesIO()
+    with zipfile.ZipFile(data, "w") as archive:
+        archive.writestr("version.txt", "2.0.0")
+        for name in ("main.py", "webui.py", "ota.py", "bme688.py", "bme280.py", "mqtt_lite.py"):
+            archive.writestr(name, "firmware: " + name)
+        archive.writestr("extra.bin", random.Random(0).randbytes(20 * 1024))
+    page = c.get("/display").get_data(as_text=True)
+    response = c.post("/display/pico-ota/upload", data={
+        "csrf": csrf_from(page),
+        "firmware": (io.BytesIO(data.getvalue()), "lite-firmware.zip"),
+    })
+    assert response.status_code == 302
+    page = c.get("/display").get_data(as_text=True)
+    assert "Firmware 2.0.0 staged" in page
+    assert "2.0.0" in page
 
 
 def test_station_without_a_display_has_no_display_page(client):

@@ -16,6 +16,7 @@ secret_key
 .env
 .env.*
 !.env.example
+pi-weather-station.code-workspace
 
 # Lite node secrets (Wi-Fi and MQTT passwords, CA)
 firmware/pico/config.py

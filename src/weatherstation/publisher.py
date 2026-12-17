@@ -165,6 +165,19 @@ def main() -> None:
                   "(the broker the Lite node publishes to)")
         raise SystemExit(2)
 
+    state_dir = Path(os.environ.get("STATE_DIR", str(cfg.db_path.parent)))
+    pico_ota_server = None
+    if source == "lite":
+        from .pico_ota import PicoOTAStore, start_server
+        firmware_dir = Path(os.environ.get("PICO_FIRMWARE_DIR", "/opt/weather/installer/firmware/pico"))
+        store = PicoOTAStore(firmware_dir, state_dir)
+        try:
+            pico_ota_server = start_server(
+                store, port=int(os.environ.get("PICO_OTA_PORT", "8080")))
+            log.info("Pico OTA server listening on port %d", pico_ota_server.server_address[1])
+        except (OSError, ValueError) as e:
+            log.error("Pico OTA server couldn't start: %s", e)
+
     conn = db.connect(cfg.db_path)
     lite_topic = f"{cfg.mqtt.topic}/lite"
     lite_inbox: queue.Queue[bytes] = queue.Queue(maxsize=1000)
@@ -253,6 +266,7 @@ def main() -> None:
                                                      dirs=dirs if has_vane else None)
     else:
         from .lite import parse_reading
+        from .pico_ota import record_device_version
 
         def readings():
             """Yield (ts, record) for each reading the Lite node sends."""
@@ -261,6 +275,10 @@ def main() -> None:
                     payload = lite_inbox.get(timeout=1.0)
                 except queue.Empty:
                     continue
+                try:
+                    record_device_version(state_dir, payload)
+                except OSError:
+                    log.exception("couldn't save Lite node firmware status")
                 parsed = parse_reading(payload, int(time.time()))
                 if parsed is None:
                     log.warning("ignored a malformed Lite reading (%d bytes)", len(payload))
@@ -281,6 +299,9 @@ def main() -> None:
         client.publish(f"{cfg.mqtt.topic}/status", "offline", qos=1, retain=True)
         client.loop_stop()
         client.disconnect()
+    if pico_ota_server is not None:
+        pico_ota_server.shutdown()
+        pico_ota_server.server_close()
     conn.close()
 
 

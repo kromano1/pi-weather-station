@@ -1,6 +1,6 @@
 name: Release
 # Publishes a GitHub release with the software tarball, the STL zips for each build
-# and the Lite firmware zip. Either push a tag like v1.3.0 (matching VERSION), or
+# and the Lite firmware zip. Either push a tag like v2.0.0 (matching VERSION), or
 # run it from the Actions tab ("Run workflow"): it then tags the latest commit
 # v<VERSION> itself.
 on:

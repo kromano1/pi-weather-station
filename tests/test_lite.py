@@ -458,3 +458,37 @@ def test_open_sensor_reports_no_sensor(lite_main):
     main, _ = lite_main
     with pytest.raises(OSError):
         main.open_sensor(TwoAddressBus(0x10, FakeBME688Bus()))
+
+
+def test_send_reports_installed_firmware_version(lite_main, monkeypatch, tmp_path):
+    import types
+
+    main, cfg = lite_main
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "version.txt").write_text("2.0.0", encoding="utf-8")
+    cfg.MQTT_HOST = "station"
+    cfg.MQTT_USER = "lite"
+    cfg.MQTT_PASSWORD = "secret"
+    cfg.MQTT_TOPIC = "weather/lite"
+    monkeypatch.setitem(sys.modules, "ca", types.SimpleNamespace(CA="certificate"))
+    monkeypatch.setattr(main, "pem_to_der", lambda pem: b"der")
+    published = []
+
+    class Client:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def connect(self):
+            pass
+
+        def publish(self, topic, payload):
+            published.append((topic, json.loads(payload)))
+
+        def disconnect(self):
+            pass
+
+    monkeypatch.setattr(main, "Client", Client)
+    assert main.send([{"temp_c": 12.5}], -60) == 1
+    assert published == [("weather/lite", {
+        "temp_c": 12.5, "rssi": -60, "firmware_version": "2.0.0",
+    })]

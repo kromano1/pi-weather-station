@@ -199,6 +199,33 @@
 {% endif %}
 {% endif %}
 
+{% if pico_ota %}
+<section class="card">
+  <h2>{{ icon('download') }} Pico firmware</h2>
+  <p class="muted">Installed version: <strong>{{ pico_ota.installed_version or 'Not reported yet' }}</strong>
+    {% if pico_ota.last_seen_at %} · Last seen {{ pico_ota.last_seen_at }}{% endif %}</p>
+  <p class="muted">Station firmware: <strong>{{ pico_ota.station_version or 'Not available' }}</strong>
+    · Staged firmware: <strong>{{ pico_ota.staged_version or 'None' }}</strong></p>
+  {% if pico_ota.update_pending %}
+  <p>A firmware update is staged and will download at the Pico's next eligible check-in.</p>
+  {% else %}
+  <p class="muted">Stage a release from this station or upload a firmware ZIP. The Pico checks for updates on its next check-in (USB-powered or battery voltage at least 3.60 V).</p>
+  {% endif %}
+  <form method="post" action="{{ url_for('display_pico_ota_local') }}" class="settings-extra">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+    <button type="submit">Stage station firmware</button>
+  </form>
+  <form method="post" action="{{ url_for('display_pico_ota_upload') }}" enctype="multipart/form-data" class="settings-extra">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+    <label class="field">Upload firmware ZIP
+      <input type="file" name="firmware" accept=".zip,application/zip" required>
+    </label>
+    <button type="submit">Upload and stage</button>
+  </form>
+  <p class="muted">Older Pico firmware without <code>ota.py</code> needs a one-time USB update before it can receive updates this way.</p>
+</section>
+{% endif %}
+
 <form method="post" action="{{ url_for('display_reset') }}" class="reset">
   <input type="hidden" name="csrf" value="{{ csrf_token() }}">
   <button type="submit" class="link danger">Reset the display settings to the installer's</button>

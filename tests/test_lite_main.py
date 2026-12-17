@@ -101,7 +101,7 @@ def test_on_battery_it_reports_the_battery_and_deep_sleeps(fw):
         fw.main.main()
     assert fw.deepsleep is not None and not fw.sleeps
     assert "battery_v" in fw.sent[0][0]
-    assert fw.main.load_state()["webui_startup_done"]
+    assert fw.main.load_state()["battery_elapsed_ms"] >= fw.main.WEBUI_STARTUP_MS
 
 
 def test_on_usb_it_stays_awake_and_does_not_report_vsys_as_the_battery(fw):
@@ -151,10 +151,15 @@ def test_usb_starts_webui_server(fw, monkeypatch):
     assert calls == ["created", "serving"]
 
 
-@pytest.mark.parametrize("always_on, boot_age", [(False, 450000), (True, 700000)])
-def test_webui_is_available_during_startup_or_when_always_on(fw, monkeypatch, always_on, boot_age):
+@pytest.mark.parametrize("mode, boot_age", [("startup", 450000), ("webui", 700000), ("debug", 700000)])
+def test_awake_modes_are_available_until_their_deadline(fw, monkeypatch, mode, boot_age):
     fw.now_ms = boot_age
-    fw.main.WEBUI_ALWAYS_ON = always_on
+    if mode == "webui":
+        fw.main.WEBUI_ALWAYS_ON = True
+        fw.main.WEBUI_TIMEOUT_MINUTES = 15
+    elif mode == "debug":
+        fw.main.DEBUG = True
+        fw.main.DEBUG_TIMEOUT_MINUTES = 15
     calls = []
 
     class Server:
@@ -174,17 +179,35 @@ def test_webui_is_available_during_startup_or_when_always_on(fw, monkeypatch, al
 
     assert calls[0] == "created"
     assert calls[1][0] == "serving"
-    if always_on:
-        assert calls[1][1] > fw.now_ms
-    else:
+    if mode == "startup":
         assert calls[1][1] == fw.main.WEBUI_STARTUP_MS
+    else:
+        assert calls[1][1] == 15 * 60 * 1000
 
 
-def test_startup_window_does_not_restart_after_deep_sleep(fw):
-    fw.main.mark_startup_window_done()
+@pytest.mark.parametrize("mode", ["webui", "debug"])
+def test_battery_awake_modes_time_out(fw, mode):
+    fw.now_ms = 15 * 60 * 1000
+    if mode == "webui":
+        fw.main.WEBUI_ALWAYS_ON = True
+        fw.main.WEBUI_TIMEOUT_MINUTES = 15
+    else:
+        fw.main.DEBUG = True
+        fw.main.DEBUG_TIMEOUT_MINUTES = 15
+
+    with pytest.raises(Slept):
+        fw.main.main()
+
+    assert fw.deepsleep is not None
+    assert fw.main.load_state()["battery_elapsed_ms"] >= 15 * 60 * 1000
+
+
+def test_startup_and_awake_timeouts_persist_after_deep_sleep(fw):
+    fw.now_ms = fw.main.WEBUI_STARTUP_MS
+    fw.main.save_battery_elapsed(300000)
     fw.reset_cause = 4
 
     importlib.reload(fw.main)
 
-    assert fw.main.STARTUP_WINDOW_DONE
+    assert fw.main.ELAPSED_BASE_MS == fw.main.WEBUI_STARTUP_MS + 300000
     assert not fw.main.startup_window_active()
