@@ -9,6 +9,20 @@ import network
 import config
 from mqtt_lite import Client, pem_to_der
 
+try:
+    ticks_ms, ticks_diff, ticks_add = time.ticks_ms, time.ticks_diff, time.ticks_add
+except AttributeError:  # CPython (tests)
+    import time as _stdlib_time
+
+    def ticks_ms():
+        return int(_stdlib_time.monotonic() * 1000)
+
+    def ticks_diff(a, b):
+        return a - b
+
+    def ticks_add(a, b):
+        return a + b
+
 QUEUE_FILE = "queue.json"
 STATE_FILE = "state.json"           # low-battery mode and how long the last sleep was
 MAX_QUEUE = 288                     # a day at 5-minute readings (12 days in low-battery mode)
@@ -30,7 +44,7 @@ LOW_BATTERY_SLEEP = max(INTERVAL, int(cfg("LOW_BATTERY_SLEEP", 3600)))
 DEBUG = cfg("DEBUG", False)
 ON_USB = False                      # set each wake by run_once()
 
-BOOT_MS = time.ticks_ms()
+BOOT_MS = ticks_ms()
 LOGS = []
 STATUS = {
     "sensor": None,
@@ -100,10 +114,10 @@ def open_sensor(i2c, address=None):
             continue
         if chip == 0x61:
             from bme688 import BME688
-            return BME688(i2c, addr), addr
+            return BME688(i2c, addr)
         from bme280 import BME280, CHIP_IDS
         if chip in CHIP_IDS:
-            return BME280(i2c, addr), addr
+            return BME280(i2c, addr)
         log("unknown chip 0x%02x at 0x%02x" % (chip, addr))
     raise OSError("no BME688/BME680/BME280/BMP280 found")
 
@@ -111,7 +125,8 @@ def open_sensor(i2c, address=None):
 def read_sensor():
     i2c = machine.I2C(cfg("I2C_ID", 0), sda=machine.Pin(cfg("I2C_SDA", 4)),
                       scl=machine.Pin(cfg("I2C_SCL", 5)), freq=100000)
-    sensor, addr = open_sensor(i2c)
+    sensor = open_sensor(i2c)
+    addr = sensor.addr
     STATUS["sensor"] = "%s (0x%02x)" % (sensor.name.upper(), addr)
     if sensor.name in ("bme688", "bme680"):
         first = sensor.read(gas=False)
@@ -187,7 +202,7 @@ def wifi_up(start, keep_awake=False):
     if not wlan.isconnected():
         wlan.connect(ssid, cfg("WIFI_PASSWORD", ""))
         while not wlan.isconnected():
-            if wlan.status() < 0 or time.ticks_diff(time.ticks_ms(), start) > AWAKE_LIMIT_MS - 15000:
+            if wlan.status() < 0 or ticks_diff(ticks_ms(), start) > AWAKE_LIMIT_MS - 15000:
                 raise OSError("Wi-Fi failed (status %d)" % wlan.status())
             time.sleep_ms(100)
     ip = wlan.ifconfig()[0]
@@ -267,8 +282,8 @@ def web_password():
 
 
 def get_status():
-    now = time.ticks_ms()
-    age_s = max(0, time.ticks_diff(now, STATUS["reading_ms"]) // 1000) if STATUS["reading_ms"] is not None else None
+    now = ticks_ms()
+    age_s = max(0, ticks_diff(now, STATUS["reading_ms"]) // 1000) if STATUS["reading_ms"] is not None else None
     return {
         "hostname": cfg("HOSTNAME", "weather-lite"),
         "reading": STATUS["reading"],
@@ -282,7 +297,7 @@ def get_status():
         "ip": STATUS["ip"],
         "mqtt": "%s:%s" % (cfg("MQTT_HOST", ""), cfg("MQTT_PORT", 8883)),
         "interval": INTERVAL,
-        "uptime_s": max(0, time.ticks_diff(now, BOOT_MS) // 1000),
+        "uptime_s": max(0, ticks_diff(now, BOOT_MS) // 1000),
         "mem_free": gc.mem_free(),
         "rssi": STATUS["rssi"],
         "error": STATUS["error"],
@@ -292,7 +307,7 @@ def get_status():
 
 def run_once():
     """One wake. Returns (sleep_seconds, active_wlan_if_kept_awake)."""
-    start = time.ticks_ms()
+    start = ticks_ms()
     state = load_state()
     slept = state.get("slept", INTERVAL)
     reading = {}
@@ -300,7 +315,7 @@ def run_once():
 
     try:
         reading.update(read_sensor())
-        STATUS["reading_ms"] = time.ticks_ms()
+        STATUS["reading_ms"] = ticks_ms()
     except Exception as e:
         log("sensor error:", e)
         STATUS["error"] = "sensor: %s" % e
@@ -333,4 +348,112 @@ def run_once():
         if state != {"low": True, "slept": LOW_BATTERY_SLEEP}:
             save_state({"low": True, "slept": LOW_BATTERY_SLEEP})
         return LOW_BATTERY_SLEEP, None
+    if state != {"low": False, "slept": INTERVAL}:
+        save_state({"low": False, "slept": INTERVAL})
 
+    keep_awake = ON_USB or DEBUG
+    if not batch and not keep_awake:
+        return INTERVAL, None
+
+    wlan = None
+    sent = 0
+    try:
+        try:
+            wlan = wifi_up(start, keep_awake=keep_awake)
+        except TypeError as e:
+            if "keep_awake" not in str(e):
+                raise
+            wlan = wifi_up(start)
+        try:
+            rssi = wlan.status("rssi")
+        except Exception:
+            rssi = None
+        STATUS["rssi"] = rssi
+        if batch:
+            set_clock()
+            gc.collect()
+            sent = send(batch, rssi)
+            STATUS["last_send"] = "just now (%d sent)" % sent
+    except Exception as e:
+        log("network/send failed:", e)
+        if STATUS["error"] is None:
+            STATUS["error"] = str(e)
+        if keep_awake:
+            try:
+                connected = wlan is not None and wlan.isconnected()
+            except Exception:
+                connected = False
+            if not connected:
+                if wlan is not None:
+                    wifi_down(wlan)
+                wlan = start_setup_ap()
+    finally:
+        if not keep_awake and wlan is not None:
+            wifi_down(wlan)
+            wlan = None
+
+    if batch:
+        save_queue(batch[sent:])
+        log("sent:", sent, "queued:", len(batch) - sent)
+    return INTERVAL, wlan
+
+
+def sleep_ms_until_next(start, seconds):
+    used = ticks_diff(ticks_ms(), start)
+    return max(5000, seconds * 1000 - used)
+
+
+def usb_powered():
+    try:
+        return machine.Pin("WL_GPIO2", machine.Pin.IN).value() == 1
+    except Exception:
+        return False
+
+
+def maintenance_mode():
+    if machine.Pin(cfg("MAINTENANCE_PIN", 22), machine.Pin.IN, machine.Pin.PULL_UP).value() == 0:
+        print("Maintenance jumper fitted: not running. Remove it and reset to run.")
+        return True
+    return False
+
+
+def main():
+    if maintenance_mode():
+        return
+    server = None
+    while True:
+        start = ticks_ms()
+        seconds = INTERVAL
+        wlan = None
+        try:
+            seconds, wlan = run_once()
+        except Exception as e:
+            log("error:", e)
+            STATUS["error"] = str(e)
+        wait = sleep_ms_until_next(start, seconds)
+        if not (ON_USB or DEBUG):
+            if wlan is not None:
+                wifi_down(wlan)
+            machine.deepsleep(wait)
+        if not hasattr(time, "ticks_add"):
+            time.sleep_ms(wait)
+        if server is None:
+            import webui
+            pw = web_password()
+            server = webui.Server(
+                config,
+                pw,
+                get_status,
+                actions={"clear_queue": lambda: save_queue([])},
+            )
+        print("Web UI ready at http://%s (user: admin, pass: %s)" % (STATUS["ip"], pw))
+        print("On USB power: staying awake. Ctrl+C for the REPL; next reading in %d s." % (wait // 1000))
+        deadline = ticks_add(ticks_ms(), wait)
+        action = server.serve(deadline)
+        if action == "reboot":
+            time.sleep_ms(300)
+            machine.reset()
+
+
+if __name__ == "__main__":
+    main()

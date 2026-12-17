@@ -10,6 +10,7 @@ MicroPython for the Raspberry Pi Pico 2 W in the [Lite station](../../docs/lite/
 | [firmware/bme688.py](bme688.py) | Minimal BME688 / BME680 driver: one forced-mode reading, Bosch's compensation formulas |
 | [firmware/bme280.py](bme280.py) | Minimal BME280 / BMP280 driver, the same way (no gas; no humidity on the BMP280) |
 | [firmware/mqtt_lite.py](mqtt_lite.py) | Minimal MQTT 3.1.1 publisher: TLS with certificate and hostname checks, QoS 1 |
+| [firmware/webui.py](webui.py) | Password-protected status and settings GUI, served on port 80 while USB-powered |
 | [firmware/config_example.py](config_example.py) | Settings. Copy to `config.py` |
 | `ca.py` | Made on the station with `sudo weatherctl lite-ca > ca.py` |
 

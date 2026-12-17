@@ -106,3 +106,26 @@ def test_usb_power_never_triggers_low_battery_mode(fw):
     with pytest.raises(Slept):
         fw.main.main()
     assert fw.sent and not fw.main.load_state().get("low")
+
+
+def test_usb_starts_webui_server(fw, monkeypatch):
+    fw.vbus = 1
+    calls = []
+
+    class Server:
+        def __init__(self, *args, **kwargs):
+            calls.append("created")
+
+        def serve(self, deadline):
+            calls.append("serving")
+            raise Slept()
+
+    webui = types.ModuleType("webui")
+    webui.Server = Server
+    monkeypatch.setitem(sys.modules, "webui", webui)
+    monkeypatch.setattr(fw.main.time, "ticks_add", lambda a, b: a + b, raising=False)
+
+    with pytest.raises(Slept):
+        fw.main.main()
+
+    assert calls == ["created", "serving"]
