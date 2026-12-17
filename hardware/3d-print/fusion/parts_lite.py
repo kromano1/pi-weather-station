@@ -180,6 +180,31 @@ def solar_mount(pole=False):
     return b
 
 
+# Pole mount for the electronics box: an Otdorpatio-style 100 x 68 x 50 mm IP65 box with
+# fixed ears (133 mm over the ears, holes 114 x 42 mm centre to centre). Box upright on the
+# pole, ears top and bottom; four #8 / M4 self-tapping screws through the ears into the
+# block, and two hose clamps through the slots, like the pod's pole version.
+BOX_HOLES = (114.0, 42.0)     # ear holes, centre to centre: along the pole, across it
+BOX_PLATE_W = 60.0            # plate width (the box is 68 wide: 4 mm over each side)
+BOX_EDGE = 8.0                # hole centre to the plate's top and bottom edge
+BOX_PILOT_R = 1.65            # pilot for a #8 / M4 self-tapping screw
+BOX_PILOT_DEPTH = 18.0
+
+
+def box_mount_pole():
+    """Printed standing, as used (+Y up the pole): a V-block the full width of the box's
+    ears, the box on its flat front, two hose-clamp slots straight across. The screw
+    pilots go into the block, above and below the slots."""
+    hl, hw = BOX_HOLES
+    h = hl + 2 * BOX_EDGE
+    half = BOX_PLATE_W / 2
+    b = pole_block(bx(-half, half, 0, h, -1, 0), half, 0, h, 0)
+    for sx in (-1, 1):
+        for y in (BOX_EDGE, BOX_EDGE + hl):
+            b = D(b, teardrop_z(sx * hw / 2, y, -BOX_PILOT_DEPTH, 1, BOX_PILOT_R))
+    return pole_cuts(b, half, 0, h, 0, (h * 0.3, h * 0.7))
+
+
 LITE_PARTS = [
     ('lite-base', lite_base, 1),
     ('lite-pod', lite_pod, 1),
@@ -187,4 +212,5 @@ LITE_PARTS = [
     # pole option: print these instead of lite-pod / solar-mount
     ('lite-pod-pole', lambda: lite_pod(True), 1),
     ('solar-mount-pole', lambda: solar_mount(True), 1),
+    ('lite-box-mount-pole', box_mount_pole, 1),
 ]

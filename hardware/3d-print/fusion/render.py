@@ -24,6 +24,7 @@ C = {
     'display-tray': (0.55, 0.75, 0.55), 'display-cover': (0.72, 0.88, 0.95), 'lite-base': (0.93, 0.66, 0.30),
     'lite-pod': (0.55, 0.60, 0.70), 'solar-mount': (0.92, 0.62, 0.52),
     'lite-pod-pole': (0.55, 0.60, 0.70), 'solar-mount-pole': (0.92, 0.62, 0.52),
+    'lite-box-mount-pole': (0.55, 0.60, 0.70),
     'pole': (0.62, 0.64, 0.66),
     'panel': (0.20, 0.24, 0.32), 'stake': (0.15, 0.15, 0.17), 'stand-in': (0.70, 0.80, 0.55),
 }
@@ -69,6 +70,8 @@ def jobs():
     J['lite-pod-back'] = ([('lite-pod', I4)], dict(az=150, el=25))
     J['lite-pod-pole'] = ([('lite-pod-pole', I4)], dict(az=150, el=30))
     J['solar-mount-pole'] = ([('solar-mount-pole', I4)], dict(az=-140, el=30))
+    J['lite-box-mount-pole'] = ([('lite-box-mount-pole', I4)], dict(az=-35, el=25))
+    J['lite-box-mount-pole-back'] = ([('lite-box-mount-pole', I4)], dict(az=145, el=25))
     # all full-station parts on a grid, print orientation
     row = []
     grid = (('shield-louver', 0, 0), ('shield-cap', 135, 0), ('shield-base', 300, 0),

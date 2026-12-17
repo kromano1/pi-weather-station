@@ -45,7 +45,7 @@ Prices are approximate (US, late 2026). Choose **battery** or **solar**.
 | STEMMA QT cable, 300 mm or longer | ~$1 | Runs from the sensor down to the box. Cut one end and solder it to the Pico, so it fits through the gland. This replaces the 150 mm cable |
 | Silica gel pack | — | Against condensation in the box |
 | 2 screws, or 2 long zip ties | — | #8 / 4 mm screws into a wall, fence board or 6×6 post (the ears are 120 mm apart); zip ties (or hose clamps) round a 4×4 post |
-| Pole option: 2 hose clamps (4 for the solar build) | ~$6 | ½ in (12.7 mm) band, sized for your pole, for the pole versions of the pod and solar mount on a 25–50 mm round pole |
+| Pole option: 4 hose clamps (6 for the solar build), plus 4 × #8 / M4 self-tapping screws, ½–¾ in, for the box mount | ~$8 | ½ in (12.7 mm) band, sized for your pole, for the pole versions of the pod and solar mount on a 25–50 mm round pole |
 
 ### Battery version: about $66
 
@@ -230,12 +230,12 @@ If the node can't reach Wi-Fi or the station, it keeps its readings (up to a day
 
 ## 5. Print and assemble
 
-Print **4 × shield-louver**, **1 × shield-cap**, **lite-base** and **lite-pod**, plus the **solar-mount** for the solar build (the louvers and cap are the same parts as the full station's). Going on a round pole (25–50 mm)? Print **lite-pod-pole** and **solar-mount-pole** instead of the lite-pod and solar-mount: same parts, with a V-block that clamps to the pole. Use white PETG or ASA for the shield and any colour for the pod. The pod is just the shield's mount: the electronics go in the box. Settings are in [hardware/3d-print](../../hardware/3d-print/README.md).
+Print **4 × shield-louver**, **1 × shield-cap**, **lite-base** and **lite-pod**, plus the **solar-mount** for the solar build (the louvers and cap are the same parts as the full station's). Going on a round pole (25–50 mm)? Print **lite-pod-pole** and **solar-mount-pole** instead of the lite-pod and solar-mount (same parts, with a V-block that clamps to the pole), plus **lite-box-mount-pole** for the electronics box. Use white PETG or ASA for the shield and any colour for the pod. The pod is just the shield's mount: the electronics go in the box. Settings are in [hardware/3d-print](../../hardware/3d-print/README.md).
 
 ![Exploded view](../images/print/lite-exploded.jpg)
 
 1. **Mount the pod.** Hold its back plate against a wall, fence or post, with the shield side facing out into open air. On anything at least 140 mm wide, drive two screws through the ears (they sit outside the pod so a screwdriver can reach them). On a 4×4 post, thread two long zip ties or hose clamps through the tunnels behind the pod and pull them tight. On a round pole, use lite-pod-pole: sit its V-groove on the pole, run a hose clamp through each slot and round the pole, and tighten. Mount it about 1.5 m up, away from walls that get sun, and over grass rather than paving if you can.
-2. **Mount the box** on the same post or wall just below the pod, cable glands facing down, by its own ears. Fit the Pico (and the AA holder in the battery build) inside, with foam tape.
+2. **Mount the box** on the same post or wall just below the pod, cable glands facing down, by its own ears. On a round pole, screw the box's ears to the **lite-box-mount-pole** (four #8 / M4 self-tapping screws into the pilot holes; the box stands upright, ears top and bottom), then clamp it to the pole with two hose clamps through its slots, the same way as the pod. Fit the Pico (and the AA holder in the battery build) inside, with foam tape.
 3. **Fit the sensor.** Feed the BME688 cable down through the hole in the lite-base, through the pod and into the box through its gland. Slide the sensor board into the rails, edge first.
 4. **Close it.** Press the lite-base's sockets onto the pod's four pegs. Stack the four louvers, then press the cap on top.
 

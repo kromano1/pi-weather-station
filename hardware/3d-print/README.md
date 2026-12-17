@@ -81,14 +81,15 @@ The [Lite build](../../docs/lite/README.md) (Pico 2 W + BME688, battery or solar
 |---|---|---|---|
 | [lite-pod-pole.stl](stl/lite/lite-pod-pole.stl) | 1 | 104 × 148 × 56 | lite-pod with a 56 mm tall V-block behind it instead of the wall plate |
 | [solar-mount-pole.stl](stl/lite/solar-mount-pole.stl) | 1 (solar build only) | 50 × 77 × 90 | solar-mount with a 90 mm tall V-block instead of the wall plate; same 45° socket |
+| [lite-box-mount-pole.stl](stl/lite/lite-box-mount-pole.stl) | 1 | 60 × 30 × 130 | V-block for the electronics box: the 100 × 68 × 50 mm IP65 box with fixed ears (Otdorpatio, ear holes 114 × 42 mm centre to centre) screws to its flat front with four #8 / M4 self-tapping screws (3.3 mm pilots, 18 mm deep). Two hose-clamp slots, the same as the other pole parts. Change `BOX_HOLES` in `parts_lite.py` for another box |
 
 | Louver (×4) | Lite base | Lite pod | Solar mount | Assembled |
 |---|---|---|---|---|
 | ![](../../docs/images/print/shield-louver.jpg) | ![](../../docs/images/print/lite-base.jpg) | ![](../../docs/images/print/lite-pod-back.jpg) | ![](../../docs/images/print/solar-mount.jpg) | ![](../../docs/images/print/lite-assembled.jpg) |
 
-| Lite pod (pole) | Solar mount (pole) | On a pole |
-|---|---|---|
-| ![](../../docs/images/print/lite-pod-pole.jpg) | ![](../../docs/images/print/solar-mount-pole.jpg) | ![](../../docs/images/print/lite-pole.jpg) |
+| Lite pod (pole) | Solar mount (pole) | Box mount (pole) | Box mount, back | On a pole |
+|---|---|---|---|---|
+| ![](../../docs/images/print/lite-pod-pole.jpg) | ![](../../docs/images/print/solar-mount-pole.jpg) | ![](../../docs/images/print/lite-box-mount-pole.jpg) | ![](../../docs/images/print/lite-box-mount-pole-back.jpg) | ![](../../docs/images/print/lite-pole.jpg) |
 
 **Ready-made plates** for a 256 × 256 mm bed (Bambu X1, P1, A1), with the parts already arranged. Open one in the slicer and print:
 
@@ -97,7 +98,7 @@ The [Lite build](../../docs/lite/README.md) (Pico 2 W + BME688, battery or solar
 | [lite-plate-1-louvers-white.3mf](plates/lite/lite-plate-1-louvers-white.3mf) | White | 4 × shield-louver |
 | [lite-plate-2-cap-base-white.3mf](plates/lite/lite-plate-2-cap-base-white.3mf) | White | shield-cap, lite-base |
 | [lite-plate-3-pod-mount-black.3mf](plates/lite/lite-plate-3-pod-mount-black.3mf) | Any colour (black to match the panel) | lite-pod, solar-mount (leave the mount off for the battery build) |
-| [lite-plate-3-pole-pod-mount-black.3mf](plates/lite/lite-plate-3-pole-pod-mount-black.3mf) | Any colour | Pole option, instead of plate 3: lite-pod-pole, solar-mount-pole |
+| [lite-plate-3-pole-pod-mount-black.3mf](plates/lite/lite-plate-3-pole-pod-mount-black.3mf) | Any colour | Pole option, instead of plate 3: lite-pod-pole, solar-mount-pole, lite-box-mount-pole (leave the solar mount off for the battery build) |
 
 Print the louvers, cap and lite-base in white PETG or ASA. The pod and solar mount can be any colour: they hold nothing that is measured. Every part prints without supports.
 
