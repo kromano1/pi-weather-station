@@ -30,7 +30,7 @@ except AttributeError:  # CPython (tests)
 
 USER = "admin"
 MAX_HEADER = 4096
-MAX_BODY = 4096
+MAX_BODY = 32768
 MAX_STR = 64
 
 
@@ -76,7 +76,9 @@ SECTIONS = (
         ("RESUME_BATTERY_V", "auto", "Back to normal at (V)", None, "Blank: the default"),
         ("LOW_BATTERY_SLEEP", "int", "Seconds between readings in low-battery mode", 3600, ""),
     )),
-    ("This page", (
+    ("Updates & Access", (
+        ("OTA_ENABLED", "bool", "Check station for firmware updates", True, ""),
+        ("OTA_PORT", "int", "OTA HTTP port", 8080, ""),
         ("WEB_PASSWORD", "secret", "New password", "", "8 or more characters. Also the setup network's password"),
         ("DEBUG", "bool", "Stay awake on battery (drains it quickly)", False, ""),
     )),
@@ -90,7 +92,8 @@ CHOICES = {
 }
 
 LIMITS = {
-    "MQTT_PORT": (1, 65535), "INTERVAL": (60, 86400), "LOW_BATTERY_SLEEP": (60, 86400),
+    "MQTT_PORT": (1, 65535), "OTA_PORT": (1, 65535), "INTERVAL": (60, 86400),
+    "LOW_BATTERY_SLEEP": (60, 86400),
     "TEMP_OFFSET": (-20, 20), "BATTERY_DIVIDER": (1, 20), "BATTERY_OFFSET": (-1, 1),
     "LOW_BATTERY_V": (1.5, 4.5), "RESUME_BATTERY_V": (1.5, 4.5),
 }

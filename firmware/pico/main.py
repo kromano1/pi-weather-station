@@ -374,6 +374,13 @@ def run_once():
             gc.collect()
             sent = send(batch, rssi)
             STATUS["last_send"] = "just now (%d sent)" % sent
+        if cfg("OTA_ENABLED", True) and (ON_USB or (v is not None and v >= 3.60)):
+            try:
+                import ota
+                log("checking OTA...")
+                ota.check(config.MQTT_HOST, cfg("OTA_PORT", 8080))
+            except Exception as oe:
+                log("OTA check skipped/failed:", oe)
     except Exception as e:
         log("network/send failed:", e)
         if STATUS["error"] is None:
