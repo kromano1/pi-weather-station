@@ -167,13 +167,15 @@ def main() -> None:
 
     state_dir = Path(os.environ.get("STATE_DIR", str(cfg.db_path.parent)))
     pico_ota_server = None
+    pico_ota_store = None
+    pico_upload_inbox: queue.Queue[tuple[str, bytes]] = queue.Queue(maxsize=1)
     if source == "lite":
         from .pico_ota import PicoOTAStore, start_server
         firmware_dir = Path(os.environ.get("PICO_FIRMWARE_DIR", "/opt/weather/installer/firmware/pico"))
-        store = PicoOTAStore(firmware_dir, state_dir)
+        pico_ota_store = PicoOTAStore(firmware_dir, state_dir)
         try:
             pico_ota_server = start_server(
-                store, port=int(os.environ.get("PICO_OTA_PORT", "8080")))
+                pico_ota_store, port=int(os.environ.get("PICO_OTA_PORT", "8080")))
             log.info("Pico OTA server listening on port %d", pico_ota_server.server_address[1])
         except (OSError, ValueError) as e:
             log.error("Pico OTA server couldn't start: %s", e)
@@ -182,6 +184,8 @@ def main() -> None:
     lite_topic = f"{cfg.mqtt.topic}/lite"
     lite_inbox: queue.Queue[bytes] = queue.Queue(maxsize=1000)
     indoor_topic = f"{cfg.mqtt.topic}/{indoor.SUFFIX}"
+    pico_upload_prefix = f"{cfg.mqtt.topic}/pico-ota/upload/"
+    pico_ack_prefix = f"{cfg.mqtt.topic}/pico-ota/ack/"
     inside = IndoorReadings(cfg.db_path)
 
     client = None
@@ -189,8 +193,14 @@ def main() -> None:
         from .mqttutil import make_client
         client = make_client(cfg.mqtt, "station")
         status_topic = f"{cfg.mqtt.topic}/status"
+        pico_status_topic = f"{cfg.mqtt.topic}/pico-ota/status"
         client.will_set(status_topic, "offline", qos=1, retain=True)
         discovery = discovery_messages_for(cfg)
+
+        def publish_pico_status(c):
+            if source == "lite":
+                c.publish(pico_status_topic, json.dumps(pico_ota_store.status()),
+                          qos=1, retain=True)
 
         def on_connect(c, _userdata, _flags, rc, _props):
             if rc.is_failure:
@@ -198,9 +208,11 @@ def main() -> None:
                 return
             if source == "lite":
                 c.subscribe(lite_topic, qos=1)
+                c.subscribe(pico_upload_prefix + "+", qos=1)
                 log.info("waiting for Lite node readings on %s", lite_topic)
             c.subscribe(indoor_topic, qos=1)       # the indoor display's BMP280, if it sends
             c.publish(status_topic, "online", qos=1, retain=True)
+            publish_pico_status(c)
             for topic, payload in discovery:
                 c.publish(topic, payload, qos=1, retain=True)
 
@@ -211,8 +223,35 @@ def main() -> None:
                     lite_inbox.put_nowait(bytes(msg.payload))
                 except queue.Full:
                     log.warning("Lite readings are arriving faster than they can be stored")
+            elif source == "lite" and msg.topic.startswith(pico_upload_prefix):
+                request_id = msg.topic[len(pico_upload_prefix):]
+                if (msg.retain or len(request_id) != 32
+                        or any(char not in "0123456789abcdef" for char in request_id)):
+                    log.warning("ignored malformed or retained Pico firmware upload request")
+                    return
+                from .pico_ota import MAX_BUNDLE_BYTES
+                if len(msg.payload) > MAX_BUNDLE_BYTES:
+                    publish_pico_ack(_c, request_id, False, error="The firmware ZIP exceeds 2 MB.")
+                    return
+                try:
+                    pico_upload_inbox.put_nowait((request_id, bytes(msg.payload)))
+                except queue.Full:
+                    publish_pico_ack(_c, request_id, False,
+                                     error="The station is already processing a firmware upload.")
             elif msg.topic == indoor_topic and not msg.retain:   # a retained one may be old
                 inside.receive(bytes(msg.payload))
+
+        def publish_pico_ack(c, request_id: str, ok: bool, version: str = "", error: str = ""):
+            response = {"ok": ok}
+            if ok:
+                response["version"] = version
+            else:
+                response["error"] = error[:200]
+            result = c.publish(
+                f"{pico_ack_prefix}{request_id}", json.dumps(response),
+                qos=1, retain=False)
+            if result.rc != 0:
+                log.warning("couldn't publish Pico firmware upload confirmation")
 
         client.on_connect = on_connect
         client.on_message = on_message
@@ -266,19 +305,40 @@ def main() -> None:
                                                      dirs=dirs if has_vane else None)
     else:
         from .lite import parse_reading
-        from .pico_ota import record_device_version
+        from .pico_ota import PicoOTAError, record_device_version
 
         def readings():
             """Yield (ts, record) for each reading the Lite node sends."""
             while running:
                 try:
+                    request_id, bundle = pico_upload_inbox.get_nowait()
+                except queue.Empty:
+                    pass
+                else:
+                    try:
+                        version = pico_ota_store.stage_upload(bundle)
+                    except (PicoOTAError, OSError) as e:
+                        if isinstance(e, OSError):
+                            log.exception("couldn't stage uploaded Pico firmware")
+                        else:
+                            log.warning("Pico firmware upload rejected: %s", e)
+                        publish_pico_ack(client, request_id, False, error=str(e))
+                    else:
+                        log.info("Pico firmware %s staged via the indoor display", version)
+                        publish_pico_ack(client, request_id, True, version=version)
+                        publish_pico_status(client)
+                    continue
+                try:
                     payload = lite_inbox.get(timeout=1.0)
                 except queue.Empty:
                     continue
                 try:
-                    record_device_version(state_dir, payload)
+                    version = record_device_version(state_dir, payload)
                 except OSError:
                     log.exception("couldn't save Lite node firmware status")
+                else:
+                    if version is not None:
+                        publish_pico_status(client)
                 parsed = parse_reading(payload, int(time.time()))
                 if parsed is None:
                     log.warning("ignored a malformed Lite reading (%d bytes)", len(payload))

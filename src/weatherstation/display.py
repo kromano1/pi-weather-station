@@ -402,6 +402,7 @@ class Feed:
         self.wake_until = 0.0
         self.last_alert = 0.0
         self.forecast: dict | None = None
+        self.pico_ota: dict | None = None
         self.warned: dict[str, float] = {}   # warning id -> when first seen
 
     def beep(self, kind: str) -> None:
@@ -441,9 +442,19 @@ class Feed:
         if reason_code.is_failure:
             log.warning("MQTT connect refused: %s", reason_code)
             return
-        client.subscribe([(self.topic, 1), (f"{self.topic}/forecast", 1)])
+        client.subscribe([(self.topic, 1), (f"{self.topic}/forecast", 1),
+                          (f"{self.topic}/pico-ota/status", 1)])
 
     def on_message(self, client, userdata, msg):
+        if msg.topic == f"{self.topic}/pico-ota/status":
+            from .pico_ota import sanitize_status
+            status = sanitize_status(msg.payload)
+            if status is None:
+                log.warning("ignored invalid Pico firmware status")
+                return
+            with self.lock:
+                self.pico_ota = status
+            return
         if msg.topic.endswith("/forecast"):
             fc = sanitize_forecast(msg.payload)
             if fc is None:
@@ -865,12 +876,16 @@ class Supervisor(threading.Thread):
             log.debug("couldn't build the view: %s", e)
             shown = None
         ind = getattr(d, "indoor", None)
+        with d.lock:
+            feed = getattr(d, "pico_ota", None)
+            pico_ota = feed.copy() if feed else None
         status = {"ts": int(now), "source": d.source, "view": shown,
                   "display_type": d.cfg.display_type,
                   "screen_error": getattr(d, "screen_error", "") or "",
                   "station": {**self.link, "last_message": int(d.rx) if d.rx else None},
                   "backup": {k: self.bk[k] for k in ("provider", "place", "updated", "error")},
                   "backup_active": d.source == "backup",
+                  "pico_ota": pico_ota,
                   "indoor": ({**ind, "sent": int(self.indoor_sent) if self.indoor_sent else None}
                              if ind else None)}
         try:

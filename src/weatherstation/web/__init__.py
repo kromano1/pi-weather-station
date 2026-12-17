@@ -99,7 +99,8 @@ def create_app(cfg: WebConfig | None = None, testing: bool = False) -> Flask:
     # On a display-only Pi there's no database: only these pages exist.
     DISPLAY_ONLY_PAGES = {"login", "login_post", "logout", "dashboard", "display_page", "display_save",
                           "display_reset", "display_lookup", "display_status_part", "display_location", "display_connection",
-                          "display_connection_reset", "kiosk", "kiosk_data", "account", "change_password",
+                          "display_connection_reset", "display_pico_ota_upload", "kiosk", "kiosk_data",
+                          "account", "change_password",
                           "healthz", "static"}
     metrics_token = read_credential("metrics_token") if os.environ.get("METRICS_ENABLED") == "1" else ""
     if metrics_token and len(metrics_token) < 16:
@@ -236,17 +237,20 @@ def create_app(cfg: WebConfig | None = None, testing: bool = False) -> Flask:
         for key in ("station", "backup"):
             if not isinstance(st.get(key), dict):
                 st[key] = {}
+        if not isinstance(st.get("pico_ota"), dict):
+            st["pico_ota"] = None
         return st
 
     def display_view(s, form_errors=(), conn_errors=(), results=None, query="", lookup_error="",
                      status=200):
+        st = display_status()
         now = datetime.now()
         level = display_settings.scheduled_level(s, now)
         metric = s.units == "metric"
         gust = round(s.gust_alert_mph / 2.23694, 1) if metric else s.gust_alert_mph
         frost = round((s.frost_alert_f - 32) * 5 / 9, 1) if metric else s.frost_alert_f
         offset = s.indoor_offset_c if metric else round(s.indoor_offset_c * 9 / 5, 1)
-        pico_ota = pico_ota_store.status() if pico_ota_store else None
+        pico_ota = pico_ota_store.status() if pico_ota_store else st.get("pico_ota")
         if pico_ota and isinstance(pico_ota.get("last_seen"), (int, float)):
             try:
                 pico_ota["last_seen_at"] = datetime.fromtimestamp(
@@ -258,7 +262,7 @@ def create_app(cfg: WebConfig | None = None, testing: bool = False) -> Flask:
                                levels=display_settings.LEVEL_NAMES,
                                hours=[f"{h:02d}:00" for h in range(24)],
                                page_names=display_settings.PAGES,
-                               only=cfg.display_mode == "only", st=display_status(),
+                               only=cfg.display_mode == "only", st=st,
                                conn=cstore.settings() if cstore else {},
                                conn_overridden=bool(cstore and cstore.overridden()),
                                conn_errors=set(conn_errors), results=results, query=query,
@@ -352,9 +356,10 @@ def create_app(cfg: WebConfig | None = None, testing: bool = False) -> Flask:
     @app.post("/display/pico-ota/upload")
     @login_required
     def display_pico_ota_upload():
-        if pico_ota_store is None:
+        remote_station = cfg.display_mode == "only" and cstore is not None
+        if pico_ota_store is None and not remote_station:
             abort(404)
-        from ..pico_ota import MAX_BUNDLE_BYTES, PicoOTAError
+        from ..pico_ota import MAX_BUNDLE_BYTES, PicoOTAError, upload_to_station
         request.max_content_length = 3 * 1024 * 1024
         check_csrf()
         upload = request.files.get("firmware")
@@ -363,14 +368,17 @@ def create_app(cfg: WebConfig | None = None, testing: bool = False) -> Flask:
             return redirect(url_for("display_page"))
 
         try:
-            version = pico_ota_store.stage_upload(upload.stream.read(MAX_BUNDLE_BYTES + 1))
+            raw = upload.stream.read(MAX_BUNDLE_BYTES + 1)
+            version = (upload_to_station(cstore.load(), raw) if remote_station
+                       else pico_ota_store.stage_upload(raw))
         except PicoOTAError as e:
             flash(str(e), "error")
         except OSError:
-            log.exception("couldn't stage uploaded Pico firmware")
-            flash("Couldn't stage the Pico firmware; see the station log for details.", "error")
+            log.exception("couldn't upload or stage Pico firmware")
+            flash("Couldn't upload the Pico firmware; see the log for details.", "error")
         else:
-            log.info("Uploaded Pico firmware %s staged by %s", version, session["user"])
+            action = "uploaded and staged" if remote_station else "staged"
+            log.info("Pico firmware %s %s by %s", version, action, session["user"])
             flash("Firmware %s staged. The Pico will download it at its next eligible check-in." % version,
                   "ok")
         return redirect(url_for("display_page"))

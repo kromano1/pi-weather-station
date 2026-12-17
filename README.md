@@ -28,7 +28,7 @@ The same installer goes on every Pi; you tell it what that Pi is for. Full steps
 3. **Download and check** the latest release from the [Releases page](https://github.com/kromano1/pi-weather-station/releases/latest):
 
    ```bash
-   V=2.0.0
+   V=2.0.1
    curl -LO https://github.com/kromano1/pi-weather-station/releases/download/v$V/pi-weather-station-$V.tar.gz
    curl -LO https://github.com/kromano1/pi-weather-station/releases/download/v$V/pi-weather-station-$V.tar.gz.sha256
    sha256sum -c pi-weather-station-$V.tar.gz.sha256 && tar xzf pi-weather-station-$V.tar.gz && cd pi-weather-station-$V
@@ -47,7 +47,7 @@ The same installer goes on every Pi; you tell it what that Pi is for. Full steps
 ## What it does
 
 - **Dashboard** over HTTPS with a login: current conditions, charts from 6 hours to a year, themes and layout you can change. [More](docs/software/dashboard.md)
-- **Indoor display** (Pi Zero 2 W, W or WH + Pimoroni Rainbow HAT): live readings, LEDs coloured by temperature, alarms for gusts, frost and weather warnings, a dim and night schedule. Or use a touchscreen/HDMI monitor, Inky e-paper, a Waveshare 2.13inch Touch e-Paper HAT, a 128x64 OLED or a Display HAT Mini instead. [More](docs/software/display.md)
+- **Indoor display** (Pi Zero 2 W, W or WH + Pimoroni Rainbow HAT): live readings, LEDs coloured by temperature, alarms for gusts, frost and weather warnings, a dim and night schedule. On Lite builds, stage Pico firmware from the station or upload a release ZIP from a separate display Pi. Or use a touchscreen/HDMI monitor, Inky e-paper, a Waveshare 2.13inch Touch e-Paper HAT, a 128x64 OLED or a Display HAT Mini instead. [More](docs/software/display.md)
 - **Forecasts:** a barometer forecast from the station's own pressure, plus the National Weather Service forecast and warnings (US), and rain, mix or snow. [More](docs/software/forecast.md)
 - **Exports:** CSV and backups to a NAS, Weather Underground, PWSweather, Windy, WOW, CWOP, openSenseMap, InfluxDB, Prometheus, Home Assistant, Uptime Kuma and webhooks. [More](docs/software/exports.md)
 - **One installer** for every role, with an optional MQTT broker with TLS, certificates, a firewall and hardened services. [More](docs/software/install.md)

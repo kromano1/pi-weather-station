@@ -224,7 +224,7 @@ Keep the Pi Zero somewhere with good Wi-Fi. The Pico has to reach it, and you'll
 
 **Changing files later:** plug the Pico into USB and it stays awake. In Thonny press **Stop** (or Ctrl+C in mpremote) to get the prompt, then copy the new files and press reset. If the Pico is running on the battery when you plug USB in, it notices at its next wake (within 5 minutes); press reset to make it notice straight away.
 
-**Updating firmware from the Display page:** on a Lite station, open **Display → Pico firmware** to stage the station's release or upload a `lite-firmware-<version>.zip`. The Pico downloads a staged update on its next check-in when powered by USB or when its battery is at least 3.60 V. The page shows its reported version and whether an update is pending. Firmware installed before OTA support (without `ota.py`) needs a one-time USB update first; include `ota.py` and `version.txt` as shown above.
+**Updating firmware from the Display page:** on a Lite station, open **Display → Pico firmware** to stage the station's release or upload a `lite-firmware-<version>.zip`. A separate display-only Pi can upload the same ZIP from its **Display → Pico firmware** section; the Lite station must have the firmware-upload update installed and its MQTT connection working. The Pico downloads a staged update on its next check-in when powered by USB or when its battery is at least 3.60 V. The page shows its reported version and whether an update is pending. Firmware installed before OTA support (without `ota.py`) needs a one-time USB update first; include `ota.py` and `version.txt` as shown above.
 
 Optional: a jumper from GP22 (pin 29) to GND at power-up stops the firmware from running at all, if you ever need the prompt without it taking readings.
 

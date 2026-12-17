@@ -2,13 +2,16 @@
 import hashlib
 import io
 import json
+from types import SimpleNamespace
 import urllib.error
 import urllib.request
 import zipfile
 
 import pytest
 
-from weatherstation.pico_ota import FILES, PicoOTAError, PicoOTAStore, record_device_version, start_server
+from weatherstation.pico_ota import (FILES, PicoOTAError, PicoOTAStore, record_device_version,
+                                     sanitize_status, start_server)
+from weatherstation.config import MqttConfig
 
 
 def firmware_zip(version="1.3.0"):
@@ -83,3 +86,112 @@ def test_local_staging_reports_missing_files(tmp_path):
     store = PicoOTAStore(firmware_dir, tmp_path)
     with pytest.raises(PicoOTAError, match="Couldn't read station firmware file"):
         store.stage_local()
+
+
+def test_sanitize_pico_status_accepts_only_expected_value_shapes():
+    status = sanitize_status(
+        b'{"installed_version":"1.0.0","station_version":"2.0.0",'
+        b'"staged_version":"2.1.0","last_seen":1234,"update_pending":true,"secret":"hidden"}')
+    assert status == {
+        "installed_version": "1.0.0",
+        "station_version": "2.0.0",
+        "staged_version": "2.1.0",
+        "last_seen": 1234,
+        "update_pending": True,
+    }
+    assert sanitize_status(b"not-json") is None
+
+
+def test_upload_to_station_waits_for_staging_confirmation(monkeypatch):
+    from weatherstation import mqttutil, pico_ota
+
+    class ReasonCode:
+        is_failure = False
+
+    class PublishInfo:
+        rc = 0
+
+        def wait_for_publish(self, timeout):
+            assert timeout > 0
+
+        def is_published(self):
+            return True
+
+    class Client:
+        def connect(self, host, port, keepalive):
+            assert (host, port, keepalive) == ("station.local", 1883, 30)
+
+        def loop_start(self):
+            self.on_connect(self, None, None, ReasonCode(), None)
+
+        def subscribe(self, topic, qos):
+            self.ack_topic = topic
+            self.on_subscribe(self, None, 1, [ReasonCode()], None)
+            return 0, 1
+
+        def publish(self, topic, raw, qos, retain):
+            assert topic.startswith("weather/outdoor/pico-ota/upload/")
+            assert raw == b"firmware zip"
+            assert (qos, retain) == (1, False)
+            self.on_message(self, None, SimpleNamespace(
+                topic=self.ack_topic,
+                payload=b'{"ok":true,"version":"2.0.0"}'))
+            return PublishInfo()
+
+        def disconnect(self):
+            pass
+
+        def loop_stop(self):
+            pass
+
+    client = Client()
+    monkeypatch.setattr(mqttutil, "make_client", lambda _cfg, _role: client)
+    config = MqttConfig(True, "station.local", 1883, False, "", "display", "secret",
+                        "weather/outdoor")
+    assert pico_ota.upload_to_station(config, b"firmware zip") == "2.0.0"
+
+
+def test_upload_to_station_reports_station_rejection(monkeypatch):
+    from weatherstation import mqttutil, pico_ota
+
+    class ReasonCode:
+        is_failure = False
+
+    class PublishInfo:
+        rc = 0
+
+        def wait_for_publish(self, timeout):
+            pass
+
+        def is_published(self):
+            return True
+
+    class Client:
+        def connect(self, *_args, **_kwargs):
+            pass
+
+        def loop_start(self):
+            self.on_connect(self, None, None, ReasonCode(), None)
+
+        def subscribe(self, topic, qos):
+            self.ack_topic = topic
+            self.on_subscribe(self, None, 1, [ReasonCode()], None)
+            return 0, 1
+
+        def publish(self, *_args, **_kwargs):
+            self.on_message(self, None, SimpleNamespace(
+                topic=self.ack_topic,
+                payload=b'{"ok":false,"error":"Not a Lite station"}'))
+            return PublishInfo()
+
+        def disconnect(self):
+            pass
+
+        def loop_stop(self):
+            pass
+
+    monkeypatch.setattr(mqttutil, "make_client", lambda _cfg, _role: Client())
+    config = MqttConfig(True, "station.local", 1883, False, "", "display", "secret",
+                        "weather/outdoor")
+    with pytest.raises(PicoOTAError, match="Not a Lite station"):
+        pico_ota.upload_to_station(config, b"firmware zip")

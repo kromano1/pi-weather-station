@@ -1,5 +1,6 @@
 """Rainbow HAT display settings: the store, the night schedule and the web page."""
 import io
+import json
 import random
 import zipfile
 from datetime import datetime
@@ -142,6 +143,54 @@ def test_display_only_pi_has_just_the_settings_page(tmp_path):
         assert c.get(path).status_code == 404
     page = c.get("/display").get_data(as_text=True)
     assert "Customize" not in page and "Night schedule" in page
+    assert "Upload and stage" in page
+    assert "Stage station firmware" not in page
+    (tmp_path / "display_status.json").write_text(json.dumps({
+        "ts": 1,
+        "pico_ota": {
+            "installed_version": "1.0.0",
+            "station_version": "2.0.0",
+            "staged_version": "2.0.0",
+            "last_seen": 100,
+            "update_pending": True,
+        },
+    }), encoding="utf-8")
+    page = c.get("/display").get_data(as_text=True)
+    assert "Installed version:" in page and "Staged firmware:" in page
+    assert "Update waiting for the Pico's next check-in" in page
+
+
+def test_display_only_pi_uploads_bundle_to_station_and_requires_login_csrf(tmp_path, monkeypatch):
+    from weatherstation import pico_ota
+
+    c = display_app(tmp_path, "only")
+    assert c.post("/display/pico-ota/upload").status_code == 302
+    login(c)
+    page = c.get("/display").get_data(as_text=True)
+    assert c.post("/display/pico-ota/upload", data={"csrf": "forged"}).status_code == 400
+
+    uploaded = {}
+
+    def stage_on_station(config, raw):
+        uploaded["host"] = config.host
+        uploaded["raw"] = raw
+        return "2.0.0"
+
+    monkeypatch.setattr(pico_ota, "upload_to_station", stage_on_station)
+    data = io.BytesIO()
+    with zipfile.ZipFile(data, "w") as archive:
+        archive.writestr("version.txt", "2.0.0")
+        for name in ("main.py", "webui.py", "ota.py", "bme688.py", "bme280.py", "mqtt_lite.py"):
+            archive.writestr(name, "firmware: " + name)
+
+    response = c.post("/display/pico-ota/upload", data={
+        "csrf": csrf_from(page),
+        "firmware": (io.BytesIO(data.getvalue()), "lite-firmware.zip"),
+    })
+    assert response.status_code == 302
+    assert uploaded["raw"] == data.getvalue()
+    assert uploaded["host"] == ""
+    assert "Firmware 2.0.0 staged" in c.get("/display").get_data(as_text=True)
 
 
 def test_lite_display_can_stage_station_firmware(tmp_path, monkeypatch):

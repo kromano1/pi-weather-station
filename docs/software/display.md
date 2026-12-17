@@ -84,6 +84,7 @@ The Pi with the screen has a **Display** page: on its own web address for a disp
 - **Buzzer:** the frost and gust beeps.
 - **Indoor sensor** (Rainbow HAT): whether to send its indoor readings to the station, and a temperature correction. See below.
 - **Station connection** (display-only Pi): the station's hostname or IP, port, topic, TLS, the station's CA certificate and the display login. See below.
+- **Pico firmware** (display-only Pi): upload and stage a Lite firmware ZIP on the station.
 
 ## Indoor sensor (Rainbow HAT)
 
@@ -122,3 +123,11 @@ On a display-only Pi Zero, the **Station connection** section replaces what you 
 The **Status** card then shows **Connected**, or why not (it can't reach the station, or the station refused the login). **Go back to the installer's connection settings** undoes these changes. They're saved owner-only in `/var/lib/weather` (`display_connection.json`, `display_ca.crt`, `display_mqtt_password`).
 
 A Lite station with the display on the same Pi doesn't have this section: its display always uses the broker on that Pi.
+
+## Uploading Pico firmware from a display-only Pi
+
+On the display-only Pi's **Display** page, upload the official `lite-firmware-<version>.zip`. The page waits for the Lite station to validate and stage it; the Pico downloads the update at its next eligible check-in (USB-powered or battery voltage at least 3.60 V). Older Pico firmware without `ota.py` needs a one-time USB update first.
+
+The Lite station must be running the firmware-upload update so its MQTT broker has the limited upload and confirmation permissions. Upgrade that station with the matching release (`sudo ./install.sh --upgrade`), then confirm the Display page's **Status** says it is connected before uploading. If the connection is unavailable, the page reports that rather than claiming the ZIP was staged.
+
+The Pico's own **Upload** page remains available over its Web UI and accepts one allowed `.py` file at a time; it does not accept the complete ZIP.

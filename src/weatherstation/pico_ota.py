@@ -7,6 +7,7 @@ import json
 import logging
 import os
 import re
+import secrets
 import threading
 import time
 import zipfile
@@ -25,6 +26,96 @@ _BASE_PATH = "/pico-ota"
 
 class PicoOTAError(ValueError):
     """A firmware bundle is invalid or can't be staged."""
+
+
+def upload_to_station(cfg, raw: bytes, timeout: float = 25.0) -> str:
+    """Send a firmware bundle over the display's authenticated MQTT connection and
+    wait until the station confirms it has staged the bundle."""
+    if not cfg.enabled:
+        raise PicoOTAError("Set up the station connection before uploading firmware.")
+    if not raw or len(raw) > MAX_BUNDLE_BYTES:
+        raise PicoOTAError("Choose a firmware ZIP no larger than 2 MB.")
+
+    from .mqttutil import make_client
+
+    request_id = secrets.token_hex(16)
+    upload_topic = f"{cfg.topic}/pico-ota/upload/{request_id}"
+    ack_topic = f"{cfg.topic}/pico-ota/ack/{request_id}"
+    subscribed = threading.Event()
+    acknowledged = threading.Event()
+    state = {}
+    client = make_client(cfg, "pico-ota-upload")
+    loop_started = False
+
+    def on_connect(_client, _userdata, _flags, reason_code, _properties):
+        if reason_code.is_failure:
+            state["error"] = "The station refused the MQTT connection."
+            subscribed.set()
+            return
+        result, _mid = client.subscribe(ack_topic, qos=1)
+        if result != 0:
+            state["error"] = "Couldn't subscribe for the station's upload confirmation."
+            subscribed.set()
+
+    def on_subscribe(_client, _userdata, _mid, reason_codes, _properties):
+        if any(reason_code.is_failure for reason_code in reason_codes):
+            state["error"] = "The station denied the upload confirmation subscription."
+        subscribed.set()
+
+    def on_message(_client, _userdata, message):
+        if message.topic != ack_topic:
+            return
+        try:
+            result = json.loads(message.payload.decode("utf-8"))
+            if not isinstance(result, dict) or not isinstance(result.get("ok"), bool):
+                raise ValueError("invalid upload confirmation")
+        except (UnicodeError, ValueError):
+            state["error"] = "The station returned an invalid upload confirmation."
+        else:
+            state["ack"] = result
+        acknowledged.set()
+
+    client.on_connect = on_connect
+    client.on_subscribe = on_subscribe
+    client.on_message = on_message
+    deadline = time.monotonic() + timeout
+    try:
+        client.connect(cfg.host, cfg.port, keepalive=30)
+        client.loop_start()
+        loop_started = True
+        if not subscribed.wait(max(0, deadline - time.monotonic())):
+            raise PicoOTAError("Timed out connecting to the station for firmware upload.")
+        if state.get("error"):
+            raise PicoOTAError(state["error"])
+        info = client.publish(upload_topic, raw, qos=1, retain=False)
+        if info.rc != 0:
+            raise PicoOTAError("Couldn't send the firmware ZIP to the station.")
+        info.wait_for_publish(timeout=max(0, deadline - time.monotonic()))
+        if not info.is_published():
+            raise PicoOTAError("Timed out sending the firmware ZIP to the station.")
+        if not acknowledged.wait(max(0, deadline - time.monotonic())):
+            raise PicoOTAError("The station didn't confirm staging. Check its connection and try again.")
+        if state.get("error"):
+            raise PicoOTAError(state["error"])
+        result = state["ack"]
+        if not result["ok"]:
+            raise PicoOTAError(str(result.get("error") or "The station couldn't stage this firmware ZIP."))
+        version = result.get("version")
+        if not isinstance(version, str) or not _VERSION_RE.fullmatch(version):
+            raise PicoOTAError("The station returned an invalid staged firmware version.")
+        return version
+    except PicoOTAError:
+        raise
+    except (OSError, RuntimeError, TimeoutError, ValueError) as e:
+        raise PicoOTAError("Couldn't reach the station for firmware upload: %s" % str(e)[:160]) from e
+    finally:
+        if loop_started:
+            try:
+                client.disconnect()
+            except (OSError, RuntimeError) as e:
+                log.debug("disconnecting after firmware upload: %s", e)
+            finally:
+                client.loop_stop()
 
 
 class PicoOTAStore:
@@ -191,6 +282,25 @@ def record_device_version(state_dir: Path, payload: bytes) -> str | None:
     tmp.write_text(json.dumps({"version": version, "last_seen": int(time.time())}), encoding="utf-8")
     os.replace(tmp, path)
     return version
+
+
+def sanitize_status(payload: bytes) -> dict | None:
+    """Return only the public, validated firmware status fields from MQTT."""
+    try:
+        message = json.loads(payload)
+    except (ValueError, UnicodeDecodeError):
+        return None
+    if not isinstance(message, dict):
+        return None
+    status = {}
+    for key in ("installed_version", "station_version", "staged_version"):
+        value = message.get(key)
+        status[key] = value if isinstance(value, str) and _VERSION_RE.fullmatch(value) else None
+    last_seen = message.get("last_seen")
+    status["last_seen"] = (last_seen if isinstance(last_seen, int)
+                           and not isinstance(last_seen, bool) and last_seen >= 0 else None)
+    status["update_pending"] = message.get("update_pending") is True
+    return status
 
 
 def make_handler(store: PicoOTAStore):

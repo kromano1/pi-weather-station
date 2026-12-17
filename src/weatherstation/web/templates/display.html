@@ -159,6 +159,27 @@
 
 
 {% if only %}
+<section class="card">
+  <h2>{{ icon('download') }} Pico firmware</h2>
+  {% if pico_ota %}
+  <p class="muted">Installed version: <strong>{{ pico_ota.installed_version or 'Not reported yet' }}</strong>
+    {% if pico_ota.last_seen_at %} · Last seen {{ pico_ota.last_seen_at }}{% endif %}</p>
+  <p class="muted">Staged firmware: <strong>{{ pico_ota.staged_version or 'None' }}</strong>
+    {% if pico_ota.update_pending %} · Update waiting for the Pico's next check-in{% endif %}</p>
+  {% else %}
+  <p class="muted">Waiting for firmware status from the station. Check the Station connection above.</p>
+  {% endif %}
+  <p class="muted">Upload the Lite firmware ZIP to the station. It validates and stages the bundle, then confirms when it's ready. The Pico downloads it at its next eligible check-in (USB-powered or battery voltage at least 3.60 V).</p>
+  <form method="post" action="{{ url_for('display_pico_ota_upload') }}" enctype="multipart/form-data" class="settings-extra">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+    <label class="field">Upload firmware ZIP
+      <input type="file" name="firmware" accept=".zip,application/zip" required>
+    </label>
+    <button type="submit">Upload and stage</button>
+  </form>
+  <p class="muted">This needs a Lite-configured station with the firmware-upload update installed and a working station connection.</p>
+</section>
+
 <form method="post" action="{{ url_for('display_connection') }}" class="settings settings-extra">
   <input type="hidden" name="csrf" value="{{ csrf_token() }}">
   <section class="card">
@@ -199,7 +220,7 @@
 {% endif %}
 {% endif %}
 
-{% if pico_ota %}
+{% if pico_ota and not only %}
 <section class="card">
   <h2>{{ icon('download') }} Pico firmware</h2>
   <p class="muted">Installed version: <strong>{{ pico_ota.installed_version or 'Not reported yet' }}</strong>

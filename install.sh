@@ -755,9 +755,12 @@ topic write ${MQTT_TOPIC}/forecast
 topic write homeassistant/#
 topic read ${MQTT_TOPIC}/lite
 topic read ${MQTT_TOPIC}/indoor
+topic read ${MQTT_TOPIC}/pico-ota/upload/+
+topic write ${MQTT_TOPIC}/pico-ota/ack/+
+topic write ${MQTT_TOPIC}/pico-ota/status
 $([[ ${LOCAL_DISPLAY:-0} == 1 ]] && printf '%s\n' "# The indoor display on this Pi reads (and sends its indoor readings) with the station's login." \
   "topic read ${MQTT_TOPIC}" "topic read ${MQTT_TOPIC}/status" "topic read ${MQTT_TOPIC}/forecast" \
-  "topic write ${MQTT_TOPIC}/indoor")
+  "topic read ${MQTT_TOPIC}/pico-ota/status" "topic write ${MQTT_TOPIC}/indoor")
 
 # The Lite sensor node may only send raw readings (unused without one).
 user lite
@@ -769,6 +772,9 @@ topic read ${MQTT_TOPIC}
 topic read ${MQTT_TOPIC}/status
 topic read ${MQTT_TOPIC}/forecast
 topic write ${MQTT_TOPIC}/indoor
+topic write ${MQTT_TOPIC}/pico-ota/upload/+
+topic read ${MQTT_TOPIC}/pico-ota/ack/+
+topic read ${MQTT_TOPIC}/pico-ota/status
 
 # Only used if a 'homeassistant' login is created with 'weatherctl exports'.
 user homeassistant

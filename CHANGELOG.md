@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## 2.0.1
+
+- The separate indoor display Pi can upload a Lite firmware ZIP to the station over its authenticated MQTT connection. The station validates and stages it, confirms the result, and publishes Pico firmware status for the display page. The broker permissions are limited to the upload, confirmation and status topics.
+- Document the existing Pico Web UI upload as accepting one `.py` file at a time; the complete ZIP is uploaded from the station or indoor display page.
+
 ## 2.0.0
 
 - Lite Pico firmware reports its installed version and can fetch a staged, hash-verified update from the station at its next eligible check-in. The Display settings page can stage station firmware or an uploaded release ZIP and shows installed/staged status.
