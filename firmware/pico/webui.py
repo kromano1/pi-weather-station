@@ -397,7 +397,7 @@ def upload_html(token, notice=None, notice_kind="good"):
     out.append('<input id=file type=file accept=".py" required>')
     out.append('<input type=hidden id=fname name=filename>')
     out.append('<input type=hidden id=fdata name=content>')
-    out.append('<p class=n>Allowed: main.py, web.py, ota.py, bme688.py, bme280.py, mqtt_lite.py. Previous file is saved as .bak.</p>')
+    out.append('<p class=n>Allowed: main.py, webui.py, ota.py, bme688.py, bme280.py, mqtt_lite.py. Previous file is saved as .bak.</p>')
     out.append('</fieldset><section class=row><button class=p id=ubtn disabled>Upload &amp; Save</button></section></form>')
     out.append('<form method=post action=/action><section><input type=hidden name=token value="%s">'
                '<button name=do value=restart>Restart the node</button></section></form>' % esc(token))
@@ -586,6 +586,24 @@ class Server:
             return None
         if path == "/settings":
             return self.save(conn, form)
+        if path == "/upload":
+            allowed = ("main.py", "webui.py", "ota.py", "bme688.py", "bme280.py", "mqtt_lite.py")
+            fname = form.get("filename", "").strip()
+            content = form.get("content", "")
+            if fname not in allowed or not content:
+                respond(conn, 400, upload_html(self.token, "Invalid file name or empty file.", "warn"))
+                return None
+            try:
+                with open(fname + ".new", "w") as f:
+                    f.write(content)
+                import ota
+                ota.safe_replace(fname + ".new", fname)
+            except (OSError, ImportError, AttributeError) as e:
+                respond(conn, 500, upload_html(self.token, "Write failed: %s" % esc(e), "warn"))
+                return None
+            respond(conn, 200, upload_html(
+                self.token, "Saved %s (backup in %s.bak). Click Restart to apply." % (esc(fname), esc(fname))))
+            return None
         if path == "/action":
             return self.action(conn, form.get("do", ""))
         respond(conn, 404, "")
@@ -600,6 +618,8 @@ class Server:
             respond(conn, 200, json.dumps(s), "application/json")
         elif path == "/settings":
             respond(conn, 200, settings_html(self.config, self.token))
+        elif path == "/upload":
+            respond(conn, 200, upload_html(self.token))
         else:
             respond(conn, 404, "")
         return None
