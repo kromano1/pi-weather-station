@@ -168,7 +168,7 @@ def main() -> None:
     state_dir = Path(os.environ.get("STATE_DIR", str(cfg.db_path.parent)))
     pico_ota_server = None
     pico_ota_store = None
-    pico_upload_inbox: queue.Queue[tuple[str, bytes]] = queue.Queue(maxsize=1)
+    pico_upload_inbox: queue.Queue[tuple[str, bytes, bool]] = queue.Queue(maxsize=1)
     if source == "lite":
         from .pico_ota import PicoOTAStore, start_server
         firmware_dir = Path(os.environ.get("PICO_FIRMWARE_DIR", "/opt/weather/installer/firmware/pico"))
@@ -185,6 +185,7 @@ def main() -> None:
     lite_inbox: queue.Queue[bytes] = queue.Queue(maxsize=1000)
     indoor_topic = f"{cfg.mqtt.topic}/{indoor.SUFFIX}"
     pico_upload_prefix = f"{cfg.mqtt.topic}/pico-ota/upload/"
+    pico_config_upload_prefix = f"{cfg.mqtt.topic}/pico-ota/upload-config/"
     pico_ack_prefix = f"{cfg.mqtt.topic}/pico-ota/ack/"
     inside = IndoorReadings(cfg.db_path)
 
@@ -209,6 +210,7 @@ def main() -> None:
             if source == "lite":
                 c.subscribe(lite_topic, qos=1)
                 c.subscribe(pico_upload_prefix + "+", qos=1)
+                c.subscribe(pico_config_upload_prefix + "+", qos=1)
                 log.info("waiting for Lite node readings on %s", lite_topic)
             c.subscribe(indoor_topic, qos=1)       # the indoor display's BMP280, if it sends
             c.publish(status_topic, "online", qos=1, retain=True)
@@ -223,8 +225,11 @@ def main() -> None:
                     lite_inbox.put_nowait(bytes(msg.payload))
                 except queue.Full:
                     log.warning("Lite readings are arriving faster than they can be stored")
-            elif source == "lite" and msg.topic.startswith(pico_upload_prefix):
-                request_id = msg.topic[len(pico_upload_prefix):]
+            elif source == "lite" and (msg.topic.startswith(pico_upload_prefix)
+                                       or msg.topic.startswith(pico_config_upload_prefix)):
+                allow_config = msg.topic.startswith(pico_config_upload_prefix)
+                prefix = pico_config_upload_prefix if allow_config else pico_upload_prefix
+                request_id = msg.topic[len(prefix):]
                 if (msg.retain or len(request_id) != 32
                         or any(char not in "0123456789abcdef" for char in request_id)):
                     log.warning("ignored malformed or retained Pico firmware upload request")
@@ -234,7 +239,7 @@ def main() -> None:
                     publish_pico_ack(_c, request_id, False, error="The firmware ZIP exceeds 2 MB.")
                     return
                 try:
-                    pico_upload_inbox.put_nowait((request_id, bytes(msg.payload)))
+                    pico_upload_inbox.put_nowait((request_id, bytes(msg.payload), allow_config))
                 except queue.Full:
                     publish_pico_ack(_c, request_id, False,
                                      error="The station is already processing a firmware upload.")
@@ -311,12 +316,12 @@ def main() -> None:
             """Yield (ts, record) for each reading the Lite node sends."""
             while running:
                 try:
-                    request_id, bundle = pico_upload_inbox.get_nowait()
+                    request_id, bundle, allow_config = pico_upload_inbox.get_nowait()
                 except queue.Empty:
                     pass
                 else:
                     try:
-                        version = pico_ota_store.stage_upload(bundle)
+                        version = pico_ota_store.stage_upload(bundle, allow_config=allow_config)
                     except (PicoOTAError, OSError) as e:
                         if isinstance(e, OSError):
                             log.exception("couldn't stage uploaded Pico firmware")
@@ -324,7 +329,8 @@ def main() -> None:
                             log.warning("Pico firmware upload rejected: %s", e)
                         publish_pico_ack(client, request_id, False, error=str(e))
                     else:
-                        log.info("Pico firmware %s staged via the indoor display", version)
+                        log.info("Pico firmware %s staged via the indoor display%s", version,
+                                 " with config.py" if allow_config else "")
                         publish_pico_ack(client, request_id, True, version=version)
                         publish_pico_status(client)
                     continue

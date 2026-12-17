@@ -216,9 +216,9 @@ def timed_awake_active(enabled, timeout_minutes):
 
 
 def webui_awake():
-    startup = startup_window_active()
     if ON_USB:
         return True
+    startup = startup_window_active()
     if STATUS["low_battery"]:
         return startup
     return startup or timed_awake_active(DEBUG, DEBUG_TIMEOUT_MINUTES) or \
@@ -226,6 +226,8 @@ def webui_awake():
 
 
 def awake_remaining_ms():
+    if ON_USB:
+        return None
     elapsed = battery_elapsed_ms()
     remaining = [WEBUI_STARTUP_MS - elapsed] if elapsed < WEBUI_STARTUP_MS else []
     for enabled, timeout_minutes in ((DEBUG, DEBUG_TIMEOUT_MINUTES),

@@ -99,8 +99,8 @@ def create_app(cfg: WebConfig | None = None, testing: bool = False) -> Flask:
     # On a display-only Pi there's no database: only these pages exist.
     DISPLAY_ONLY_PAGES = {"login", "login_post", "logout", "dashboard", "display_page", "display_save",
                           "display_reset", "display_lookup", "display_status_part", "display_location", "display_connection",
-                          "display_connection_reset", "display_pico_ota_upload", "kiosk", "kiosk_data",
-                          "account", "change_password",
+                          "display_connection_reset", "display_pico_ota_upload", "display_pico_ota_confirm",
+                          "kiosk", "kiosk_data", "account", "change_password",
                           "healthz", "static"}
     metrics_token = read_credential("metrics_token") if os.environ.get("METRICS_ENABLED") == "1" else ""
     if metrics_token and len(metrics_token) < 16:
@@ -268,6 +268,7 @@ def create_app(cfg: WebConfig | None = None, testing: bool = False) -> Flask:
                                conn_errors=set(conn_errors), results=results, query=query,
                                dtype=os.environ.get("DISPLAY_TYPE", "rainbowhat"),
                                pico_ota=pico_ota,
+                               pending_pico_upload=session.get("pico_ota_pending_upload"),
                                lookup_error=lookup_error), status
 
     @app.get("/display")
@@ -359,18 +360,41 @@ def create_app(cfg: WebConfig | None = None, testing: bool = False) -> Flask:
         remote_station = cfg.display_mode == "only" and cstore is not None
         if pico_ota_store is None and not remote_station:
             abort(404)
-        from ..pico_ota import MAX_BUNDLE_BYTES, PicoOTAError, upload_to_station
+        from ..pico_ota import (
+            MAX_BUNDLE_BYTES,
+            PicoOTAConfigConfirmation,
+            PicoOTAError,
+            bundle_contains_config,
+            upload_to_station,
+        )
         request.max_content_length = 3 * 1024 * 1024
         check_csrf()
+        old_token = session.pop("pico_ota_pending_upload", None)
+        discard_pending_pico_upload(old_token)
         upload = request.files.get("firmware")
         if upload is None or not upload.filename:
             flash("Choose a firmware ZIP to upload.", "error")
             return redirect(url_for("display_page"))
 
+        def persist_for_confirmation(raw):
+            token = secrets.token_hex(16)
+            from ..auth import _write_private
+            _write_private(cfg.state_dir / "pico-ota-pending" / (token + ".zip"), raw)
+            session["pico_ota_pending_upload"] = token
+
+        raw = upload.stream.read(MAX_BUNDLE_BYTES + 1)
         try:
-            raw = upload.stream.read(MAX_BUNDLE_BYTES + 1)
+            if bundle_contains_config(raw):
+                persist_for_confirmation(raw)
+                flash("This ZIP contains config.py. Nothing was staged; review and confirm below to overwrite the Pico's settings.",
+                      "error")
+                return redirect(url_for("display_page"))
             version = (upload_to_station(cstore.load(), raw) if remote_station
                        else pico_ota_store.stage_upload(raw))
+        except PicoOTAConfigConfirmation:
+            persist_for_confirmation(raw)
+            flash("This ZIP contains config.py. Nothing was staged; review and confirm below to overwrite the Pico's settings.",
+                  "error")
         except PicoOTAError as e:
             flash(str(e), "error")
         except OSError:
@@ -381,6 +405,65 @@ def create_app(cfg: WebConfig | None = None, testing: bool = False) -> Flask:
             log.info("Pico firmware %s %s by %s", version, action, session["user"])
             flash("Firmware %s staged. The Pico will download it at its next eligible check-in." % version,
                   "ok")
+        return redirect(url_for("display_page"))
+
+    def discard_pending_pico_upload(token):
+        if not isinstance(token, str) or len(token) != 32 \
+                or any(char not in "0123456789abcdef" for char in token):
+            return
+        path = cfg.state_dir / "pico-ota-pending" / (token + ".zip")
+        try:
+            path.unlink()
+        except FileNotFoundError:
+            pass
+
+    def load_pending_pico_upload(token):
+        from ..pico_ota import PicoOTAError
+        if (not isinstance(token, str) or len(token) != 32
+                or any(char not in "0123456789abcdef" for char in token)):
+            raise PicoOTAError("The firmware confirmation has expired. Upload the ZIP again.")
+        path = cfg.state_dir / "pico-ota-pending" / (token + ".zip")
+        try:
+            if time.time() - path.stat().st_mtime > 15 * 60:
+                discard_pending_pico_upload(token)
+                raise PicoOTAError("The firmware confirmation expired. Upload the ZIP again.")
+            return path.read_bytes()
+        except OSError as e:
+            raise PicoOTAError("The pending firmware ZIP is no longer available. Upload it again.") from e
+
+    @app.post("/display/pico-ota/confirm")
+    @login_required
+    def display_pico_ota_confirm():
+        remote_station = cfg.display_mode == "only" and cstore is not None
+        if pico_ota_store is None and not remote_station:
+            abort(404)
+        check_csrf()
+        token = request.form.get("token", "")
+        if token != session.get("pico_ota_pending_upload"):
+            abort(400, "Invalid or expired firmware confirmation.")
+        if request.form.get("confirm") != "overwrite":
+            session.pop("pico_ota_pending_upload", None)
+            discard_pending_pico_upload(token)
+            flash("Upload cancelled; the Pico's config.py was not changed.", "ok")
+            return redirect(url_for("display_page"))
+
+        from ..pico_ota import PicoOTAError, upload_to_station
+        try:
+            raw = load_pending_pico_upload(token)
+            version = (upload_to_station(cstore.load(), raw, allow_config=True) if remote_station
+                       else pico_ota_store.stage_upload(raw, allow_config=True))
+        except PicoOTAError as e:
+            flash(str(e), "error")
+        except OSError:
+            log.exception("couldn't upload or stage Pico firmware with config.py")
+            flash("Couldn't upload the Pico firmware; see the log for details.", "error")
+        else:
+            session.pop("pico_ota_pending_upload", None)
+            discard_pending_pico_upload(token)
+            action = "uploaded and staged" if remote_station else "staged"
+            log.info("Pico firmware %s %s with config.py by %s", version, action, session["user"])
+            flash("Firmware %s staged, including config.py. The Pico will download it at its next eligible check-in." %
+                  version, "ok")
         return redirect(url_for("display_page"))
 
     def on_this_pi() -> bool:

@@ -24,7 +24,7 @@ OTA_ENABLED = True        # check Pi Zero for firmware updates after sending rea
 OTA_PORT = 8080           # HTTP port serving /pico-ota/manifest.json on MQTT_HOST
 
 WEBUI_ALWAYS_ON = False   # keep Wi-Fi and the web UI on while battery-powered (drains battery)
-WEBUI_TIMEOUT_MINUTES = 10  # battery timeout for WEBUI_ALWAYS_ON; 0 = unlimited
+WEBUI_TIMEOUT_MINUTES = 10  # battery timeout only; ignored on USB; 0 = unlimited on battery
 DEBUG_TIMEOUT_MINUTES = 10  # battery timeout for DEBUG stay-awake mode; 0 = unlimited
 
 # Sensor: a BME688 (recommended), BME680, BME280 or BMP280 breakout. The node finds it

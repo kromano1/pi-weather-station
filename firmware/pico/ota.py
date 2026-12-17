@@ -86,10 +86,12 @@ def check(host, port=8080, base_path="/pico-ota"):
         return False
 
     files = manifest.get("files", {})
+    allow_config = manifest.get("overwrite_config") is True
     staged = []
     try:
         for name, expected_sha in files.items():
-            if name in PROTECTED or "/" in name or not name.endswith(".py"):
+            if (name in PROTECTED and not (name == "config.py" and allow_config)) \
+                    or "/" in name or not name.endswith(".py"):
                 continue
             tmp = name + ".new"
             _http_get(host, port, base_path + "/" + name, dest_file=tmp)

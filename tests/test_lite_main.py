@@ -151,6 +151,36 @@ def test_usb_starts_webui_server(fw, monkeypatch):
     assert calls == ["created", "serving"]
 
 
+def test_usb_keeps_webui_available_after_battery_timeouts(fw, monkeypatch):
+    fw.vbus = 1
+    fw.now_ms = 20 * 60 * 1000
+    fw.main.WEBUI_ALWAYS_ON = True
+    fw.main.WEBUI_TIMEOUT_MINUTES = 1
+    fw.main.DEBUG = True
+    fw.main.DEBUG_TIMEOUT_MINUTES = 1
+    deadlines = []
+
+    class Server:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def serve(self, deadline):
+            deadlines.append(deadline)
+            raise Slept()
+
+    webui = types.ModuleType("webui")
+    webui.Server = Server
+    monkeypatch.setitem(sys.modules, "webui", webui)
+
+    with pytest.raises(Slept):
+        fw.main.main()
+
+    assert fw.deepsleep is None
+    assert fw.main.webui_awake()
+    assert fw.main.awake_remaining_ms() is None
+    assert deadlines == [fw.now_ms + fw.main.INTERVAL * 1000]
+
+
 @pytest.mark.parametrize("mode, boot_age", [("startup", 450000), ("webui", 700000), ("debug", 700000)])
 def test_awake_modes_are_available_until_their_deadline(fw, monkeypatch, mode, boot_age):
     fw.now_ms = boot_age

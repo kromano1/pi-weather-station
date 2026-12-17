@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Pico Web UI battery timeouts are ignored on USB power; the UI remains available while USB-powered.
+- A ZIP containing `config.py` now requires explicit confirmation before it can replace the Pico's local settings.
+
 ## 2.0.1
 
 - The separate indoor display Pi can upload a Lite firmware ZIP to the station over its authenticated MQTT connection. The station validates and stages it, confirms the result, and publishes Pico firmware status for the display page. The broker permissions are limited to the upload, confirmation and status topics.

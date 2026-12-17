@@ -126,7 +126,7 @@ A Lite station with the display on the same Pi doesn't have this section: its di
 
 ## Uploading Pico firmware from a display-only Pi
 
-On the display-only Pi's **Display** page, upload the official `lite-firmware-<version>.zip`. The page waits for the Lite station to validate and stage it; the Pico downloads the update at its next eligible check-in (USB-powered or battery voltage at least 3.60 V). Older Pico firmware without `ota.py` needs a one-time USB update first.
+On the display-only Pi's **Display** page, upload the official `lite-firmware-<version>.zip`. The page waits for the Lite station to validate and stage it; the Pico downloads the update at its next eligible check-in (USB-powered or battery voltage at least 3.60 V). If an uploaded ZIP contains `config.py`, the page asks for explicit confirmation before staging it. Without confirmation, the Pico's existing settings are unchanged. Older Pico firmware without `ota.py` needs a one-time USB update first.
 
 The Lite station must be running the firmware-upload update so its MQTT broker has the limited upload and confirmation permissions. Upgrade that station with the matching release (`sudo ./install.sh --upgrade`), then confirm the Display page's **Status** says it is connected before uploading. If the connection is unavailable, the page reports that rather than claiming the ZIP was staged.
 

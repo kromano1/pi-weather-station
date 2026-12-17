@@ -247,6 +247,20 @@
 </section>
 {% endif %}
 
+{% if pending_pico_upload %}
+<section class="card">
+  <h2>Confirm config.py replacement</h2>
+  <p>This ZIP contains <code>config.py</code>. Confirming will overwrite the Pico's current settings, including Wi-Fi, MQTT credentials and sensor options. The old file is kept as <code>config.py.bak</code>, but a changed configuration could prevent the Pico from reconnecting.</p>
+  <p><strong>Nothing has been staged yet.</strong> Only confirm if you intend to replace those settings.</p>
+  <form method="post" action="{{ url_for('display_pico_ota_confirm') }}" class="settings-extra">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+    <input type="hidden" name="token" value="{{ pending_pico_upload }}">
+    <button type="submit" name="confirm" value="overwrite">Confirm and overwrite config.py</button>
+    <button type="submit" name="confirm" value="cancel" class="link">Cancel upload</button>
+  </form>
+</section>
+{% endif %}
+
 <form method="post" action="{{ url_for('display_reset') }}" class="reset">
   <input type="hidden" name="csrf" value="{{ csrf_token() }}">
   <button type="submit" class="link danger">Reset the display settings to the installer's</button>

@@ -11,12 +11,14 @@ import secrets
 import threading
 import time
 import zipfile
+import zlib
 from io import BytesIO
 from pathlib import Path, PurePosixPath
 
 log = logging.getLogger("weather-pico-ota")
 
 FILES = ("main.py", "webui.py", "ota.py", "bme688.py", "bme280.py", "mqtt_lite.py")
+CONFIG_FILE = "config.py"
 MAX_BUNDLE_BYTES = 2 * 1024 * 1024
 MAX_FILE_BYTES = 512 * 1024
 _VERSION_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9.+_-]{0,63}\Z")
@@ -28,7 +30,41 @@ class PicoOTAError(ValueError):
     """A firmware bundle is invalid or can't be staged."""
 
 
-def upload_to_station(cfg, raw: bytes, timeout: float = 25.0) -> str:
+class PicoOTAConfigConfirmation(PicoOTAError):
+    """The uploaded ZIP includes config.py and requires explicit user approval."""
+
+
+def _read_archive_file(archive, info, name: str) -> bytes:
+    try:
+        return archive.read(info)
+    except (OSError, RuntimeError, NotImplementedError, zipfile.BadZipFile, zlib.error) as e:
+        raise PicoOTAError("The ZIP's %s couldn't be read." % name) from e
+
+
+def bundle_contains_config(raw: bytes) -> bool:
+    if not raw or len(raw) > MAX_BUNDLE_BYTES:
+        raise PicoOTAError("Choose a firmware ZIP no larger than 2 MB.")
+    try:
+        archive = zipfile.ZipFile(BytesIO(raw))
+    except (OSError, zipfile.BadZipFile) as e:
+        raise PicoOTAError("The uploaded file isn't a valid firmware ZIP.") from e
+    with archive:
+        for info in archive.infolist():
+            if info.is_dir():
+                continue
+            parts = PurePosixPath(info.filename).parts
+            if not parts or any(part in ("", ".", "..") for part in parts) or info.filename.startswith("/"):
+                raise PicoOTAError("The ZIP contains an unsafe file path.")
+            if parts[-1] == CONFIG_FILE:
+                if len(parts) > 2:
+                    raise PicoOTAError("Firmware files must be at the ZIP root or one folder below it.")
+                if info.file_size > MAX_FILE_BYTES:
+                    raise PicoOTAError("config.py is too large to stage.")
+                return True
+    return False
+
+
+def upload_to_station(cfg, raw: bytes, timeout: float = 25.0, allow_config: bool = False) -> str:
     """Send a firmware bundle over the display's authenticated MQTT connection and
     wait until the station confirms it has staged the bundle."""
     if not cfg.enabled:
@@ -39,7 +75,8 @@ def upload_to_station(cfg, raw: bytes, timeout: float = 25.0) -> str:
     from .mqttutil import make_client
 
     request_id = secrets.token_hex(16)
-    upload_topic = f"{cfg.topic}/pico-ota/upload/{request_id}"
+    upload_path = "upload-config" if allow_config else "upload"
+    upload_topic = f"{cfg.topic}/pico-ota/{upload_path}/{request_id}"
     ack_topic = f"{cfg.topic}/pico-ota/ack/{request_id}"
     subscribed = threading.Event()
     acknowledged = threading.Event()
@@ -148,7 +185,7 @@ class PicoOTAStore:
                 raise PicoOTAError("Couldn't read station firmware file %s." % name) from e
         return self._stage(version, files)
 
-    def stage_upload(self, raw: bytes) -> str:
+    def stage_upload(self, raw: bytes, allow_config: bool = False) -> str:
         if not raw or len(raw) > MAX_BUNDLE_BYTES:
             raise PicoOTAError("Choose a firmware ZIP no larger than 2 MB.")
         try:
@@ -158,6 +195,7 @@ class PicoOTAStore:
 
         files = {}
         version = None
+        config_data = None
         total = 0
         with archive:
             for info in archive.infolist():
@@ -167,7 +205,7 @@ class PicoOTAStore:
                 if not parts or any(part in ("", ".", "..") for part in parts) or info.filename.startswith("/"):
                     raise PicoOTAError("The ZIP contains an unsafe file path.")
                 name = parts[-1]
-                if name != "version.txt" and name not in FILES:
+                if name not in FILES and name not in ("version.txt", CONFIG_FILE):
                     continue
                 if len(parts) > 2:
                     raise PicoOTAError("Firmware files must be at the ZIP root or one folder below it.")
@@ -180,22 +218,34 @@ class PicoOTAStore:
                     if version is not None:
                         raise PicoOTAError("The ZIP contains more than one version.txt.")
                     try:
-                        version = archive.read(info).decode("utf-8").strip()
-                    except (UnicodeError, OSError) as e:
+                        version = _read_archive_file(archive, info, name).decode("utf-8").strip()
+                    except UnicodeError as e:
                         raise PicoOTAError("The ZIP's version.txt isn't valid UTF-8.") from e
+                elif name == CONFIG_FILE:
+                    if config_data is not None:
+                        raise PicoOTAError("The ZIP contains more than one config.py.")
+                    config_data = _read_archive_file(archive, info, name)
                 else:
                     if name in files:
                         raise PicoOTAError("The ZIP contains duplicate %s files." % name)
-                    files[name] = archive.read(info)
+                    files[name] = _read_archive_file(archive, info, name)
         if version is None or not _VERSION_RE.fullmatch(version):
             raise PicoOTAError("The firmware ZIP must include a valid version.txt.")
         missing = [name for name in FILES if name not in files]
         if missing:
             raise PicoOTAError("The firmware ZIP is missing: " + ", ".join(missing))
+        if config_data is not None and not allow_config:
+            raise PicoOTAConfigConfirmation(
+                "This ZIP contains config.py. Nothing was staged; confirm below to overwrite the Pico's settings.")
+        if config_data is not None:
+            files[CONFIG_FILE] = config_data
         return self._stage(version, files)
 
     def _stage(self, version: str, files: dict[str, bytes]) -> str:
-        if not _VERSION_RE.fullmatch(version) or set(files) != set(FILES):
+        expected = set(FILES)
+        if CONFIG_FILE in files:
+            expected.add(CONFIG_FILE)
+        if not _VERSION_RE.fullmatch(version) or set(files) != expected:
             raise PicoOTAError("The firmware bundle is incomplete or has an invalid version.")
         digest = hashlib.sha256()
         hashes = {}
@@ -213,6 +263,8 @@ class PicoOTAStore:
             tmp.write_bytes(data)
             os.replace(tmp, bundle_dir / name)
         manifest = {"version": version, "files": hashes}
+        if CONFIG_FILE in files:
+            manifest["overwrite_config"] = True
         (bundle_dir / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
         pointer = self.root / "active.json"
         tmp_pointer = self.root / "active.json.new"
@@ -225,7 +277,7 @@ class PicoOTAStore:
         return bundle[1] if bundle else None
 
     def read_file(self, name: str) -> bytes | None:
-        if name not in FILES:
+        if name not in FILES and name != CONFIG_FILE:
             return None
         bundle = self._active_bundle()
         if bundle is None or name not in bundle[1]["files"]:
@@ -260,7 +312,9 @@ class PicoOTAStore:
             manifest = json.loads((bundle_dir / "manifest.json").read_text(encoding="utf-8"))
             if (not isinstance(manifest, dict) or not _VERSION_RE.fullmatch(str(manifest.get("version", "")))
                     or not isinstance(manifest.get("files"), dict)
-                    or set(manifest["files"]) != set(FILES)):
+                    or set(manifest["files"]) not in
+                    (set(FILES), set(FILES) | {CONFIG_FILE})
+                    or (CONFIG_FILE in manifest["files"]) != (manifest.get("overwrite_config") is True)):
                 raise ValueError("invalid manifest")
             return bundle_dir, manifest
         except FileNotFoundError:

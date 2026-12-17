@@ -193,6 +193,61 @@ def test_display_only_pi_uploads_bundle_to_station_and_requires_login_csrf(tmp_p
     assert "Firmware 2.0.0 staged" in c.get("/display").get_data(as_text=True)
 
 
+def test_uploading_config_py_requires_confirmation_before_remote_staging(tmp_path, monkeypatch):
+    from weatherstation import pico_ota
+
+    c = display_app(tmp_path, "only")
+    login(c)
+    page = c.get("/display").get_data(as_text=True)
+    staged = []
+    monkeypatch.setattr(
+        pico_ota,
+        "upload_to_station",
+        lambda config, raw, allow_config=False: staged.append((raw, allow_config)) or "2.0.0",
+    )
+    data = io.BytesIO()
+    with zipfile.ZipFile(data, "w") as archive:
+        archive.writestr("version.txt", "2.0.0")
+        for name in ("main.py", "webui.py", "ota.py", "bme688.py", "bme280.py", "mqtt_lite.py"):
+            archive.writestr(name, "firmware: " + name)
+        archive.writestr("config.py", "MQTT_HOST = 'replacement'")
+
+    response = c.post("/display/pico-ota/upload", data={
+        "csrf": csrf_from(page),
+        "firmware": (io.BytesIO(data.getvalue()), "lite-firmware.zip"),
+    })
+    assert response.status_code == 302 and staged == []
+    page = c.get("/display").get_data(as_text=True)
+    assert "Confirm config.py replacement" in page
+    assert "Nothing has been staged yet." in page
+    with c.session_transaction() as session:
+        token = session["pico_ota_pending_upload"]
+    response = c.post("/display/pico-ota/confirm", data={
+        "csrf": csrf_from(page), "token": token, "confirm": "overwrite",
+    })
+    assert response.status_code == 302
+    assert staged == [(data.getvalue(), True)]
+    page = c.get("/display").get_data(as_text=True)
+    assert "Firmware 2.0.0 staged, including config.py" in page
+    assert "Confirm config.py replacement" not in page
+
+    response = c.post("/display/pico-ota/upload", data={
+        "csrf": csrf_from(page),
+        "firmware": (io.BytesIO(data.getvalue()), "lite-firmware.zip"),
+    })
+    assert response.status_code == 302 and len(staged) == 1
+    page = c.get("/display").get_data(as_text=True)
+    with c.session_transaction() as session:
+        token = session["pico_ota_pending_upload"]
+    response = c.post("/display/pico-ota/confirm", data={
+        "csrf": csrf_from(page), "token": token, "confirm": "cancel",
+    })
+    assert response.status_code == 302 and len(staged) == 1
+    with c.session_transaction() as session:
+        assert "pico_ota_pending_upload" not in session
+        assert any("Upload cancelled" in message for _category, message in session["_flashes"])
+
+
 def test_lite_display_can_stage_station_firmware(tmp_path, monkeypatch):
     root = tmp_path / "station"
     firmware_dir = root / "firmware" / "pico"
