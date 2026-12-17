@@ -1,0 +1,676 @@
+# Small web page for the Lite node: live status, settings and a few actions.
+#
+# It runs only while the node is awake: on USB power (or with DEBUG = True). On
+# batteries the node deep-sleeps between readings and serves nothing. Plain HTTP on
+# your own network, behind a password (WEB_PASSWORD in config.py, user "admin").
+# Settings are written back into config.py, keeping its comments, and take effect
+# after a restart; the previous file is kept as config.bak.
+#
+# No threads and no asyncio: main.py calls Server.serve() between readings and it
+# returns when the next reading is due, or when a button asks for one. Also runs
+# under CPython, for tests.
+import binascii
+import gc
+import json
+import os
+import socket
+import time
+
+try:
+    ticks_ms, ticks_diff, ticks_add = time.ticks_ms, time.ticks_diff, time.ticks_add
+except AttributeError:  # CPython (tests)
+    def ticks_ms():
+        return int(time.monotonic() * 1000)
+
+    def ticks_diff(a, b):
+        return a - b
+
+    def ticks_add(a, b):
+        return a + b
+
+USER = "admin"
+MAX_HEADER = 4096
+MAX_BODY = 4096
+MAX_STR = 64
+
+
+class _Auto:
+    """Setting left unset, so main.py uses its default (LOW_BATTERY_V etc.)."""
+
+    def __repr__(self):
+        return "AUTO"
+
+
+AUTO = _Auto()
+
+# (key, kind, label, default, note). Kinds: str, addr (no spaces), optaddr (blank =
+# None), name (hostname), secret (write-only; blank = keep), int, float, bool,
+# choice, auto (blank = unset, "off" = None).
+SECTIONS = (
+    ("Wi-Fi", (
+        ("WIFI_SSID", "str", "Network name", "", "2.4 GHz only"),
+        ("WIFI_PASSWORD", "secret", "Password", "", ""),
+        ("HOSTNAME", "name", "Node name", "weather-lite", "Letters, digits and hyphens; also its name on the network"),
+    )),
+    ("Station (MQTT)", (
+        ("MQTT_HOST", "addr", "Station address", "", "From sudo weatherctl lite"),
+        ("MQTT_PORT", "int", "Port", 8883, ""),
+        ("MQTT_USER", "str", "User", "lite", ""),
+        ("MQTT_PASSWORD", "secret", "Password", "", ""),
+        ("MQTT_TOPIC", "str", "Topic", "weather/outdoor/lite", ""),
+        ("MQTT_SERVER_NAME", "optaddr", "Certificate name", None, "Blank: the address above"),
+        ("NTP_HOST", "addr", "Time server", "pool.ntp.org", ""),
+    )),
+    ("Readings", (
+        ("INTERVAL", "int", "Seconds between readings", 300, "60 or more"),
+        ("SENSOR_ADDRESS", "choice", "Sensor address", None, ""),
+        ("GAS", "bool", "Read the gas sensor (BME688 / BME680)", True, ""),
+        ("TEMP_OFFSET", "float", "Temperature offset (°C)", 0.0, "Added to every reading"),
+    )),
+    ("Battery", (
+        ("BATTERY", "choice", "Battery", "liion", ""),
+        ("BATTERY_PIN", "choice", "Battery pin", 29, ""),
+        ("BATTERY_DIVIDER", "float", "Divider ratio", 2.0, "Pins 26-28 only: (top + bottom) / bottom"),
+        ("BATTERY_OFFSET", "float", "Voltage offset (V)", 0.0, "To match a multimeter"),
+        ("LOW_BATTERY_V", "auto", "Low-battery mode below (V)", None, "Blank: the default for the battery; off: never"),
+        ("RESUME_BATTERY_V", "auto", "Back to normal at (V)", None, "Blank: the default"),
+        ("LOW_BATTERY_SLEEP", "int", "Seconds between readings in low-battery mode", 3600, ""),
+    )),
+    ("This page", (
+        ("WEB_PASSWORD", "secret", "New password", "", "8 or more characters. Also the setup network's password"),
+        ("DEBUG", "bool", "Stay awake on battery (drains it quickly)", False, ""),
+    )),
+)
+
+CHOICES = {
+    "SENSOR_ADDRESS": ((None, "Find it (0x77, then 0x76)"), (0x77, "0x77"), (0x76, "0x76")),
+    "BATTERY": (("liion", "Li-ion cell (solar build)"), ("aa2", "2 x lithium AA")),
+    "BATTERY_PIN": ((29, "29: VSYS (AA build, solar option A)"), (26, "26: own divider (solar option B)"),
+                    (27, "27: own divider"), (28, "28: own divider")),
+}
+
+LIMITS = {
+    "MQTT_PORT": (1, 65535), "INTERVAL": (60, 86400), "LOW_BATTERY_SLEEP": (60, 86400),
+    "TEMP_OFFSET": (-20, 20), "BATTERY_DIVIDER": (1, 20), "BATTERY_OFFSET": (-1, 1),
+    "LOW_BATTERY_V": (1.5, 4.5), "RESUME_BATTERY_V": (1.5, 4.5),
+}
+
+
+def fields():
+    for _, fs in SECTIONS:
+        for f in fs:
+            yield f
+
+
+# ---- form and config.py handling ---------------------------------------------------
+
+def unquote_plus(b):
+    b = b.replace(b"+", b" ")
+    out = bytearray()
+    i = 0
+    while i < len(b):
+        c = b[i]
+        if c == 37 and i + 2 < len(b) + 0 and i + 2 <= len(b) - 1:
+            try:
+                out.append(int(b[i + 1:i + 3].decode(), 16))
+                i += 3
+                continue
+            except ValueError:
+                pass
+        out.append(c)
+        i += 1
+    return bytes(out).decode()
+
+
+def parse_form(body):
+    form = {}
+    for part in body.split(b"&"):
+        if not part:
+            continue
+        k, _, v = part.partition(b"=")
+        form[unquote_plus(k)] = unquote_plus(v)
+    return form
+
+
+def _text(raw):
+    if len(raw) > MAX_STR:
+        raise ValueError("%d characters at most" % MAX_STR)
+    for ch in raw:
+        if ord(ch) < 32 or ord(ch) == 127:
+            raise ValueError("no control characters")
+    return raw
+
+
+def _number(key, raw, conv):
+    try:
+        v = conv(raw.strip())
+    except ValueError:
+        raise ValueError("not a number")
+    lo, hi = LIMITS.get(key, (None, None))
+    if lo is not None and not lo <= v <= hi:
+        raise ValueError("between %s and %s" % (lo, hi))
+    return v
+
+
+def parse_field(key, kind, raw):
+    """Form text -> the value to store. Raises ValueError with a short reason."""
+    if kind == "bool":
+        return raw not in ("", "0")
+    if kind == "int":
+        return _number(key, raw, int)
+    if kind == "float":
+        return _number(key, raw, float)
+    if kind == "auto":
+        raw = raw.strip().lower()
+        if raw == "":
+            return AUTO
+        if raw == "off":
+            return None
+        return _number(key, raw, float)
+    if kind == "choice":
+        try:
+            return CHOICES[key][int(raw)][0]
+        except (ValueError, IndexError):
+            raise ValueError("pick one of the options")
+    raw = _text(raw.strip() if kind != "secret" else raw)
+    if kind in ("addr", "optaddr"):
+        if " " in raw:
+            raise ValueError("no spaces")
+        if kind == "optaddr" and raw == "":
+            return None
+        if raw == "":
+            raise ValueError("required")
+    if kind == "name":
+        if not raw or len(raw) > 32 or raw[0] == "-" or \
+                any(not (c.isalpha() or c.isdigit() or c == "-") or ord(c) > 127 for c in raw):
+            raise ValueError("1-32 letters, digits or hyphens")
+    if kind == "secret" and raw and key == "WEB_PASSWORD" and len(raw) < 8:
+        raise ValueError("8 characters or more")
+    return raw
+
+
+def form_changes(config, form):
+    """(changes, errors) for a submitted settings form. Only settings that differ from
+    what config.py has now are changed; a blank password field keeps the old one."""
+    changes, errors = {}, {}
+    for key, kind, _, default, _ in fields():
+        try:
+            val = parse_field(key, kind, form.get(key, ""))
+        except ValueError as e:
+            errors[key] = str(e)
+            continue
+        if kind == "secret":
+            if val != "" and val != getattr(config, key, ""):
+                changes[key] = val
+        elif kind == "auto":
+            if val is AUTO:
+                if hasattr(config, key):
+                    changes[key] = AUTO
+            elif not hasattr(config, key) or getattr(config, key) != val:
+                changes[key] = val
+        else:
+            cur = getattr(config, key, default)
+            if cur != val or type(cur) is not type(val) and not (kind == "float" and isinstance(cur, int)):
+                changes[key] = val
+    return changes, errors
+
+
+def literal(key, v):
+    if key == "SENSOR_ADDRESS" and isinstance(v, int):
+        return "0x%02x" % v
+    return repr(v)
+
+
+def assigned_key(line):
+    """'NAME = ...' at the start of the line -> NAME, else None."""
+    n = 0
+    while n < len(line) and (line[n].isupper() or line[n].isdigit() or line[n] == "_"):
+        n += 1
+    if n == 0:
+        return None
+    rest = line[n:].lstrip()
+    if rest.startswith("=") and not rest.startswith("=="):
+        return line[:n]
+    return None
+
+
+def comment_at(line):
+    """Index of a # that starts a comment (not one inside a string), or -1."""
+    quote = None
+    i = 0
+    while i < len(line):
+        c = line[i]
+        if quote:
+            if c == "\\":
+                i += 1
+            elif c == quote:
+                quote = None
+        elif c in "'\"":
+            quote = c
+        elif c == "#":
+            return i
+        i += 1
+    return -1
+
+
+def _render(line, key, val):
+    if val is AUTO:
+        return "# " + line
+    new = "%s = %s" % (key, literal(key, val))
+    c = comment_at(line)
+    if c >= 0:
+        new += " " * max(2, c - len(new)) + line[c:]
+    return new
+
+
+def update_config_text(text, changes):
+    """config.py text with the changed settings rewritten in place. Comments and
+    settings this page doesn't know about are kept. A setting that's only in a
+    comment (like '# LOW_BATTERY_V = 3.30' in config_example.py) is filled in there;
+    anything else is added at the end. AUTO comments a setting out."""
+    lines = text.split("\n")
+    found = set()
+    for i, line in enumerate(lines):
+        key = assigned_key(line)
+        if key in changes:
+            found.add(key)
+            lines[i] = _render(line, key, changes[key])
+    tail = []
+    for key, val in changes.items():
+        if key in found or val is AUTO:
+            continue
+        for i, line in enumerate(lines):
+            if line.startswith("#") and assigned_key(line[1:].lstrip()) == key:
+                lines[i] = _render(line[1:].lstrip(), key, val)
+                break
+        else:
+            tail.append("%s = %s" % (key, literal(key, val)))
+    if tail:
+        end = len(lines) - 1 if lines and lines[-1] == "" else len(lines)
+        lines[end:end] = tail
+    return "\n".join(lines)
+
+
+def write_config(path, changes):
+    with open(path) as f:
+        text = f.read()
+    new = update_config_text(text, changes)
+    tmp, bak = path + ".new", path.rsplit(".", 1)[0] + ".bak"
+    with open(tmp, "w") as f:
+        f.write(new)
+    try:
+        os.remove(bak)
+    except OSError:
+        pass
+    os.rename(path, bak)
+    os.rename(tmp, path)
+
+
+# ---- HTML -----------------------------------------------------------------------------
+
+def esc(s):
+    return (str(s).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+            .replace('"', "&quot;").replace("'", "&#39;"))
+
+
+CSS = """:root{--bg:#f5f6f8;--card:#fff;--fg:#1b2330;--mute:#5c6777;--line:#dce1e7;--acc:#1f6feb;--bad:#c62828;--ok:#2e7d32}
+@media(prefers-color-scheme:dark){:root{--bg:#10141a;--card:#19202a;--fg:#e5e9ee;--mute:#97a2b1;--line:#2a3340;--acc:#5e9fff;--bad:#ff6b6b;--ok:#5fc46a}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.45 system-ui,-apple-system,Segoe UI,sans-serif}
+main{max-width:760px;margin:0 auto;padding:16px}a{color:var(--acc)}
+header{display:flex;align-items:center;gap:10px;margin-bottom:14px}h1{font-size:20px;margin:0;flex:1;overflow-wrap:anywhere}
+h2{font-size:15px;margin:0 0 8px}section,fieldset{margin:12px 0 0}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px}
+.card,fieldset{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px}
+.l{color:var(--mute);font-size:13px}.v{font-size:24px;font-weight:600;font-variant-numeric:tabular-nums}
+table{width:100%;border-collapse:collapse}td{padding:5px 0;border-bottom:1px solid var(--line);vertical-align:top;overflow-wrap:anywhere}
+td:first-child{color:var(--mute);width:42%;padding-right:8px}tr:last-child td{border:0}
+.row{display:flex;gap:8px;flex-wrap:wrap}
+button{font:inherit;padding:8px 14px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--fg);cursor:pointer}
+button.p{background:var(--acc);border-color:var(--acc);color:#fff}
+.dot{width:11px;height:11px;border-radius:50%;background:var(--mute);flex:none}.ok{background:var(--ok)}.bad{background:var(--bad)}
+pre{white-space:pre-wrap;font-size:12px;color:var(--mute);margin:0;max-height:260px;overflow:auto}
+legend{font-weight:600;padding:0 4px}label{display:block;margin:10px 0 3px}
+input,select{width:100%;font:inherit;padding:7px 9px;border:1px solid var(--line);border-radius:7px;background:var(--bg);color:var(--fg)}
+input[type=checkbox]{width:auto;margin-right:6px}.n{color:var(--mute);font-size:12px;margin:2px 0 0}
+.err{color:var(--bad);font-size:13px;margin:2px 0 0}.msg{padding:10px 12px;border-radius:8px;border:1px solid var(--line);background:var(--card);margin-bottom:12px}
+.msg.good{border-color:var(--ok)}.msg.warn{border-color:var(--bad)}"""
+
+HEAD = """<!doctype html><html lang=en><head><meta charset=utf-8>
+<meta name=viewport content="width=device-width,initial-scale=1"><title>@TITLE@</title><style>""" + CSS + "</style></head><body><main>"
+
+STATUS_PAGE = """<header><span class=dot id=dot></span><h1 id=name>Lite node</h1><a href=/settings>Settings</a></header>
+<div class=grid>
+<div class=card><div class=l>Temperature</div><div class=v id=temp>&ndash;</div></div>
+<div class=card><div class=l>Humidity</div><div class=v id=hum>&ndash;</div></div>
+<div class=card><div class=l>Pressure</div><div class=v id=pres>&ndash;</div></div>
+<div class=card><div class=l>Gas resistance</div><div class=v id=gas>&ndash;</div></div>
+<div class=card><div class=l>Battery</div><div class=v id=bat>&ndash;</div></div>
+<div class=card><div class=l>Wi-Fi signal</div><div class=v id=sig>&ndash;</div></div>
+</div>
+<section class=card><h2>Node</h2><table id=info></table></section>
+<section class=card><h2>Actions</h2><form method=post action=/action class=row>
+<input type=hidden name=token value="@TOKEN@">
+<button class=p name=do value=reading>Take a reading now</button>
+<button name=do value=clear_queue onclick="return confirm('Delete the readings waiting to be sent?')">Clear queued readings</button>
+<button name=do value=restart onclick="return confirm('Restart the node?')">Restart</button>
+</form><p class=n>While a reading is sent the page may stop updating for a few seconds.</p></section>
+<section class=card><h2>Log</h2><pre id=log></pre></section>
+<script>
+const $=i=>document.getElementById(i);
+const f=(v,d,u)=>v==null?'–':v.toFixed(d)+u;
+function dur(s){if(s==null)return'–';if(s<90)return s+' s';if(s<5400)return Math.round(s/60)+' min';if(s<172800)return(s/3600).toFixed(1)+' h';return(s/86400).toFixed(1)+' days'}
+function row(k,v){const tr=document.createElement('tr');for(const x of[k,v]){const td=document.createElement('td');td.textContent=x;tr.append(td)}return tr}
+function show(s){const r=s.reading||{};$('name').textContent=s.hostname;document.title=s.hostname;
+$('temp').textContent=f(r.temp_c,1,' °C');$('hum').textContent=f(r.humidity,0,' %');
+$('pres').textContent=f(r.pressure_hpa,1,' hPa');$('gas').textContent=r.gas_ohms==null?'–':(r.gas_ohms/1000).toFixed(0)+' kΩ';
+$('bat').textContent=s.power=='usb'?'USB':r.battery_v==null?'–':r.battery_v.toFixed(2)+' V'+(r.battery_pct==null?'':' · '+r.battery_pct+'%');
+$('sig').textContent=s.rssi==null?'–':s.rssi+' dBm';
+$('info').replaceChildren(row('Sensor',s.sensor||'not found'),
+row('Last reading',s.reading_age_s==null?'none yet':dur(s.reading_age_s)+' ago'),
+row('Next reading',s.next_reading_s==null?'–':'in '+dur(s.next_reading_s)),
+row('Last send',s.last_send||'none yet'),row('Waiting to send',s.queued+' readings'),
+row('Power',s.power=='usb'?'USB (stays awake)':'battery'),row('Low-battery mode',s.low_battery?'on':'off'),
+row('Address',s.mode=='setup'?s.ip+' (setup network: Wi-Fi not reachable)':s.ip),
+row('Station',s.mqtt),row('Interval',dur(s.interval)),row('Up for',dur(s.uptime_s)),
+row('Free memory',s.mem_free==null?'–':Math.round(s.mem_free/1024)+' KB'),row('Last problem',s.error||'none'));
+$('log').textContent=(s.log||[]).slice().reverse().join('\\n');$('dot').className='dot '+(s.error?'bad':'ok')}
+async function tick(){try{const r=await fetch('/api/status',{cache:'no-store'});if(!r.ok)throw 0;show(await r.json())}
+catch(e){$('dot').className='dot bad'}}
+tick();setInterval(tick,5000);
+</script>"""
+
+
+def page(title, body):
+    return HEAD.replace("@TITLE@", esc(title)) + body + "</main></body></html>"
+
+
+def settings_html(config, token, form=None, errors=None, notice=None, notice_kind="good"):
+    errors = errors or {}
+    out = ['<header><h1>Settings</h1><a href="/">Status</a></header>']
+    if notice:
+        out.append('<div class="msg %s">%s</div>' % (notice_kind, notice))
+    out.append('<form method=post action=/settings><input type=hidden name=token value="%s">' % esc(token))
+    for title, fs in SECTIONS:
+        out.append("<fieldset><legend>%s</legend>" % esc(title))
+        for key, kind, label, default, note in fs:
+            if form is not None and kind != "secret":
+                raw = form.get(key, "")
+            else:
+                raw = None
+            cur = getattr(config, key, default)
+            if kind == "bool":
+                on = (raw not in ("", "0")) if raw is not None else bool(cur)
+                out.append('<label><input type=checkbox name=%s value=1%s>%s</label>'
+                           % (key, " checked" if on else "", esc(label)))
+            elif kind == "choice":
+                out.append('<label for=%s>%s</label><select id=%s name=%s>' % (key, esc(label), key, key))
+                for i, (val, text) in enumerate(CHOICES[key]):
+                    sel = (raw == str(i)) if raw is not None else (cur == val and type(cur) is type(val))
+                    out.append('<option value=%d%s>%s</option>' % (i, " selected" if sel else "", esc(text)))
+                out.append("</select>")
+            else:
+                if kind == "secret":
+                    value = ""
+                    ph = "unchanged" if getattr(config, key, "") else "not set"
+                    typ = "password"
+                else:
+                    if raw is not None:
+                        value = raw
+                    elif kind == "auto":
+                        value = "" if not hasattr(config, key) else ("off" if cur is None else cur)
+                    else:
+                        value = "" if cur is None else cur
+                    ph = "default" if kind == "auto" else ""
+                    typ = "number" if kind == "int" else "text"
+                extra = ' autocomplete="new-password"' if kind == "secret" else ""
+                if kind in ("float", "auto"):
+                    extra += " inputmode=decimal"
+                out.append('<label for=%s>%s</label><input id=%s name=%s type=%s value="%s" placeholder="%s"%s>'
+                           % (key, esc(label), key, key, typ, esc(value), ph, extra))
+            if key in errors:
+                out.append('<p class=err>%s</p>' % esc(errors[key]))
+            if note:
+                out.append('<p class=n>%s</p>' % esc(note))
+        out.append("</fieldset>")
+    out.append('<section class=row><button class=p>Save</button><a href="/" style="align-self:center">Cancel</a></section></form>')
+    out.append('<form method=post action=/action><section><input type=hidden name=token value="%s">'
+               '<button name=do value=restart>Restart the node</button>'
+               '<p class=n>Saved settings take effect after a restart. The previous settings are kept in config.bak.</p>'
+               '</section></form>' % esc(token))
+    return page("Settings", "".join(out))
+
+
+# ---- HTTP ------------------------------------------------------------------------------
+
+def same(a, b):
+    """Compare without stopping at the first difference."""
+    if len(a) != len(b):
+        return False
+    r = 0
+    for x, y in zip(a, b):
+        r |= x ^ y
+    return r == 0
+
+
+def send_all(conn, data):
+    mv = memoryview(data)
+    while mv:
+        n = conn.send(mv)
+        mv = mv[n:]
+
+
+CSP = ("default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; "
+       "connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
+REASONS = {200: "OK", 204: "No Content", 303: "See Other", 400: "Bad Request", 401: "Unauthorized",
+           403: "Forbidden", 404: "Not Found", 405: "Method Not Allowed", 413: "Payload Too Large"}
+
+
+def respond(conn, code, body=b"", ctype="text/html; charset=utf-8", extra=""):
+    if isinstance(body, str):
+        body = body.encode()
+    head = ("HTTP/1.0 %d %s\r\nContent-Type: %s\r\nContent-Length: %d\r\nCache-Control: no-store\r\n"
+            "X-Content-Type-Options: nosniff\r\nX-Frame-Options: DENY\r\nReferrer-Policy: no-referrer\r\n"
+            "Content-Security-Policy: %s\r\nConnection: close\r\n%s\r\n"
+            % (code, REASONS.get(code, ""), ctype, len(body), CSP, extra))
+    send_all(conn, head.encode())
+    if body:
+        send_all(conn, body)
+
+
+class BadRequest(Exception):
+    def __init__(self, code=400):
+        self.code = code
+
+
+def read_request(conn):
+    buf = b""
+    while b"\r\n\r\n" not in buf:
+        chunk = conn.recv(512)
+        if not chunk:
+            raise BadRequest()
+        buf += chunk
+        if len(buf) > MAX_HEADER:
+            raise BadRequest(413)
+    head, body = buf.split(b"\r\n\r\n", 1)
+    try:
+        lines = head.decode().split("\r\n")
+        method, target = lines[0].split(" ")[:2]
+    except (UnicodeError, ValueError):
+        raise BadRequest()
+    headers = {}
+    for ln in lines[1:]:
+        i = ln.find(":")
+        if i > 0:
+            headers[ln[:i].strip().lower()] = ln[i + 1:].strip()
+    try:
+        n = int(headers.get("content-length", "0") or "0")
+    except ValueError:
+        raise BadRequest()
+    if n < 0 or n > MAX_BODY:
+        raise BadRequest(413)
+    while len(body) < n:
+        chunk = conn.recv(512)
+        if not chunk:
+            break
+        body += chunk
+    return method, target.split("?")[0], headers, body[:n]
+
+
+class Server:
+    """status: a function returning a dict for /api/status. actions: name -> function
+    for the buttons that are handled here (clear_queue). serve() returns "reading" or
+    "reboot" when a button asks for that, or None when the deadline passes."""
+
+    FAIL_DELAY_MS = 1000    # after a wrong password, to slow down guessing
+
+    def __init__(self, config, password, status, actions=None, path="config.py",
+                 host="0.0.0.0", port=80):
+        self.config, self.status, self.actions, self.path = config, status, actions or {}, path
+        self.host, self.port = host, port
+        self.expected = (USER + ":" + password).encode()
+        self.token = binascii.hexlify(os.urandom(16)).decode()
+        self.sock = None
+        self.deadline = None
+
+    def listen(self):
+        addr = socket.getaddrinfo(self.host, self.port)[0][-1]
+        s = socket.socket()
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        s.bind(addr)
+        s.listen(2)
+        s.settimeout(1)
+        try:
+            self.port = s.getsockname()[1]
+        except Exception:
+            pass
+        self.sock = s
+        return self.port
+
+    def serve(self, deadline):
+        self.deadline = deadline
+        if self.sock is None:
+            self.listen()
+        try:
+            while ticks_diff(deadline, ticks_ms()) > 0:
+                try:
+                    conn, _ = self.sock.accept()
+                except OSError:
+                    continue
+                result = None
+                try:
+                    conn.settimeout(5)
+                    result = self.handle(conn)
+                except Exception as e:  # a broken request must never stop the node
+                    print("web:", repr(e))
+                finally:
+                    conn.close()
+                gc.collect()
+                if result:
+                    return result
+        finally:
+            self.sock.close()
+            self.sock = None
+        return None
+
+    def authorized(self, headers):
+        h = headers.get("authorization", "")
+        if not h.startswith("Basic "):
+            return False
+        try:
+            got = binascii.a2b_base64(h[6:].strip())
+        except (ValueError, binascii.Error):
+            return False
+        return same(got, self.expected)
+
+    def handle(self, conn):
+        try:
+            method, path, headers, body = read_request(conn)
+        except BadRequest as e:
+            respond(conn, e.code, "")
+            return None
+        if path == "/favicon.ico":
+            respond(conn, 204)
+            return None
+        if not self.authorized(headers):
+            if "authorization" in headers:
+                time.sleep_ms(self.FAIL_DELAY_MS) if hasattr(time, "sleep_ms") else time.sleep(self.FAIL_DELAY_MS / 1000)
+            respond(conn, 401, "Password needed", "text/plain",
+                    'WWW-Authenticate: Basic realm="Lite node", charset="UTF-8"\r\n')
+            return None
+        if method == "GET":
+            return self.get(conn, path)
+        if method != "POST":
+            respond(conn, 405, "")
+            return None
+        try:
+            form = parse_form(body)
+        except UnicodeError:
+            respond(conn, 400, "")
+            return None
+        if not same(form.get("token", "").encode(), self.token.encode()):
+            respond(conn, 403, page("Expired", "<p>This page has expired (the node restarted). "
+                                               "<a href=\"/\">Reload it</a> and try again.</p>"))
+            return None
+        if path == "/settings":
+            return self.save(conn, form)
+        if path == "/action":
+            return self.action(conn, form.get("do", ""))
+        respond(conn, 404, "")
+        return None
+
+    def get(self, conn, path):
+        if path == "/":
+            respond(conn, 200, page("Lite node", STATUS_PAGE.replace("@TOKEN@", self.token)))
+        elif path == "/api/status":
+            s = self.status()
+            s["next_reading_s"] = max(0, ticks_diff(self.deadline, ticks_ms()) // 1000) if self.deadline is not None else None
+            respond(conn, 200, json.dumps(s), "application/json")
+        elif path == "/settings":
+            respond(conn, 200, settings_html(self.config, self.token))
+        else:
+            respond(conn, 404, "")
+        return None
+
+    def save(self, conn, form):
+        changes, errors = form_changes(self.config, form)
+        if errors:
+            respond(conn, 400, settings_html(self.config, self.token, form, errors,
+                                             "Nothing saved: fix the settings marked below.", "warn"))
+            return None
+        if changes:
+            try:
+                write_config(self.path, changes)
+            except OSError as e:
+                respond(conn, 500, settings_html(self.config, self.token, form, None,
+                                                 "Couldn't write config.py: %s" % esc(e), "warn"))
+                return None
+            # Show the new values straight away; they're used after the restart.
+            for k, v in changes.items():
+                if v is AUTO:
+                    try:
+                        delattr(self.config, k)
+                    except AttributeError:
+                        pass
+                else:
+                    setattr(self.config, k, v)
+            notice = "Saved %d setting%s. Restart the node to use them." % (len(changes), "" if len(changes) == 1 else "s")
+        else:
+            notice = "Nothing changed."
+        respond(conn, 200, settings_html(self.config, self.token, None, None, notice))
+        return None
+
+    def action(self, conn, what):
+        if what == "reading":
+            respond(conn, 303, "", extra="Location: /\r\n")
+            return "reading"
+        if what == "restart":
+            respond(conn, 200, page("Restarting", "<p>Restarting. This page will be back in about "
+                                                  "half a minute: <a href=\"/\">reload it</a>.</p>"))
+            return "reboot"
+        fn = self.actions.get(what)
+        if fn is None:
+            respond(conn, 400, "")
+            return None
+        fn()
+        respond(conn, 303, "", extra="Location: /\r\n")
+        return None
