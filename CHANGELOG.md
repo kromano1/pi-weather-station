@@ -2,8 +2,11 @@
 
 ## Unreleased
 
+## 2.0.2
+
 - Pico Web UI battery timeouts are ignored on USB power; the UI remains available while USB-powered.
 - A ZIP containing `config.py` now requires explicit confirmation before it can replace the Pico's local settings.
+- Document that MicroPython automatically runs `main.py` from the Pico filesystem root on reset.
 
 ## 2.0.1
 

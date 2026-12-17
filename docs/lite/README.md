@@ -216,7 +216,7 @@ Keep the Pi Zero somewhere with good Wi-Fi. The Pico has to reach it, and you'll
    - `BATTERY = "aa2"` for two AAs, or `"liion"` for solar
 3. Copy the firmware files and `version.txt` onto the Pico, with Thonny or mpremote. Keep `config.py` and `ca.py` from your setup:
    ```bash
-   cd lite-firmware-2.0.0          # or firmware/pico in the repo
+   cd lite-firmware-2.0.2          # or firmware/pico in the repo
    mpremote cp main.py webui.py ota.py bme688.py bme280.py mqtt_lite.py version.txt config.py ca.py :
    ```
 4. Press reset. MicroPython automatically runs `main.py` from the Pico's filesystem root after startup; no manual launch or custom `boot.py` is needed. On USB power the node **stays awake**: it takes a reading on its normal schedule, prints it, and waits instead of deep-sleeping, so the USB console stays connected. A reading should appear on the dashboard within a few seconds. (It doesn't report a battery level on USB, since it would only be measuring the USB supply.)
