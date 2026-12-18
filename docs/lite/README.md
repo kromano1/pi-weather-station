@@ -196,12 +196,7 @@ Together they use about 200 MB of the Zero 2 W's 512 MB. The dashboard opens a l
 
 A Lite station always runs the built-in MQTT broker with TLS, because that's how the node delivers its readings. The node gets its own login, which can only send readings and can't read anything.
 
-Then get the node's settings:
-
-```bash
-sudo weatherctl lite         # the MQTT lines for config.py, including the node's password
-sudo weatherctl lite-ca > ca.py
-```
+The installer also saves the node's settings in `~/lite-node/` on the Pi Zero, but you don't need them: the Pico gets them from a setup file in step 4.
 
 It runs the same services as a full station, plus `weather-display`. `weather-publisher` receives the node's readings instead of reading sensors on the Pi. So `weatherctl status`, `weatherctl logs publisher` and `weatherctl logs display` work as usual.
 
@@ -210,16 +205,22 @@ Keep the Pi Zero somewhere with good Wi-Fi. The Pico has to reach it, and you'll
 ## 4. Flash the Pico
 
 1. Hold **BOOTSEL**, plug the Pico 2 W into USB and copy the **MicroPython** firmware for the Pico 2 W (`RPI_PICO2_W`, version 1.24 or newer) from [micropython.org](https://micropython.org/download/RPI_PICO2_W/) onto the drive that appears.
-2. Get the firmware: `lite-firmware.zip` from the [Releases page](https://github.com/kromano1/pi-weather-station/releases/latest), or the [firmware/pico](../../firmware/pico) folder. Copy `config_example.py` to `config.py` and fill in:
-   - your Wi-Fi network: 2.4 GHz only
-   - the lines from `weatherctl lite`
+2. Get the firmware: `lite-firmware.zip` from the [Releases page](https://github.com/kromano1/pi-weather-station/releases/latest), or the [firmware/pico](../../firmware/pico) folder. Copy `config_example.py` to `config.py` and fill in only:
+   - your Wi-Fi network and password: 2.4 GHz only (`WIFI_COUNTRY` is `"US"`; change it outside the US)
    - `BATTERY = "aa2"` for two AAs, or `"liion"` for solar
-3. Copy the firmware files and `version.txt` onto the Pico, with Thonny or mpremote. Keep `config.py` and `ca.py` from your setup:
+3. Copy the firmware files, `version.txt` and `config.py` onto the Pico, with Thonny or mpremote:
    ```bash
-   cd lite-firmware-2.0.3          # or firmware/pico in the repo
-   mpremote cp main.py webui.py ota.py bme688.py bme280.py mqtt_lite.py version.txt config.py ca.py :
+   cd lite-firmware-2.0.4          # or firmware/pico in the repo
+   mpremote cp main.py webui.py ota.py bme688.py bme280.py mqtt_lite.py version.txt config.py :
    ```
-4. Press reset. MicroPython automatically runs `main.py` from the Pico's filesystem root after startup; no manual launch or custom `boot.py` is needed. On USB power the node **stays awake**: it takes a reading on its normal schedule, prints it, and waits instead of deep-sleeping, so the USB console stays connected. A reading should appear on the dashboard within a few seconds. (It doesn't report a battery level on USB, since it would only be measuring the USB supply.)
+4. Press reset, then give the Pico the station's settings. On your computer:
+   1. Open the Pi Zero's dashboard, **Display → Pico setup**, and press **Download pico-setup.json**.
+   2. Open the Pico's page: its IP address from your router (the Pico has no `.local` name), user `admin` and your `WEB_PASSWORD`. If it can't join your Wi-Fi it starts its own hotspot, named after the Pico: join it and open `http://192.168.4.1`.
+   3. Press **Upload**, choose `pico-setup.json`, then **Restart**. That fills in the station's address, login, topic and certificate (`ca.py`). Delete the downloaded file afterwards: it holds the Pico's password.
+
+   (By hand instead: `sudo weatherctl lite` on the Pi Zero prints the lines for `config.py`, and `sudo weatherctl lite-ca > ca.py` makes `ca.py`.)
+
+   MicroPython automatically runs `main.py` from the Pico's filesystem root after startup; no manual launch or custom `boot.py` is needed. On USB power the node **stays awake**: it takes a reading on its normal schedule, prints it, and waits instead of deep-sleeping, so the USB console stays connected. A reading should appear on the dashboard within a few seconds. (It doesn't report a battery level on USB, since it would only be measuring the USB supply.)
 5. Unplug USB and connect the battery. The web UI stays available for the first 10 minutes after startup for troubleshooting, then the node deep-sleeps between readings. Open `http://weather-lite.local` (or its IP address from your router). **Keep Web UI on while battery-powered** keeps Wi-Fi and browser access available; **Stay awake on battery (DEBUG)** also prints verbose logs for serial/REPL troubleshooting. You don't need both for browser access. Each has a separate timeout in minutes (10 by default); set its timeout to `0` for unlimited. The timeout starts at boot, and low-battery mode still suspends the UI to protect the cell.
 
 **Changing files later:** plug the Pico into USB and it stays awake. In Thonny press **Stop** (or Ctrl+C in mpremote) to get the prompt, then copy the new files and press reset. If the Pico is running on the battery when you plug USB in, it notices at its next wake (within 5 minutes); press reset to make it notice straight away.

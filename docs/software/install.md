@@ -37,11 +37,11 @@ If `.local` doesn't resolve, use the Pi's IP address from your router instead.
 
 ## Step 3: Download the software
 
-On the Pi, download the latest release and check it arrived intact. These commands use 2.0.3; use the newest version number shown on the **[Releases page](https://github.com/kromano1/pi-weather-station/releases/latest)**.
+On the Pi, download the latest release and check it arrived intact. These commands use 2.0.4; use the newest version number shown on the **[Releases page](https://github.com/kromano1/pi-weather-station/releases/latest)**.
 
 ```bash
 cd ~
-V=2.0.3
+V=2.0.4
 curl -LO https://github.com/kromano1/pi-weather-station/releases/download/v$V/pi-weather-station-$V.tar.gz
 curl -LO https://github.com/kromano1/pi-weather-station/releases/download/v$V/pi-weather-station-$V.tar.gz.sha256
 sha256sum -c pi-weather-station-$V.tar.gz.sha256
@@ -116,14 +116,7 @@ Then run the installer on the Pi Zero and choose **2**:
 
 This Pi receives the readings from the Pico 2 W outdoors. It also runs the dashboard and drives the indoor screen. Answer the station questions as above (if it asks where the sensors are, choose **2** On a Lite node). The broker is installed automatically, and you also get the screen and alert questions.
 
-At the end, get the settings for the Pico:
-
-```bash
-sudo weatherctl lite              # the settings for the Pico's config.py, including its MQTT password
-sudo weatherctl lite-ca > ca.py   # the certificate file to copy onto the Pico
-```
-
-Then flash the Pico: see **[Lite station guide, step 4](../lite/README.md#4-flash-the-pico)**.
+Then flash the Pico: see **[Lite station guide, step 4](../lite/README.md#4-flash-the-pico)**. It gets the station's settings from a setup file you download on the dashboard (**Display → Pico setup**) and upload on the Pico's own page; nothing to copy by hand.
 
 ## Step 5: Open the dashboard
 

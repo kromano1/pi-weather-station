@@ -72,11 +72,26 @@ def log(*a):
         print(msg)
 
 
+def radio_off():
+    """Power the wireless chip down, so GPIO 25 and 29 (its SPI link) are free to use."""
+    for kind in ("AP_IF", "STA_IF"):
+        try:
+            w = network.WLAN(getattr(network, kind))
+            w.active(False)
+            w.deinit()
+        except Exception:
+            pass
+
+
 def battery_volts():
-    """Battery voltage. Must run BEFORE the wireless chip powers up on GPIO29."""
+    """Battery voltage. GPIO 29 is shared with the wireless chip's SPI link: reading it
+    while the chip is up (e.g. after a soft reboot from Thonny, which leaves it powered)
+    breaks Wi-Fi until a power cycle, so the chip is switched off first. It's set up
+    again, pins included, when Wi-Fi next starts."""
     try:
         pin = cfg("BATTERY_PIN", 29)
         if pin == 29:
+            radio_off()
             machine.Pin(25, machine.Pin.OUT, value=1)
             ratio = 3.0
         else:
@@ -241,7 +256,7 @@ def awake_remaining_ms():
 
 
 WIFI_STATUS = {
-    1: "no answer from the network (out of range, 5 GHz only, or WPA3-only: use 2.4 GHz WPA2)",
+    1: "the router didn't let it join",
     2: "joined but got no IP address from the router (DHCP)",
     -1: "connection failed",
     -2: "network name (WIFI_SSID) not found: check its spelling and that it's 2.4 GHz",
@@ -251,6 +266,28 @@ WIFI_STATUS = {
 
 def wifi_error(code):
     return "Wi-Fi failed (status %d: %s)" % (code, WIFI_STATUS.get(code, "unknown"))
+
+
+def wifi_diagnose(wlan, ssid):
+    """After a failed join: can the Pico see the network at all? Says which fix applies."""
+    try:
+        nets = wlan.scan()
+    except Exception as e:
+        return "scan failed: %s" % e
+    names = []
+    for n in nets:
+        name = n[0].decode("utf-8", "replace") if isinstance(n[0], bytes) else str(n[0])
+        if name == ssid:
+            return ("'%s' is in range (channel %d, signal %d dBm, security %d): so the password, "
+                    "or a router setting (WPA3-only, PMF required, MAC filter), is stopping it"
+                    % (ssid, n[2], n[3], n[4]))
+        if name and name not in names:
+            names.append(name)
+    close = [x for x in names if x.strip().lower() == ssid.strip().lower()]
+    if close:
+        return "'%s' not found, but '%s' is: WIFI_SSID must match exactly" % (ssid, close[0])
+    return ("'%s' not seen (a 5 GHz-only or hidden network?). It can see: %s"
+            % (ssid, ", ".join(names[:8]) or "nothing"))
 
 
 def wifi_up(start, keep_awake=False):
@@ -279,11 +316,10 @@ def wifi_up(start, keep_awake=False):
         pass
     wlan = network.WLAN(network.STA_IF)
     wlan.active(True)
-    if not keep_awake:
-        try:
-            wlan.config(pm=0xA11140)   # power saving off: joins and TLS are far more reliable
-        except Exception:
-            pass
+    try:
+        wlan.config(pm=0xA11140)   # power saving off: joins and TLS are far more reliable
+    except Exception:
+        pass
     if not wlan.isconnected():
         wlan.connect(ssid, cfg("WIFI_PASSWORD", ""))
         # On USB power there's no battery to save: give a slow router 30 s from here.
@@ -295,6 +331,7 @@ def wifi_up(start, keep_awake=False):
                     wlan.disconnect()   # the next attempt starts a fresh join
                 except Exception:
                     pass
+                log("wifi:", wifi_diagnose(wlan, ssid))
                 raise OSError(wifi_error(code))
             time.sleep_ms(100)
     ip = wlan.ifconfig()[0]

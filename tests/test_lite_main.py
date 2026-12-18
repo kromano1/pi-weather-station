@@ -273,6 +273,9 @@ def fresh_main(fw, monkeypatch, wlan_status):
         def disconnect(self):
             radios["disconnected"] = True
 
+        def scan(self):
+            return radios.get("nearby", [])
+
     network = types.ModuleType("network")
     network.STA_IF, network.AP_IF, network.WLAN = "sta", "ap", WLAN
     network.hostname = lambda h: None
@@ -294,7 +297,7 @@ def fresh_main(fw, monkeypatch, wlan_status):
     return m, radios
 
 
-@pytest.mark.parametrize("code,words", [(1, "no answer"), (-3, "wrong Wi-Fi password"),
+@pytest.mark.parametrize("code,words", [(1, "didn't let it join"), (-3, "wrong Wi-Fi password"),
                                         (-2, "not found")])
 def test_wifi_leaves_the_setup_hotspot_and_says_why_it_failed(fw, monkeypatch, code, words):
     m, radios = fresh_main(fw, monkeypatch, code)
@@ -303,3 +306,17 @@ def test_wifi_leaves_the_setup_hotspot_and_says_why_it_failed(fw, monkeypatch, c
         m.wifi_up(0, keep_awake=True)
     assert radios["joined_with_ap_on"] is False and radios["country"] == "GB"
     assert radios["disconnected"]
+
+
+@pytest.mark.parametrize("nearby,words", [
+    ([(b"home", b"x", 6, -55, 5, 0)], "'home' is in range (channel 6, signal -55 dBm"),
+    ([(b"Home ", b"x", 6, -55, 5, 0)], "but 'Home ' is: WIFI_SSID must match exactly"),
+    ([(b"neighbour", b"x", 1, -80, 5, 0)], "'home' not seen (a 5 GHz-only or hidden network?). It can see: neighbour"),
+    ([], "It can see: nothing"),
+])
+def test_a_failed_join_logs_whether_the_network_is_visible(fw, monkeypatch, nearby, words):
+    m, radios = fresh_main(fw, monkeypatch, 1)
+    radios["nearby"] = nearby
+    with pytest.raises(OSError):
+        m.wifi_up(0, keep_awake=True)
+    assert any(words in line for line in m.LOGS), m.LOGS

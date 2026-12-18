@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 2.0.4
+
+- Easier Pico setup: **Display → Pico setup** on a Lite station downloads `pico-setup.json`, and the Pico's own **Upload** page applies it (station address, login, topic and `ca.py`), so nothing is copied by hand. The Upload page also takes `ca.py` on its own. Needs `install.sh --upgrade` on the station (it gives the web page the Pico's password through a systemd credential).
+- Pico Wi-Fi failed after a soft reboot from Thonny (it heard no networks at all): reading the battery on GPIO 29 broke the link to the Wi-Fi chip, which a soft reboot leaves powered. The chip is now switched off first. A failed join also logs whether the network is in range.
 - Pico Wi-Fi: after a failed join it no longer stays stuck on its setup hotspot (the next attempt turns the hotspot off first), and errors say what went wrong ("status 1: no answer from the network…", wrong password, network not found).
 - Pico Wi-Fi country, `WIFI_COUNTRY` (default `"US"`), also on the node's settings page, so it uses the local channels.
 

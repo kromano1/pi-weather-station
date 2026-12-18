@@ -347,6 +347,24 @@ def create_app(cfg: WebConfig | None = None, testing: bool = False) -> Flask:
                   "ok")
         return redirect(url_for("display_page"))
 
+    @app.post("/display/pico-setup")
+    @login_required
+    def display_pico_setup():
+        """pico-setup.json: everything the Pico needs, for its own Upload page. A POST
+        (with the form token) so a link elsewhere can't fetch the password."""
+        if pico_ota_store is None:
+            abort(404)
+        check_csrf()
+        from .. import lite_setup
+        try:
+            setup = lite_setup.build(request.host)
+        except lite_setup.LiteSetupError as e:
+            flash(f"Couldn't make the Pico setup file: {e}.", "error")
+            return redirect(url_for("display_page"))
+        log.info("Pico setup file downloaded by %s", session["user"])
+        return Response(lite_setup.dumps(setup), mimetype="application/json",
+                        headers={"Content-Disposition": f'attachment; filename="{lite_setup.FILENAME}"'})
+
     @app.post("/display/pico-ota/local")
     @login_required
     def display_pico_ota_local():

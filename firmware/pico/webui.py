@@ -314,6 +314,76 @@ def write_config(path, changes):
     os.rename(tmp, path)
 
 
+# ---- setup file from the station (pico-setup.json) and ca.py ---------------------------
+
+SETUP_KEYS = ("MQTT_HOST", "MQTT_PORT", "MQTT_USER", "MQTT_PASSWORD", "MQTT_TOPIC", "MQTT_SERVER_NAME")
+PEM_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/=\n"
+
+
+def ca_pem(pem):
+    """A single PEM certificate, checked character by character (it goes into ca.py)."""
+    pem = pem.replace("\r\n", "\n").strip() + "\n"
+    head, tail = "-----BEGIN CERTIFICATE-----\n", "-----END CERTIFICATE-----\n"
+    body = pem[len(head):-len(tail)]
+    if not (pem.startswith(head) and pem.endswith(tail)) or not body or \
+            any(c not in PEM_CHARS for c in body) or len(pem) > 8000:
+        raise ValueError("the CA isn't a PEM certificate")
+    return pem
+
+
+def ca_py(pem):
+    return '# CA certificate of the weather station broker (public, not secret)\nCA = """\n%s"""\n' % ca_pem(pem)
+
+
+def ca_from_py(text):
+    """The certificate out of an uploaded ca.py (without running it)."""
+    a = text.find('"""')
+    b = text.find('"""', a + 3)
+    if a < 0 or b < 0 or "CA" not in text[:a]:
+        raise ValueError("this ca.py has no CA = \"\"\"...\"\"\" certificate")
+    return ca_pem(text[a + 3:b])
+
+
+def setup_changes(text):
+    """pico-setup.json -> (config changes, ca.py text). Raises ValueError."""
+    try:
+        data = json.loads(text)
+    except ValueError:
+        raise ValueError("not a setup file (it isn't JSON)")
+    if not isinstance(data, dict) or data.get("format") != 1:
+        raise ValueError("not a setup file from the station (format 1)")
+    kinds = dict((f[0], f[1]) for f in fields())
+    changes = {}
+    for key in SETUP_KEYS:
+        if key not in data:
+            raise ValueError("%s is missing" % key)
+        raw = data[key]
+        raw = "" if raw is None else str(raw)
+        try:
+            changes[key] = parse_field(key, kinds[key], raw)
+        except ValueError as e:
+            raise ValueError("%s: %s" % (key, e))
+        if kinds[key] == "secret" and not raw:
+            raise ValueError("%s is empty" % key)
+    return changes, ca_py(str(data.get("CA", "")))
+
+
+def write_text(path, text):
+    """Write path through path.new; the old file is kept as path.bak."""
+    tmp, bak = path + ".new", path + ".bak"
+    with open(tmp, "w") as f:
+        f.write(text)
+    try:
+        os.remove(bak)
+    except OSError:
+        pass
+    try:
+        os.rename(path, bak)
+    except OSError:
+        pass   # there wasn't one yet
+    os.rename(tmp, path)
+
+
 # ---- HTML -----------------------------------------------------------------------------
 
 def esc(s):
@@ -441,16 +511,18 @@ def settings_html(config, token, form=None, errors=None, notice=None, notice_kin
 
 
 def upload_html(token, notice=None, notice_kind="good"):
-    out = ['<header><h1>Upload Firmware</h1><a href="/">Status</a></header>']
+    out = ['<header><h1>Upload</h1><a href="/">Status</a></header>']
     if notice:
         out.append('<div class="msg %s">%s</div>' % (notice_kind, notice))
     out.append('<form method=post action=/upload><input type=hidden name=token value="%s">' % esc(token))
-    out.append('<fieldset><legend>Push Python File to Pico</legend>')
-    out.append('<label for=file>Select .py file</label>')
-    out.append('<input id=file type=file accept=".py" required>')
+    out.append('<fieldset><legend>Setup file or firmware</legend>')
+    out.append('<label for=file>Choose a file</label>')
+    out.append('<input id=file type=file accept=".py,.json" required>')
     out.append('<input type=hidden id=fname name=filename>')
     out.append('<input type=hidden id=fdata name=content>')
-    out.append('<p class=n>Allowed: main.py, webui.py, ota.py, bme688.py, bme280.py, mqtt_lite.py. Previous file is saved as .bak.</p>')
+    out.append('<p class=n><b>pico-setup.json</b> from the station\'s Display page (Pico setup) fills in the '
+               'station settings and the certificate in one go. Also: ca.py, main.py, webui.py, ota.py, '
+               'bme688.py, bme280.py, mqtt_lite.py. The previous file is kept as .bak.</p>')
     out.append('</fieldset><section class=row><button class=p id=ubtn disabled>Upload &amp; Save</button></section></form>')
     out.append('<form method=post action=/action><section><input type=hidden name=token value="%s">'
                '<button name=do value=restart>Restart the node</button></section></form>' % esc(token))
@@ -462,7 +534,7 @@ def upload_html(token, notice=None, notice_kind="good"):
       document.getElementById('ubtn').disabled = false;
     };
     </script>''')
-    return page("Upload Firmware", "".join(out))
+    return page("Upload", "".join(out))
 
 
 
@@ -643,6 +715,8 @@ class Server:
             allowed = ("main.py", "webui.py", "ota.py", "bme688.py", "bme280.py", "mqtt_lite.py")
             fname = form.get("filename", "").strip()
             content = form.get("content", "")
+            if fname.endswith(".json") or fname == "ca.py":
+                return self.upload_setup(conn, fname, content)
             if fname not in allowed or not content:
                 respond(conn, 400, upload_html(self.token, "Invalid file name or empty file.", "warn"))
                 return None
@@ -675,6 +749,33 @@ class Server:
             respond(conn, 200, upload_html(self.token))
         else:
             respond(conn, 404, "")
+        return None
+
+    def upload_setup(self, conn, fname, content):
+        """pico-setup.json (station settings + certificate) or ca.py on its own."""
+        try:
+            if fname == "ca.py":
+                changes, ca_text = {}, ca_py(ca_from_py(content))
+            else:
+                changes, ca_text = setup_changes(content)
+        except ValueError as e:
+            respond(conn, 400, upload_html(self.token, "Nothing saved: %s." % esc(e), "warn"))
+            return None
+        try:
+            write_text("ca.py", ca_text)
+            if changes:
+                write_config(self.path, changes)
+        except OSError as e:
+            respond(conn, 500, upload_html(self.token, "Write failed: %s" % esc(e), "warn"))
+            return None
+        for k, v in changes.items():
+            setattr(self.config, k, v)
+        what = "the certificate (ca.py)"
+        if changes:
+            what = "the station settings (%s:%s, topic %s) and the certificate" % (
+                esc(changes["MQTT_HOST"]), esc(changes["MQTT_PORT"]), esc(changes["MQTT_TOPIC"]))
+        respond(conn, 200, upload_html(
+            self.token, "Saved %s. Click Restart to apply. You can delete the setup file now." % what))
         return None
 
     def save(self, conn, form):

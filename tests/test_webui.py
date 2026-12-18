@@ -49,7 +49,7 @@ def test_upload_page_is_served(webui):
     server.handle(conn)
 
     assert b"HTTP/1.0 200 OK" in conn.response
-    assert b"Upload Firmware" in conn.response
+    assert b"<title>Upload" in conn.response or b"<h1>Upload</h1>" in conn.response
     assert b"action=/upload" in conn.response
 
 

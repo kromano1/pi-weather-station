@@ -1000,6 +1000,15 @@ install_units() {
   else
     rm -f "$dropin"
   fi
+  # A Lite station's web page offers the Pico's setup file, which holds the Pico's MQTT
+  # password: systemd hands weather-web a private copy of that root-only file.
+  dropin=/etc/systemd/system/weather-web.service.d/lite-setup.conf
+  if [[ $ROLE == station && ${SENSOR_SOURCE:-local} == lite && -s $CONF_DIR/lite_password ]]; then
+    install -d -m 0755 "$(dirname "$dropin")"
+    printf '[Service]\nLoadCredential=lite_password:%s/lite_password\n' "$CONF_DIR" > "$dropin"
+  else
+    rm -f "$dropin"
+  fi
   # Updates requested on the web page (both roles). Only the watcher is (re)started:
   # weather-update.service itself may be what's running this upgrade.
   install -m 0644 "$SRC_DIR/systemd/weather-update.service" "$SRC_DIR/systemd/weather-update.path" \
