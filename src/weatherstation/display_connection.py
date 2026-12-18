@@ -47,9 +47,14 @@ def check_pem(pem: str) -> str | None:
 
 
 class ConnectionStore:
-    def __init__(self, state_dir: Path, env=os.environ):
+    def __init__(self, state_dir: Path, env=os.environ, overrides: bool = True):
+        """overrides=False ignores anything saved on the page and uses only the
+        installer's values: for a Lite station's own display, whose page has no
+        connection settings (files left from when the Pi was display-only would
+        otherwise keep it pointed at the old station, with no way to reset them)."""
         self.dir = Path(state_dir)
         self.env = env
+        self.overrides = overrides
 
     @property
     def paths(self) -> tuple[Path, Path, Path]:
@@ -58,6 +63,8 @@ class ConnectionStore:
     def version(self) -> tuple:
         """Changes whenever any of the files does (for the display's reconnect check)."""
         out = []
+        if not self.overrides:
+            return ()
         for p in self.paths:
             try:
                 st = p.stat()
@@ -67,9 +74,11 @@ class ConnectionStore:
         return tuple(out)
 
     def overridden(self) -> bool:
-        return any(p.exists() for p in self.paths)
+        return self.overrides and any(p.exists() for p in self.paths)
 
     def _saved(self) -> dict:
+        if not self.overrides:
+            return {}
         try:
             raw = json.loads(self.paths[0].read_text(encoding="utf-8"))
         except (OSError, ValueError):
@@ -105,6 +114,8 @@ class ConnectionStore:
         return out
 
     def _password(self) -> str:
+        if not self.overrides:
+            return read_credential("mqtt_password")
         try:
             return self.paths[2].read_text(encoding="utf-8").strip()
         except OSError:

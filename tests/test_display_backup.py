@@ -197,6 +197,21 @@ def test_connection_saved_on_the_page_overrides_and_resets(tmp_path, ca_pem):
     assert store.load().host == "raspi-weather-station-01" and not store.overridden()
 
 
+def test_lite_station_display_ignores_settings_left_from_display_only(tmp_path):
+    # Saved while the Pi was display-only (pointed at another host, with the Pico's login)...
+    assert ConnectionStore(tmp_path, ENV).save(
+        {"host": "old-station", "username": "lite", "topic": "weather/outdoor/lite"},
+        password="old password") == []
+    # ...then reinstalled as a Lite station: its display uses only the installer's broker.
+    local = dict(ENV, MQTT_HOST="127.0.0.1", MQTT_PORT="1883", MQTT_TLS="0", MQTT_USERNAME="station")
+    store = ConnectionStore(tmp_path, local, overrides=False)
+    cfg = store.load()
+    assert (cfg.host, cfg.port, cfg.tls, cfg.username, cfg.topic) == \
+        ("127.0.0.1", 1883, False, "station", "weather/outdoor")
+    assert cfg.password != "old password"
+    assert not store.overridden() and store.version() == ()
+
+
 def test_connection_rejects_bad_input_and_saves_nothing(tmp_path, ca_pem):
     store = ConnectionStore(tmp_path, ENV)
     assert store.save({"host": "bad host!", "port": "70000", "topic": "a/#", "username": "x y"})

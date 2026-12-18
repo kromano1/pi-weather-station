@@ -926,7 +926,10 @@ def main() -> None:
     from .panels import make_display
     log.info("display type: %s", cfg.display_type)
     disp = make_display(cfg, SettingsStore(state_dir))
-    sup = Supervisor(disp, ConnectionStore(state_dir), state_dir)
+    # Only a display-only Pi has connection settings on its web page; a Lite station's
+    # own display always uses the installer's (the broker on this Pi).
+    display_only = os.environ.get("ROLE", "station").strip() == "display"
+    sup = Supervisor(disp, ConnectionStore(state_dir, overrides=display_only), state_dir)
     sup.start()
     # systemd stops services with SIGTERM; exit cleanly so the display is cleared.
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))

@@ -4,6 +4,11 @@
 
 - With ufw on, a Lite station now also opens port 8080 so the Pico can download firmware updates; `--upgrade` adds the rule for the networks already allowed to reach MQTT.
 - The Pico now says how to fix a missing `ca.py` instead of reporting "no module named 'ca'".
+- `weatherctl reconfigure` no longer fails at "Copying the software" (it deleted the installer copy it was running from).
+- The installer can suggest the station name and altitude from the network's location (opt-in; uses ipinfo.io and Open-Meteo).
+- A Lite station's own display ignores Station connection settings left from when the Pi was display-only, which kept it pointed at the old host with no way to reset them.
+- The MQTT topic prompt no longer accepts a base topic ending in `/lite`, which made the node's topic `.../lite/lite` so its readings never arrived.
+- A Lite station install now saves the Pico's `ca.py` and MQTT settings in `~/lite-node` and prints them.
 
 ## 2.0.2
 

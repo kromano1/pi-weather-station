@@ -182,6 +182,19 @@ ask_common() {
   UNITS=$([[ $UNITS_CHOICE == 2 ]] && echo metric || echo imperial)
 }
 
+# The station's base topic. The Lite node sends to <base>/lite by itself, so a base
+# ending in /lite (easy to carry over from a node's or a display's settings) would make
+# the node's topic <base>/lite/lite and its readings would never arrive.
+ask_base_topic() {
+  local def; def=$(old MQTT_TOPIC weather/outdoor)
+  while [[ $def == */lite ]]; do def=${def%/lite}; done
+  while true; do
+    ask MQTT_TOPIC "MQTT topic" "${def:-weather/outdoor}" "$RE_TOPIC" "Letters, digits, _ - and / only."
+    [[ $MQTT_TOPIC != */lite ]] && break
+    echo "    Use the base topic (e.g. weather/outdoor): the Lite node adds /lite itself."
+  done
+}
+
 # Rough location of this network from its public IP (ipinfo.io), then the ground
 # elevation there (Open-Meteo). Sets GEO_CITY (cleaned to fit RE_NAME) and GEO_ALT_M
 # (whole metres); leaves them empty if anything fails.
@@ -261,8 +274,7 @@ ask_station() {
       "Use an existing MQTT broker" \
       "Don't publish (dashboard only)"
   fi
-  MQTT_TOPIC=$(old MQTT_TOPIC weather/outdoor)
-  ask MQTT_TOPIC "MQTT topic" "$MQTT_TOPIC" "$RE_TOPIC" "Letters, digits, _ - and / only."
+  ask_base_topic
   MQTT_PASSWORD=""
   MQTT_CA_SRC=""
   case $MQTT_MODE in
@@ -433,8 +445,7 @@ ask_display() {
   echo "  If the station runs the built-in broker, use its hostname, port 8883, TLS on,"
   echo "  the CA file copied from the station (/etc/weather/tls/ca.crt), and the"
   echo "  'display' username and password the station installer printed."
-  MQTT_TOPIC=$(old MQTT_TOPIC weather/outdoor)
-  ask MQTT_TOPIC "MQTT topic" "$MQTT_TOPIC" "$RE_TOPIC"
+  ask_base_topic
   MQTT_PASSWORD=""; MQTT_CA_SRC=""
   ask_mqtt_client
 }
@@ -1012,6 +1023,29 @@ set_web_password() {
   unset WEB_PASSWORD
 }
 
+# Save what the Lite node needs (its MQTT lines and ca.py) in the installing user's
+# home, ready to copy onto the Pico, instead of leaving two commands to run by hand.
+write_lite_node_files() {
+  local user=${SUDO_USER:-root} home dir
+  home=$(getent passwd "$user" | cut -d: -f6)
+  dir=${home:-/root}/lite-node
+  if ! install -d -m 0700 -o "$user" "$dir" \
+     || ! /usr/local/sbin/weatherctl lite > "$dir/mqtt-settings.txt" 2>/dev/null \
+     || ! /usr/local/sbin/weatherctl lite-ca > "$dir/ca.py" 2>/dev/null; then
+    info "Put these in the node's config.py (see docs/lite/README.md):"
+    info "  sudo weatherctl lite      prints the settings, including the password"
+    info "  sudo weatherctl lite-ca   prints ca.py to copy onto the node"
+    return 0
+  fi
+  chown "$user" "$dir/mqtt-settings.txt" "$dir/ca.py"
+  chmod 0600 "$dir/mqtt-settings.txt"
+  info "Saved for the Pico in $dir:"
+  info "  ca.py              copy onto the Pico as it is"
+  info "  mqtt-settings.txt  the MQTT lines for its config.py (or its Settings page):"
+  sed -n 's/^\(MQTT_[A-Z]*\) = /      \1 = /p' "$dir/mqtt-settings.txt"
+  info "Then on the PC the Pico is plugged into:  mpremote cp ca.py config.py :   and reset it."
+}
+
 summary() {
   step_done
   local total=$((SECONDS - INSTALL_START))
@@ -1041,9 +1075,7 @@ summary() {
     if [[ ${SENSOR_SOURCE:-local} == lite ]]; then
       echo
       bold "Lite node"
-      info "Put these in the node's config.py (see docs/lite/README.md):"
-      info "  sudo weatherctl lite      prints the settings, including the password"
-      info "  sudo weatherctl lite-ca   prints ca.py to copy onto the node"
+      write_lite_node_files
     fi
   fi
   if [[ $ROLE == display ]]; then
