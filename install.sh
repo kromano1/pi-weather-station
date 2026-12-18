@@ -1077,8 +1077,8 @@ write_lite_node_files() {
   info "and upload it on the Pico's own page (Upload, then Restart)."
   info "(By hand instead: $dir has ca.py and mqtt-settings.txt, its config.py lines.)"
   local ip; ip=$(hostname -I 2>/dev/null | awk '{print $1}')
-  info "Reserve this Pi's address (${ip:-its IP}) in your router (DHCP reservation), so the Pico"
-  info "always finds it. If it changes, the Pico tries the name $(hostname -s) instead."
+  info "The setup file gives the Pico this Pi's full DNS name if your router has one, and its IP"
+  info "(${ip:-?}) as a fallback. Reserving that IP in your router (DHCP reservation) is still safest."
 }
 
 summary() {

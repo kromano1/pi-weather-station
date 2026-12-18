@@ -54,7 +54,8 @@ SECTIONS = (
         ("HOSTNAME", "name", "Node name", "weather-lite", "Letters, digits and hyphens; also its name on the network"),
     )),
     ("Station (MQTT)", (
-        ("MQTT_HOST", "addr", "Station address", "", "From sudo weatherctl lite"),
+        ("MQTT_HOST", "addr", "Station address", "", "Its full name (e.g. weather.lan.example.net) or IP"),
+        ("MQTT_FALLBACK", "optaddr", "Fallback address", None, "Tried if the address above doesn't answer: the station's IP"),
         ("MQTT_PORT", "int", "Port", 8883, ""),
         ("MQTT_USER", "str", "User", "lite", ""),
         ("MQTT_PASSWORD", "secret", "Password", "", ""),
@@ -402,8 +403,10 @@ def setup_changes(text):
         raise ValueError("not a setup file from the station (format 1)")
     kinds = dict((f[0], f[1]) for f in fields())
     changes = {}
-    for key in SETUP_KEYS:
+    for key in SETUP_KEYS + ("MQTT_FALLBACK",):
         if key not in data:
+            if key == "MQTT_FALLBACK":   # older setup files don't have it
+                continue
             raise ValueError("%s is missing" % key)
         raw = data[key]
         raw = "" if raw is None else str(raw)

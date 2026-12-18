@@ -48,10 +48,50 @@ def primary_ip() -> str:
 
 
 def station_host(request_host: str = "") -> str:
-    """The address the Pico should use. The Pico has no mDNS, so an IP address: the one
-    the browser reached this page at, if it used one, else this Pi's LAN address."""
+    """This Pi's IP for the Pico: the one the browser reached this page at, if it used
+    one, else this Pi's LAN address."""
     host = request_host.rsplit(":", 1)[0] if request_host.count(":") == 1 else request_host
     return _ipv4(host) or primary_ip()
+
+
+def search_domains(resolv: Path = Path("/etc/resolv.conf")) -> list[str]:
+    """The local domain(s) the router hands out (its 'search' / 'domain' lines)."""
+    out: list[str] = []
+    try:
+        lines = resolv.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return out
+    for line in lines:
+        parts = line.split()
+        if parts and parts[0] in ("search", "domain"):
+            out += [d.strip(".") for d in parts[1:] if d.strip(".")]
+    return out
+
+
+def resolves_to(name: str, ip: str) -> bool:
+    try:
+        return ip in socket.gethostbyname_ex(name)[2]
+    except OSError:
+        return False
+
+
+def station_name(ip: str, hostname: str, resolv: Path = Path("/etc/resolv.conf")) -> str:
+    """This Pi's full DNS name (e.g. weather.lan.example.net), if the network's DNS has
+    one pointing at ip; else ''. The Pico's network stack doesn't add the router's
+    domain to a bare name (or do .local), so only a full name works on it."""
+    short = hostname.split(".")[0]
+    candidates = [hostname] if "." in hostname else []
+    try:
+        candidates.append(socket.gethostbyaddr(ip)[0])
+    except OSError:
+        pass
+    candidates += [f"{short}.{d}" for d in search_domains(resolv)]
+    for name in candidates:
+        name = name.rstrip(".")
+        if ("." in name and name.split(".")[0].lower() == short.lower()
+                and not name.endswith(".local") and len(name) <= 253 and resolves_to(name, ip)):
+            return name
+    return ""
 
 
 def build(request_host: str = "", env=os.environ, tls_dir: Path | None = None,
@@ -70,18 +110,23 @@ def build(request_host: str = "", env=os.environ, tls_dir: Path | None = None,
                              "put its CA in ca.py by hand)") from None
     if not PEM_RE.match(ca):
         raise LiteSetupError("the CA certificate isn't a single PEM certificate")
-    host = station_host(request_host)
-    if not host:
+    ip = station_host(request_host)
+    if not ip:
         raise LiteSetupError("couldn't work out this Pi's IP address")
     topic = env.get("MQTT_TOPIC", "weather/outdoor").strip().rstrip("/") + "/lite"
     if not TOPIC_RE.match(topic):
         raise LiteSetupError("the station's MQTT topic isn't valid")
-    # The certificate always names this Pi's hostname; the IP in it can go stale if the
-    # router hands out a new address, so the Pico checks the name instead.
-    name = (hostname or socket.gethostname()).split(".")[0]
+    # The certificate always names this Pi's short hostname (the IP in it can go stale),
+    # so the Pico checks that name whichever address it connects to.
+    full = hostname or socket.gethostname()
+    name = full.split(".")[0]
+    # By name when the network's DNS knows this Pi (it keeps working if the router hands
+    # out a new IP), with the IP to fall back on; else just the IP.
+    dns_name = station_name(ip, full) if NAME_RE.match(name) else ""
     return {
         "format": FORMAT,
-        "MQTT_HOST": host,
+        "MQTT_HOST": dns_name or ip,
+        "MQTT_FALLBACK": ip if dns_name else None,
         "MQTT_PORT": 8883,
         "MQTT_USER": "lite",
         "MQTT_PASSWORD": password,

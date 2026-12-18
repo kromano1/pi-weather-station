@@ -20,6 +20,12 @@ CA = ("-----BEGIN CERTIFICATE-----\nMIIBszCCAVmgAwIBAgIUQ2Ff\nAbCd+/xyz=\n"
 LITE = {"SENSOR_SOURCE": "lite", "MQTT_TOPIC": "weather/outdoor"}
 
 
+@pytest.fixture(autouse=True)
+def no_dns(monkeypatch):
+    """No real DNS lookups: by default the network's DNS doesn't know this Pi."""
+    monkeypatch.setattr(lite_setup, "station_name", lambda ip, hostname: "")
+
+
 @pytest.fixture
 def tls(tmp_path):
     d = tmp_path / "tls"
@@ -30,7 +36,7 @@ def tls(tmp_path):
 
 def test_build_has_everything_the_pico_needs(tls):
     s = lite_setup.build("10.1.50.20:8443", env=LITE, tls_dir=tls, password="pw-123", hostname="zero.lan")
-    assert s == {"format": 1, "MQTT_HOST": "10.1.50.20", "MQTT_PORT": 8883, "MQTT_USER": "lite",
+    assert s == {"format": 1, "MQTT_HOST": "10.1.50.20", "MQTT_FALLBACK": None, "MQTT_PORT": 8883, "MQTT_USER": "lite",
                  "MQTT_PASSWORD": "pw-123", "MQTT_TOPIC": "weather/outdoor/lite",
                  "MQTT_SERVER_NAME": "zero", "CA": CA}
 
@@ -183,3 +189,31 @@ def test_no_setup_file_without_a_lite_node(client):
     page = client.get("/account").get_data(as_text=True)
     assert "pico-setup" not in page
     assert client.post("/display/pico-setup", data={"csrf": csrf_from(page)}).status_code == 404
+
+
+def test_build_uses_the_full_dns_name_with_the_ip_as_fallback(tls, monkeypatch):
+    monkeypatch.setattr(lite_setup, "station_name", lambda ip, hostname: "zero.lan.example.net")
+    s = lite_setup.build("10.1.50.20", env=LITE, tls_dir=tls, password="p", hostname="zero")
+    assert (s["MQTT_HOST"], s["MQTT_FALLBACK"], s["MQTT_SERVER_NAME"]) == ("zero.lan.example.net", "10.1.50.20", "zero")
+
+
+def test_station_name_is_found_from_the_routers_domain(tmp_path, monkeypatch):
+    import socket
+    monkeypatch.undo()   # the real station_name, not the autouse stub
+    resolv = tmp_path / "resolv.conf"
+    resolv.write_text("# from DHCP" + chr(10) + "search lan.example.net" + chr(10) + "nameserver 192.168.0.1" + chr(10))
+    dns = {"zero.lan.example.net": "10.1.50.20", "zero.local": "10.1.50.20", "other.lan.example.net": "10.1.50.20"}
+
+    def lookup(name):
+        if name not in dns:
+            raise OSError("NXDOMAIN")
+        return name, [], [dns[name]]
+
+    def no_ptr(ip):
+        raise OSError("no PTR record")
+    monkeypatch.setattr(socket, "gethostbyaddr", no_ptr)
+    monkeypatch.setattr(socket, "gethostbyname_ex", lookup)
+    assert lite_setup.station_name("10.1.50.20", "zero", resolv) == "zero.lan.example.net"
+    assert lite_setup.station_name("10.1.50.99", "zero", resolv) == ""       # points elsewhere: not used
+    resolv.write_text("nameserver 192.168.0.1" + chr(10))
+    assert lite_setup.station_name("10.1.50.20", "zero", resolv) == ""       # no domain: just the IP

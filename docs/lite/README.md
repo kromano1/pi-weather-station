@@ -210,7 +210,7 @@ Keep the Pi Zero somewhere with good Wi-Fi. The Pico has to reach it, and you'll
    - `BATTERY = "aa2"` for two AAs, or `"liion"` for solar
 3. Copy the firmware files, `version.txt` and `config.py` onto the Pico, with Thonny or mpremote:
    ```bash
-   cd lite-firmware-2.0.7          # or firmware/pico in the repo
+   cd lite-firmware-2.0.8          # or firmware/pico in the repo
    mpremote cp main.py webui.py ota.py boot.py bme688.py bme280.py mqtt_lite.py version.txt config.py :
    ```
 4. Press reset, then give the Pico the station's settings. On your computer:
@@ -237,7 +237,7 @@ After this first setup you never need to plug the Pico into a computer again. On
 
 **The dashboard** shows the Pico's battery, Wi-Fi signal, firmware version and when it was last heard, under the battery gauge.
 
-**If the station gets a new IP address** the Pico tries the station's name instead (most routers' DNS knows it). Reserving the station's address in your router (a DHCP reservation) avoids the question altogether.
+**The station's address:** the setup file gives the Pico the station's full DNS name (like `weather.lan.example.net`) when your router's DNS has one, so a new IP address doesn't matter, and the IP as a fallback. The Pico can't use `.local` names or a bare name without the domain. Reserving the station's IP in your router (a DHCP reservation) is still the safest.
 
 **Changing your Wi-Fi name or password** is the one thing that needs the Pico's own page: change it there first (Settings, with *Keep the Pico's page on* switched on), then on the router.
 

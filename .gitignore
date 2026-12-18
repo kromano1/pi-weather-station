@@ -23,3 +23,7 @@ firmware/pico/config.py
 firmware/pico/ca.py
 firmware/pico/queue.json
 firmware/pico/state.json
+
+# A Pico config.py copied here (it holds Wi-Fi and MQTT passwords)
+/config.py
+/config.bak

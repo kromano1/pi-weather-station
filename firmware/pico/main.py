@@ -434,12 +434,12 @@ STATION = {"host": None}   # the address that last worked (the saved IP, or the 
 
 
 def station_hosts():
-    """Where to look for the station: the saved address, then (if the router hands the
-    station a new IP) its name, which the router's DNS usually knows."""
-    hosts = [config.MQTT_HOST]
-    name = cfg("MQTT_SERVER_NAME", None)
-    if name and name != config.MQTT_HOST:
-        hosts.append(name)
+    """Where to look for the station: its address (a full DNS name or an IP), then the
+    fallback (its IP), then its certificate name, which some routers' DNS knows."""
+    hosts = []
+    for h in (config.MQTT_HOST, cfg("MQTT_FALLBACK", None), cfg("MQTT_SERVER_NAME", None)):
+        if h and h not in hosts:
+            hosts.append(h)
     return hosts
 
 
@@ -469,7 +469,7 @@ def connect_station():
                 pass
             continue
         if host != config.MQTT_HOST:
-            log("station found by name:", host, "(its IP changed; reserve it in the router)")
+            log("station reached at", host, "instead of", config.MQTT_HOST)
         STATION["host"] = host
         return c
     raise OSError("can't reach the station at %s:%s: %s" % (

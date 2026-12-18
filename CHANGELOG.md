@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 2.0.8
+
+- The Pico setup file gives the station's full DNS name (e.g. `weather.lan.example.net`) as the Pico's address when the network's DNS has one pointing at the station, with its IP as `MQTT_FALLBACK`; the Pico tries both. Its network stack can't use `.local` or a bare name.
+
 ## 2.0.7
 
 Run the Lite node without ever plugging it in once it's mounted outside:

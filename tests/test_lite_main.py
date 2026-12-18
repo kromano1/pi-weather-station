@@ -384,10 +384,19 @@ def test_station_is_found_by_name_when_its_ip_changed(station_link):
     m, link = station_link
     link.down = {"10.0.0.9"}
     assert m.connect_station().host == "zero" and m.STATION["host"] == "zero"
-    assert any("found by name" in line for line in m.LOGS)
+    assert any("reached at zero" in line for line in m.LOGS)
     link.down = {"10.0.0.9", "zero"}
     with pytest.raises(OSError, match="can't reach the station at 10.0.0.9 or zero:8883"):
         m.connect_station()
+
+
+def test_full_name_first_then_the_ip_fallback(station_link):
+    m, link = station_link
+    cfgm = sys.modules["config"]
+    cfgm.MQTT_HOST, cfgm.MQTT_FALLBACK = "zero.lan.example.net", "10.0.0.9"
+    assert m.station_hosts() == ["zero.lan.example.net", "10.0.0.9", "zero"]
+    link.down = {"zero.lan.example.net"}
+    assert m.connect_station().host == "10.0.0.9"
 
 
 def test_a_refused_login_is_reported_and_not_retried_by_name(station_link):
