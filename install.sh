@@ -801,8 +801,22 @@ setup_firewall() {
   for c in "${nets[@]}"; do
     ufw allow from "$c" to any port "$WEB_PORT" proto tcp >/dev/null
     [[ ${MQTT_MODE:-} == 1 ]] && ufw allow from "$c" to any port 8883 proto tcp >/dev/null
+    # A Lite station's publisher serves Pico firmware updates over HTTP on 8080
+    [[ $ROLE == station && ${SENSOR_SOURCE:-local} == lite ]] \
+      && ufw allow from "$c" to any port 8080 proto tcp >/dev/null
   done
   ufw --force enable >/dev/null
+}
+
+# Upgrades from before firmware updates: open 8080 to the networks that may already reach MQTT.
+open_pico_ota_port() {
+  [[ $ROLE == station && ${SENSOR_SOURCE:-local} == lite ]] || return 0
+  command -v ufw >/dev/null 2>&1 || return 0
+  ufw status 2>/dev/null | grep -q '^Status: active' || return 0
+  local src
+  while read -r src; do
+    ufw allow from "$src" to any port 8080 proto tcp >/dev/null && info "Firewall: Pico updates (port 8080) allowed from $src"
+  done < <(ufw status 2>/dev/null | awk '$1 == "8883/tcp" && $2 == "ALLOW" {print $3}' | sort -u)
 }
 
 setup_cooling() {
@@ -1031,6 +1045,7 @@ upgrade() {
     write_acl
     systemctl restart mosquitto && info "Broker permissions updated (indoor readings)"
   fi
+  open_pico_ota_port
   setup_kiosk
   local mins=$(( (SECONDS - INSTALL_START + 30) / 60 ))
   echo
