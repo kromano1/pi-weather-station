@@ -149,14 +149,16 @@ def test_local_staging_reports_missing_files(tmp_path):
 def test_sanitize_pico_status_accepts_only_expected_value_shapes():
     status = sanitize_status(
         b'{"installed_version":"1.0.0","station_version":"2.0.0",'
-        b'"staged_version":"2.1.0","last_seen":1234,"update_pending":true,"secret":"hidden"}')
+        b'"staged_version":"2.1.0","last_seen":1234,"update_pending":true,"secret":"hidden","rssi":-61}')
     assert status == {
         "installed_version": "1.0.0",
         "station_version": "2.0.0",
         "staged_version": "2.1.0",
         "last_seen": 1234,
         "update_pending": True,
+        "rssi": -61,
     }
+    assert sanitize_status(b'{"rssi": 5}')["rssi"] is None and sanitize_status(b'{"rssi": true}')["rssi"] is None
     assert sanitize_status(b"not-json") is None
 
 

@@ -340,7 +340,8 @@ def test_a_failed_send_still_checks_for_a_firmware_fix_on_usb(fw, monkeypatch, v
     fw.vbus = vbus
     fw.vsys_raw = 65535    # a full battery: on battery it's the failed send that skips the check
     calls = []
-    monkeypatch.setitem(sys.modules, "ota", types.SimpleNamespace(check=lambda host, port: calls.append(host)))
+    monkeypatch.setitem(sys.modules, "ota", types.SimpleNamespace(
+        check=lambda host, port, reboot=True: calls.append(host), fetch_settings=lambda host, port: None))
 
     def no_ca(batch, rssi):
         raise OSError("ca.py missing")
@@ -349,3 +350,83 @@ def test_a_failed_send_still_checks_for_a_firmware_fix_on_usb(fw, monkeypatch, v
     fw.main.run_once()
     assert bool(calls) is checked
     assert "ca.py missing" in fw.main.STATUS["error"]
+
+
+@pytest.fixture
+def station_link(fw, monkeypatch):
+    """main.py with a fake ca.py and MQTT client: hosts listed in `down` can't be reached,
+    and `refuse` makes the broker turn down the login."""
+    m = fw.main
+    cfgm = sys.modules["config"]
+    cfgm.MQTT_HOST, cfgm.MQTT_SERVER_NAME, cfgm.MQTT_USER, cfgm.MQTT_PASSWORD = "10.0.0.9", "zero", "lite", "pw"
+    monkeypatch.setitem(sys.modules, "ca", types.SimpleNamespace(CA="pem"))
+    monkeypatch.setattr(m, "pem_to_der", lambda pem: b"der")
+    link = types.SimpleNamespace(down=set(), refuse=False, tried=[])
+
+    class Client:
+        def __init__(self, cid, host, *a, **kw):
+            self.host = host
+
+        def connect(self):
+            link.tried.append(self.host)
+            if self.host in link.down:
+                raise OSError("ECONNREFUSED")
+            if link.refuse:
+                raise OSError("broker refused the login (code 5)")
+
+        def disconnect(self):
+            pass
+    monkeypatch.setattr(m, "Client", Client)
+    return m, link
+
+
+def test_station_is_found_by_name_when_its_ip_changed(station_link):
+    m, link = station_link
+    link.down = {"10.0.0.9"}
+    assert m.connect_station().host == "zero" and m.STATION["host"] == "zero"
+    assert any("found by name" in line for line in m.LOGS)
+    link.down = {"10.0.0.9", "zero"}
+    with pytest.raises(OSError, match="can't reach the station at 10.0.0.9 or zero:8883"):
+        m.connect_station()
+
+
+def test_a_refused_login_is_reported_and_not_retried_by_name(station_link):
+    m, link = station_link
+    link.refuse = True
+    with pytest.raises(OSError, match="refused the Pico's MQTT login"):
+        m.connect_station()
+    assert link.tried == ["10.0.0.9"]
+
+
+def test_test_connection_button_says_what_happened(station_link, monkeypatch):
+    m, link = station_link
+    wlan = types.SimpleNamespace(isconnected=lambda: True)
+    sys.modules["network"].STA_IF = 0
+    sys.modules["network"].WLAN = lambda kind: wlan
+    ok, msg = m.test_connection()
+    assert ok and "Connected to the station at 10.0.0.9:8883 and logged in as lite" in msg
+    link.refuse = True
+    ok, msg = m.test_connection()
+    assert not ok and "refused" in msg and m.STATUS["error"] == msg
+    wlan.isconnected = lambda: False
+    m.STATUS["mode"] = "setup"
+    ok, msg = m.test_connection()
+    assert not ok and "setup hotspot" in msg
+
+
+def test_settings_from_the_station_are_saved_once(fw, monkeypatch, tmp_path):
+    m = fw.main
+    Path("config.py").write_text("INTERVAL = 300\n")
+    served = {"id": "abc123", "settings": {"INTERVAL": 600, "WIFI_SSID": "x"}}
+    ota = types.SimpleNamespace(fetch_settings=lambda host, port: served, SETTINGS_DONE="settings-applied.txt",
+                                settings_applied=lambda: Path("settings-applied.txt").read_text()
+                                if Path("settings-applied.txt").exists() else "")
+    monkeypatch.setitem(sys.modules, "ota", ota)
+    monkeypatch.syspath_prepend(str(FIRMWARE))
+    monkeypatch.delitem(sys.modules, "webui")   # the real one (the fixture's is a stub)
+    sys.modules["config"].INTERVAL = 300
+    assert m.apply_remote_settings("station") is True
+    assert "INTERVAL = 600" in Path("config.py").read_text()
+    assert Path("settings-applied.txt").read_text() == "abc123"
+    assert any("WIFI_SSID" in line and "ignored" in line for line in m.LOGS)
+    assert m.apply_remote_settings("station") is False      # same id: nothing to do

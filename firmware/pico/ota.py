@@ -6,7 +6,10 @@ import socket
 import machine
 
 VERSION_FILE = "version.txt"
-PROTECTED = ("config.py", "ca.py", "queue.json", "state.json")
+PROTECTED = ("config.py", "ca.py", "queue.json", "state.json", "boot.py")
+PENDING = "ota-pending.json"          # checked by boot.py; main.py removes it after a good wake
+ROLLED_BACK = "ota-rolled-back.json"  # written by boot.py when an update didn't work
+SETTINGS_DONE = "settings-applied.txt"
 
 def current_version():
     try:
@@ -77,20 +80,71 @@ def safe_replace(new_path, target_path):
         pass
     os.rename(new_path, target_path)
 
-def check(host, port=8080, base_path="/pico-ota"):
-    """Check manifest.json on Pi Zero; download, verify SHA-256, swap, and reboot."""
+def rolled_back_version():
+    try:
+        with open(ROLLED_BACK) as f:
+            return str(json.load(f).get("version", ""))
+    except (OSError, ValueError, AttributeError):
+        return ""
+
+
+def confirm():
+    """main.py calls this after a good wake: the update worked. Returns the version
+    if one was just confirmed."""
+    try:
+        with open(PENDING) as f:
+            ver = json.load(f).get("version")
+        os.remove(PENDING)
+        return ver
+    except (OSError, ValueError, AttributeError):
+        return None
+
+
+def fetch_settings(host, port=8080, base_path="/pico-ota"):
+    """Settings staged on the station's page: {"id": ..., "settings": {...}}, or None."""
+    try:
+        raw = _http_get(host, port, base_path + "/settings.json")
+    except OSError as e:
+        if "404" in str(e):
+            return None
+        raise
+    data = json.loads(raw.decode())
+    if not isinstance(data, dict) or not isinstance(data.get("settings"), dict):
+        return None
+    return data
+
+
+def settings_applied():
+    try:
+        with open(SETTINGS_DONE) as f:
+            return f.read().strip()
+    except OSError:
+        return ""
+
+
+def check(host, port=8080, base_path="/pico-ota", reboot=True):
+    """Check manifest.json on the station; download, verify SHA-256 and swap. Returns
+    True when new firmware is in place: the node then needs a restart (done here
+    unless reboot=False, when the caller saves its queue first)."""
     raw = _http_get(host, port, base_path + "/manifest.json")
     manifest = json.loads(raw.decode())
     ver = str(manifest.get("version", "")).strip()
-    if not ver or ver == current_version():
-        return False
+    if not ver or ver == current_version() or ver == rolled_back_version():
+        return False   # (a version that was rolled back isn't tried again)
 
     files = manifest.get("files", {})
     allow_config = manifest.get("overwrite_config") is True
     staged = []
     try:
         for name, expected_sha in files.items():
-            if (name in PROTECTED and not (name == "config.py" and allow_config)) \
+            if name == "boot.py":
+                # The update safety net is installed once, never replaced by an update.
+                try:
+                    os.stat("boot.py")
+                    continue
+                except OSError:
+                    pass
+            elif (name in PROTECTED and not (name == "config.py" and allow_config)) \
                     or "/" in name or not name.endswith(".py"):
                 continue
             tmp = name + ".new"
@@ -103,6 +157,10 @@ def check(host, port=8080, base_path="/pico-ota"):
         if not staged:
             return False
 
+        # boot.py puts the .bak files back if the new firmware doesn't work.
+        with open(PENDING, "w") as f:
+            json.dump({"version": ver, "old_version": current_version(),
+                       "files": [name for _, name in staged], "starts": 0}, f)
         for tmp, name in staged:
             safe_replace(tmp, name)
 
@@ -116,4 +174,6 @@ def check(host, port=8080, base_path="/pico-ota"):
                 pass
         raise
 
-    machine.reset()
+    if reboot:
+        machine.reset()
+    return True

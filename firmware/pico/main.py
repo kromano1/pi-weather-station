@@ -391,6 +391,37 @@ def firmware_version():
         return "0.0.0"
 
 
+def battery_ok_for_updates(v):
+    """Enough charge to download an update: 20 % for either battery type (two lithium
+    AAs never reach the 3.6 V a single Li-ion cell does)."""
+    if v is None:
+        return False
+    pct = battery_percent(v, cfg("BATTERY", "liion"))
+    return pct >= 20 if pct is not None else v >= 3.60
+
+
+def apply_remote_settings(host):
+    """Settings staged on the station's page (interval, offsets, battery, Web UI...).
+    Saved to config.py; returns True if anything changed (the node then restarts)."""
+    import ota
+    data = ota.fetch_settings(host, cfg("OTA_PORT", 8080))
+    if not data:
+        return False
+    sid = str(data.get("id", ""))[:64]
+    if not sid or sid == ota.settings_applied():
+        return False
+    import webui
+    changes, errors = webui.remote_changes(config, data["settings"])
+    for k, why in errors.items():
+        log("setting from the station ignored:", k, why)
+    if changes:
+        webui.write_config("config.py", changes)
+    with open(ota.SETTINGS_DONE, "w") as f:
+        f.write(sid)
+    log("settings from the station applied:", ", ".join(sorted(changes)) or "no changes")
+    return bool(changes)
+
+
 def has_ca():
     try:
         open("ca.py").close()
@@ -399,22 +430,100 @@ def has_ca():
         return False
 
 
-def send(readings, rssi):
+STATION = {"host": None}   # the address that last worked (the saved IP, or the station's name)
+
+
+def station_hosts():
+    """Where to look for the station: the saved address, then (if the router hands the
+    station a new IP) its name, which the router's DNS usually knows."""
+    hosts = [config.MQTT_HOST]
+    name = cfg("MQTT_SERVER_NAME", None)
+    if name and name != config.MQTT_HOST:
+        hosts.append(name)
+    return hosts
+
+
+def connect_station():
+    """A logged-in MQTT client. Raises OSError with a readable reason."""
     try:
         import ca
     except ImportError:
-        raise OSError("ca.py missing on the Pico: on the station run "
-                      "sudo weatherctl lite-ca > ca.py and copy it here")
-    c = Client(cfg("CLIENT_ID", cfg("HOSTNAME", "weather-lite")), config.MQTT_HOST, cfg("MQTT_PORT", 8883),
-               config.MQTT_USER, config.MQTT_PASSWORD, ca_der=pem_to_der(ca.CA),
-               server_name=cfg("MQTT_SERVER_NAME", None))
-    c.connect()
+        raise OSError("ca.py missing on the Pico: upload pico-setup.json from the station's "
+                      "Pico setup (or run sudo weatherctl lite-ca > ca.py there and copy it here)")
+    der = pem_to_der(ca.CA)
+    err = None
+    for host in station_hosts():
+        c = Client(cfg("CLIENT_ID", cfg("HOSTNAME", "weather-lite")), host, cfg("MQTT_PORT", 8883),
+                   config.MQTT_USER, config.MQTT_PASSWORD, ca_der=der,
+                   server_name=cfg("MQTT_SERVER_NAME", None))
+        try:
+            c.connect()
+        except OSError as e:
+            if "refused the login" in str(e):
+                raise OSError("the station refused the Pico's MQTT login: wrong password or user. "
+                              "Upload a new pico-setup.json")
+            err = e   # can't reach this address: try the next one
+            try:
+                c.disconnect()
+            except Exception:
+                pass
+            continue
+        if host != config.MQTT_HOST:
+            log("station found by name:", host, "(its IP changed; reserve it in the router)")
+        STATION["host"] = host
+        return c
+    raise OSError("can't reach the station at %s:%s: %s" % (
+        " or ".join(station_hosts()), cfg("MQTT_PORT", 8883), err))
+
+
+def test_connection():
+    """For the Test connection button: try the station now and say what happened."""
+    try:
+        wlan = network.WLAN(network.STA_IF)
+        on_wifi = wlan.isconnected()
+    except Exception:
+        on_wifi = False
+    if not on_wifi:
+        return False, "Not connected to your Wi-Fi%s, so the station can't be tried." % (
+            " (this is the setup hotspot)" if STATUS["mode"] == "setup" else "")
+    try:
+        connect_station().disconnect()
+    except Exception as e:
+        STATUS["error"] = str(e)
+        return False, str(e)
+    STATUS["error"] = None
+    return True, "Connected to the station at %s:%s and logged in as %s. Readings will go through." % (
+        STATION["host"], cfg("MQTT_PORT", 8883), config.MQTT_USER)
+
+
+def update_report():
+    """What the station's page shows about remote changes: the settings this node has
+    applied, and a firmware update that was rolled back."""
+    out = {}
+    try:
+        import ota
+        sid = ota.settings_applied()
+        if sid:
+            out["settings_id"] = sid[:64]
+        bad = ota.rolled_back_version()
+        if bad:
+            out["rolled_back"] = bad[:64]
+    except Exception:
+        pass
+    return out
+
+
+def send(readings, rssi):
+    c = connect_station()
     sent = 0
     version = firmware_version()
+    extras = update_report()
     try:
         for r in readings:
             r["rssi"] = rssi
             r["firmware_version"] = version
+            if extras:
+                r.update(extras)
             c.publish(config.MQTT_TOPIC, json.dumps(r))
             sent += 1
     finally:
@@ -520,6 +629,7 @@ def run_once():
 
     wlan = None
     sent = 0
+    restart = False
     try:
         try:
             wlan = wifi_up(start, keep_awake=keep_awake)
@@ -546,11 +656,17 @@ def run_once():
                 log("network/send failed:", e)
                 if STATUS["error"] is None:
                     STATUS["error"] = str(e)
-        if cfg("OTA_ENABLED", True) and (ON_USB or (send_ok and v is not None and v >= 3.60)):
+        if cfg("OTA_ENABLED", True) and (ON_USB or (send_ok and battery_ok_for_updates(v))):
+            host = STATION["host"] or config.MQTT_HOST
+            try:
+                restart = apply_remote_settings(host)
+            except Exception as se:
+                log("settings from the station skipped/failed:", se)
             try:
                 import ota
                 log("checking OTA...")
-                ota.check(config.MQTT_HOST, cfg("OTA_PORT", 8080))
+                if ota.check(host, cfg("OTA_PORT", 8080), reboot=False):
+                    restart = True
             except Exception as oe:
                 log("OTA check skipped/failed:", oe)
     except Exception as e:
@@ -574,6 +690,10 @@ def run_once():
     if batch:
         save_queue(batch[sent:])
         log("sent:", sent, "queued:", len(batch) - sent)
+    if restart:   # new firmware or settings: restart now the queue is saved
+        log("restarting to apply the update")
+        time.sleep_ms(200)
+        machine.reset()
     return INTERVAL, wlan
 
 
@@ -587,6 +707,28 @@ def usb_powered():
         return machine.Pin("WL_GPIO2", machine.Pin.IN).value() == 1
     except Exception:
         return False
+
+
+def pending_update():
+    try:
+        open("ota-pending.json").close()
+        return True
+    except OSError:
+        return False
+
+
+def confirm_update():
+    """A wake finished on new firmware: it works, so boot.py has nothing to undo."""
+    try:
+        import ota
+        ver = ota.confirm()
+        if ver:
+            log("firmware", ver, "is working")
+        bad = ota.rolled_back_version()
+        if bad and STATUS["error"] is None:
+            STATUS["error"] = "firmware %s didn't work and was rolled back" % bad
+    except Exception as e:
+        log("update check:", e)
 
 
 def maintenance_mode():
@@ -609,6 +751,13 @@ def main():
         except Exception as e:
             log("error:", e)
             STATUS["error"] = str(e)
+            if pending_update():
+                # New firmware that can't finish a wake: restart, so boot.py counts it
+                # and puts the previous firmware back after a few tries.
+                time.sleep_ms(500)
+                machine.reset()
+        else:
+            confirm_update()
         wait = sleep_ms_until_next(start, seconds)
         awake = webui_awake()
         if not awake:
@@ -625,7 +774,7 @@ def main():
                 config,
                 pw,
                 get_status,
-                actions={"clear_queue": lambda: save_queue([])},
+                actions={"clear_queue": lambda: save_queue([]), "test": test_connection},
             )
         print("Web UI ready at http://%s (user: admin, pass: %s)" % (STATUS["ip"], pw))
         if ON_USB or timed_awake_active(DEBUG, DEBUG_TIMEOUT_MINUTES) or \

@@ -777,21 +777,33 @@ setup_broker() {
     if [[ ${SENSOR_SOURCE:-local} == lite && ! -s $CONF_DIR/lite_password ]]; then
       info "Adding a login for the Lite node, so all MQTT passwords are renewed."
     else
-      ask_yn regen "Create new MQTT passwords? (the display and Lite node will need the new ones)" n
+      ask_yn regen "Create new MQTT passwords? (a separate indoor display will need its new one)" n
     fi
   fi
+  # The Lite node is usually outdoors and can only get a new password by having its
+  # setup file uploaded again, so by default it keeps the one it has.
+  local new_lite=y
+  if [[ $regen == y && ${SENSOR_SOURCE:-local} == lite && -s $CONF_DIR/lite_password ]]; then
+    ask_yn new_lite "Also a new password for the Lite node? (it then needs a new pico-setup.json uploaded)" n
+  fi
   if [[ $regen == y ]]; then
-    local st_pw dp_pw lt_pw
+    local st_pw dp_pw lt_pw ha_line
     st_pw=$(openssl rand -base64 24 | tr -d '/+=')
     dp_pw=$(openssl rand -base64 24 | tr -d '/+=')
     MQTT_PASSWORD=$st_pw
     DISPLAY_MQTT_PASSWORD=$dp_pw
+    # A Home Assistant login made with 'weatherctl exports' is kept (it's already hashed).
+    ha_line=$(grep '^homeassistant:' /etc/mosquitto/weather.passwd 2>/dev/null || true)
     ( umask 077
       printf 'station:%s\ndisplay:%s\n' "$st_pw" "$dp_pw" > /etc/mosquitto/weather.passwd
       if [[ ${SENSOR_SOURCE:-local} == lite ]]; then
-        lt_pw=$(openssl rand -base64 24 | tr -d '/+=')
+        if [[ $new_lite == y ]]; then
+          lt_pw=$(openssl rand -base64 24 | tr -d '/+=')
+          printf '%s' "$lt_pw" > "$CONF_DIR/lite_password"
+        else
+          lt_pw=$(cat "$CONF_DIR/lite_password")
+        fi
         printf 'lite:%s\n' "$lt_pw" >> /etc/mosquitto/weather.passwd
-        printf '%s' "$lt_pw" > "$CONF_DIR/lite_password"
       else
         rm -f "$CONF_DIR/lite_password"
       fi )
@@ -799,6 +811,8 @@ setup_broker() {
     chown root:root /etc/mosquitto/weather.passwd
     chmod 0600 /etc/mosquitto/weather.passwd
     mosquitto_passwd -U /etc/mosquitto/weather.passwd   # hash in place
+    if [[ -n $ha_line ]]; then printf '%s\n' "$ha_line" >> /etc/mosquitto/weather.passwd; fi
+    [[ $new_lite == y ]] || info "The Lite node keeps its password: nothing to change on it."
   fi
   write_acl
   # The broker reads both files as the mosquitto user, and warns unless it owns them.
@@ -1058,11 +1072,13 @@ write_lite_node_files() {
   fi
   chown "$user" "$dir/mqtt-settings.txt" "$dir/ca.py"
   chmod 0600 "$dir/mqtt-settings.txt"
-  info "Saved for the Pico in $dir:"
-  info "  ca.py              copy onto the Pico as it is"
-  info "  mqtt-settings.txt  the MQTT lines for its config.py (or its Settings page):"
-  sed -n 's/^\(MQTT_[A-Z]*\) = /      \1 = /p' "$dir/mqtt-settings.txt"
-  info "Then on the PC the Pico is plugged into:  mpremote cp ca.py config.py :   and reset it."
+  local page=Display; [[ ${LOCAL_DISPLAY:-0} == 1 ]] || page=Account
+  info "To set up the Pico: on the dashboard open $page -> Pico setup, download pico-setup.json,"
+  info "and upload it on the Pico's own page (Upload, then Restart)."
+  info "(By hand instead: $dir has ca.py and mqtt-settings.txt, its config.py lines.)"
+  local ip; ip=$(hostname -I 2>/dev/null | awk '{print $1}')
+  info "Reserve this Pi's address (${ip:-its IP}) in your router (DHCP reservation), so the Pico"
+  info "always finds it. If it changes, the Pico tries the name $(hostname -s) instead."
 }
 
 summary() {

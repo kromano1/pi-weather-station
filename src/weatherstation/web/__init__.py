@@ -93,7 +93,9 @@ def create_app(cfg: WebConfig | None = None, testing: bool = False) -> Flask:
     cstore = ConnectionStore(cfg.state_dir) if cfg.display_mode == "only" else None
     pico_ota_store = None
     lite_station = os.environ.get("SENSOR_SOURCE", "local").strip() == "lite" and cfg.display_mode != "only"
-    if lite_station and cfg.display_mode != "off":
+    if lite_station:   # with or without a Display page (Pico firmware lives on Account then)
+        from ..pico_ota import SETTINGS as PICO_SETTINGS
+        app.jinja_env.globals["pico_settings"] = PICO_SETTINGS
         from ..pico_ota import PicoOTAStore
         firmware_dir = Path(os.environ.get("PICO_FIRMWARE_DIR", "/opt/weather/installer/firmware/pico"))
         pico_ota_store = PicoOTAStore(firmware_dir, cfg.state_dir)
@@ -242,6 +244,22 @@ def create_app(cfg: WebConfig | None = None, testing: bool = False) -> Flask:
             st["pico_ota"] = None
         return st
 
+    def pico_ota_view(fallback=None) -> dict | None:
+        """The Pico's firmware status (from this station's store, or the one a remote
+        station publishes), with a readable last-seen time."""
+        pico_ota = pico_ota_store.status() if pico_ota_store else fallback
+        if pico_ota and isinstance(pico_ota.get("last_seen"), (int, float)):
+            try:
+                pico_ota["last_seen_at"] = datetime.fromtimestamp(
+                    pico_ota["last_seen"]).astimezone().strftime("%Y-%m-%d %H:%M:%S %Z")
+            except (OSError, OverflowError, ValueError):
+                log.warning("Pico firmware status has an invalid last-seen timestamp")
+        return pico_ota
+
+    def pico_back():
+        """Where the Pico setup and firmware forms live on this station."""
+        return url_for("display_page") if dstore is not None else url_for("account") + "#pico-firmware"
+
     def display_view(s, form_errors=(), conn_errors=(), results=None, query="", lookup_error="",
                      status=200):
         st = display_status()
@@ -251,13 +269,7 @@ def create_app(cfg: WebConfig | None = None, testing: bool = False) -> Flask:
         gust = round(s.gust_alert_mph / 2.23694, 1) if metric else s.gust_alert_mph
         frost = round((s.frost_alert_f - 32) * 5 / 9, 1) if metric else s.frost_alert_f
         offset = s.indoor_offset_c if metric else round(s.indoor_offset_c * 9 / 5, 1)
-        pico_ota = pico_ota_store.status() if pico_ota_store else st.get("pico_ota")
-        if pico_ota and isinstance(pico_ota.get("last_seen"), (int, float)):
-            try:
-                pico_ota["last_seen_at"] = datetime.fromtimestamp(
-                    pico_ota["last_seen"]).astimezone().strftime("%Y-%m-%d %H:%M:%S %Z")
-            except (OSError, OverflowError, ValueError):
-                log.warning("Pico firmware status has an invalid last-seen timestamp")
+        pico_ota = pico_ota_view(st.get("pico_ota"))
         return render_template("display.html", s=s, errors=set(form_errors), now_level=level,
                                gust=f"{gust:g}", frost=f"{frost:g}", indoor_offset=f"{offset:g}",
                                levels=display_settings.LEVEL_NAMES,
@@ -331,7 +343,7 @@ def create_app(cfg: WebConfig | None = None, testing: bool = False) -> Flask:
         return save_display(form_changes(request.form), "Saved. The display picks this up within a few seconds.")
 
     def stage_pico_firmware(stage):
-        if dstore is None or pico_ota_store is None:
+        if pico_ota_store is None:
             abort(404)
         check_csrf()
         from ..pico_ota import PicoOTAError
@@ -346,7 +358,7 @@ def create_app(cfg: WebConfig | None = None, testing: bool = False) -> Flask:
             log.info("Pico firmware %s staged by %s", version, session["user"])
             flash("Firmware %s staged. The Pico will download it at its next eligible check-in." % version,
                   "ok")
-        return redirect(url_for("display_page"))
+        return redirect(pico_back())
 
     @app.post("/display/pico-setup")
     @login_required
@@ -357,7 +369,7 @@ def create_app(cfg: WebConfig | None = None, testing: bool = False) -> Flask:
             abort(404)
         check_csrf()
         from .. import lite_setup
-        back = url_for("display_page") if dstore is not None else url_for("account") + "#pico-setup"
+        back = pico_back()
         try:
             setup = lite_setup.build(request.host)
         except lite_setup.LiteSetupError as e:
@@ -366,6 +378,34 @@ def create_app(cfg: WebConfig | None = None, testing: bool = False) -> Flask:
         log.info("Pico setup file downloaded by %s", session["user"])
         return Response(lite_setup.dumps(setup), mimetype="application/json",
                         headers={"Content-Disposition": f'attachment; filename="{lite_setup.FILENAME}"'})
+
+    @app.post("/display/pico-settings")
+    @login_required
+    def display_pico_settings():
+        """Settings for the Pico, which it fetches with its firmware check. Blank = keep."""
+        if pico_ota_store is None:
+            abort(404)
+        check_csrf()
+        from ..pico_ota import SETTINGS, PicoOTAError
+        settings = {}
+        for key, (kind, _lo, _hi, _label) in SETTINGS.items():
+            raw = request.form.get(key, "").strip()
+            if raw == "":
+                continue
+            settings[key] = raw == "1" if kind == "bool" else raw
+        try:
+            if not settings:
+                raise PicoOTAError("Fill in at least one setting to send.")
+            pico_ota_store.stage_settings(settings)
+        except PicoOTAError as e:
+            flash(str(e), "error")
+        except OSError:
+            log.exception("couldn't save the Pico settings")
+            flash("Couldn't save the Pico settings; see the station log for details.", "error")
+        else:
+            log.info("Pico settings staged by %s: %s", session["user"], ", ".join(sorted(settings)))
+            flash("Saved. The Pico picks these up at its next reading (on USB power or 20 % battery).", "ok")
+        return redirect(pico_back().split("#")[0] + "#pico-settings")
 
     @app.post("/display/pico-ota/local")
     @login_required
@@ -394,7 +434,7 @@ def create_app(cfg: WebConfig | None = None, testing: bool = False) -> Flask:
         upload = request.files.get("firmware")
         if upload is None or not upload.filename:
             flash("Choose a firmware ZIP to upload.", "error")
-            return redirect(url_for("display_page"))
+            return redirect(pico_back())
 
         def persist_for_confirmation(raw):
             token = secrets.token_hex(16)
@@ -408,7 +448,7 @@ def create_app(cfg: WebConfig | None = None, testing: bool = False) -> Flask:
                 persist_for_confirmation(raw)
                 flash("This ZIP contains config.py. Nothing was staged; review and confirm below to overwrite the Pico's settings.",
                       "error")
-                return redirect(url_for("display_page"))
+                return redirect(pico_back())
             version = (upload_to_station(cstore.load(), raw) if remote_station
                        else pico_ota_store.stage_upload(raw))
         except PicoOTAConfigConfirmation:
@@ -425,7 +465,7 @@ def create_app(cfg: WebConfig | None = None, testing: bool = False) -> Flask:
             log.info("Pico firmware %s %s by %s", version, action, session["user"])
             flash("Firmware %s staged. The Pico will download it at its next eligible check-in." % version,
                   "ok")
-        return redirect(url_for("display_page"))
+        return redirect(pico_back())
 
     def discard_pending_pico_upload(token):
         if not isinstance(token, str) or len(token) != 32 \
@@ -465,7 +505,7 @@ def create_app(cfg: WebConfig | None = None, testing: bool = False) -> Flask:
             session.pop("pico_ota_pending_upload", None)
             discard_pending_pico_upload(token)
             flash("Upload cancelled; the Pico's config.py was not changed.", "ok")
-            return redirect(url_for("display_page"))
+            return redirect(pico_back())
 
         from ..pico_ota import PicoOTAError, upload_to_station
         try:
@@ -484,7 +524,7 @@ def create_app(cfg: WebConfig | None = None, testing: bool = False) -> Flask:
             log.info("Pico firmware %s %s with config.py by %s", version, action, session["user"])
             flash("Firmware %s staged, including config.py. The Pico will download it at its next eligible check-in." %
                   version, "ok")
-        return redirect(url_for("display_page"))
+        return redirect(pico_back())
 
     def on_this_pi() -> bool:
         """True for the browser running on this Pi itself (the touchscreen kiosk). The web
@@ -651,7 +691,9 @@ def create_app(cfg: WebConfig | None = None, testing: bool = False) -> Flask:
                                upd=updater.status(), upd_log=updater.log_tail(),
                                upd_pending=updater.pending(), upd_busy=updater.busy(),
                                # No Display page on this station: the Pico setup card is here.
-                               pico_setup_on_account=lite_station and dstore is None)
+                               pico_setup_on_account=lite_station and dstore is None,
+                               pico_ota=pico_ota_view() if lite_station and dstore is None else None,
+                               pending_pico_upload=session.get("pico_ota_pending_upload"))
 
     # ---- software updates from GitHub (installed by weather-update.service) -----
     updater = updates.Updater(cfg.state_dir)
@@ -727,8 +769,15 @@ def create_app(cfg: WebConfig | None = None, testing: bool = False) -> Flask:
         inside = db.latest_indoor(conn, max_age=900, now=now)
         if inside:
             inside["age_seconds"] = now - inside["ts"]
+        node = None
+        if pico_ota_store is not None:   # a Lite station: how its Pico is doing
+            st = pico_ota_store.status()
+            seen = st.get("last_seen")
+            node = {"firmware": st.get("installed_version"), "rssi": st.get("rssi"),
+                    "seen_seconds": now - seen if isinstance(seen, int) else None,
+                    "update_pending": st.get("update_pending", False)}
         return jsonify(latest=cur, today=db.summary_since(conn, midnight),
-                       pressure_trend_3h=trend, age_seconds=now - cur["ts"], indoor=inside)
+                       pressure_trend_3h=trend, age_seconds=now - cur["ts"], indoor=inside, node=node)
 
     @app.get("/api/forecast")
     @login_required

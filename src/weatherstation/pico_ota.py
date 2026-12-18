@@ -18,6 +18,8 @@ from pathlib import Path, PurePosixPath
 log = logging.getLogger("weather-pico-ota")
 
 FILES = ("main.py", "webui.py", "ota.py", "bme688.py", "bme280.py", "mqtt_lite.py")
+# Sent when present: the Pico installs boot.py (its update safety net) only if it has none.
+OPTIONAL_FILES = ("boot.py",)
 CONFIG_FILE = "config.py"
 MAX_BUNDLE_BYTES = 2 * 1024 * 1024
 MAX_FILE_BYTES = 512 * 1024
@@ -183,6 +185,10 @@ class PicoOTAStore:
                 files[name] = path.read_bytes()
             except OSError as e:
                 raise PicoOTAError("Couldn't read station firmware file %s." % name) from e
+        for name in OPTIONAL_FILES:
+            path = self.firmware_dir / name
+            if path.is_file() and path.stat().st_size <= MAX_FILE_BYTES:
+                files[name] = path.read_bytes()
         return self._stage(version, files)
 
     def stage_upload(self, raw: bytes, allow_config: bool = False) -> str:
@@ -205,7 +211,7 @@ class PicoOTAStore:
                 if not parts or any(part in ("", ".", "..") for part in parts) or info.filename.startswith("/"):
                     raise PicoOTAError("The ZIP contains an unsafe file path.")
                 name = parts[-1]
-                if name not in FILES and name not in ("version.txt", CONFIG_FILE):
+                if name not in FILES and name not in OPTIONAL_FILES and name not in ("version.txt", CONFIG_FILE):
                     continue
                 if len(parts) > 2:
                     raise PicoOTAError("Firmware files must be at the ZIP root or one folder below it.")
@@ -245,7 +251,7 @@ class PicoOTAStore:
         expected = set(FILES)
         if CONFIG_FILE in files:
             expected.add(CONFIG_FILE)
-        if not _VERSION_RE.fullmatch(version) or set(files) != expected:
+        if not _VERSION_RE.fullmatch(version) or set(files) - set(OPTIONAL_FILES) != expected:
             raise PicoOTAError("The firmware bundle is incomplete or has an invalid version.")
         digest = hashlib.sha256()
         hashes = {}
@@ -272,12 +278,30 @@ class PicoOTAStore:
         os.replace(tmp_pointer, pointer)
         return version
 
+    # ---- settings for the Pico (fetched at its update check, applied to config.py) ----
+    def settings(self) -> dict | None:
+        """{"id": ..., "settings": {...}} staged on the page, or None."""
+        try:
+            data = json.loads((self.root / "settings.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+        return data if isinstance(data, dict) and isinstance(data.get("settings"), dict) else None
+
+    def stage_settings(self, settings: dict) -> str:
+        """Check and save settings for the Pico. Returns their id. Raises PicoOTAError."""
+        clean = validate_settings(settings)
+        sid = hashlib.sha256(json.dumps(clean, sort_keys=True).encode()).hexdigest()[:16]
+        tmp = self.root / "settings.json.new"
+        tmp.write_text(json.dumps({"id": sid, "settings": clean}), encoding="utf-8")
+        os.replace(tmp, self.root / "settings.json")
+        return sid
+
     def manifest(self) -> dict | None:
         bundle = self._active_bundle()
         return bundle[1] if bundle else None
 
     def read_file(self, name: str) -> bytes | None:
-        if name not in FILES and name != CONFIG_FILE:
+        if name not in FILES and name not in OPTIONAL_FILES and name != CONFIG_FILE:
             return None
         bundle = self._active_bundle()
         if bundle is None or name not in bundle[1]["files"]:
@@ -297,6 +321,10 @@ class PicoOTAStore:
         return {
             "installed_version": device.get("version"),
             "last_seen": device.get("last_seen"),
+            "rssi": _rssi(device.get("rssi")),
+            "settings_id": device.get("settings_id"),
+            "staged_settings": self.settings(),
+            "rolled_back": device.get("rolled_back"),
             "station_version": self.bundled_version(),
             "staged_version": staged_version,
             "update_pending": bool(staged_version and staged_version != device.get("version")),
@@ -312,7 +340,7 @@ class PicoOTAStore:
             manifest = json.loads((bundle_dir / "manifest.json").read_text(encoding="utf-8"))
             if (not isinstance(manifest, dict) or not _VERSION_RE.fullmatch(str(manifest.get("version", "")))
                     or not isinstance(manifest.get("files"), dict)
-                    or set(manifest["files"]) not in
+                    or set(manifest["files"]) - set(OPTIONAL_FILES) not in
                     (set(FILES), set(FILES) | {CONFIG_FILE})
                     or (CONFIG_FILE in manifest["files"]) != (manifest.get("overwrite_config") is True)):
                 raise ValueError("invalid manifest")
@@ -323,6 +351,48 @@ class PicoOTAStore:
             raise PicoOTAError("The staged Pico firmware metadata is unreadable.") from e
 
 
+# Settings the station may change on the Pico (the same rules as the Pico's own page;
+# it checks them again). Nothing that could cut it off: no Wi-Fi, address or password.
+SETTINGS = {
+    "INTERVAL": ("int", 60, 86400, "Seconds between readings"),
+    "TEMP_OFFSET": ("float", -20, 20, "Temperature offset (°C)"),
+    "GAS": ("bool", None, None, "Read the gas sensor"),
+    "LOW_BATTERY_SLEEP": ("int", 60, 86400, "Seconds between readings in low-battery mode"),
+    "BATTERY_OFFSET": ("float", -1, 1, "Battery voltage offset (V)"),
+    "WEBUI_ALWAYS_ON": ("bool", None, None, "Keep the Pico's page on while on battery"),
+    "WEBUI_TIMEOUT_MINUTES": ("int", 0, 1440, "…for this many minutes after it restarts (0 = unlimited)"),
+    "DEBUG": ("bool", None, None, "Stay awake on battery (DEBUG)"),
+    "DEBUG_TIMEOUT_MINUTES": ("int", 0, 1440, "Stay-awake timeout (minutes)"),
+}
+
+
+def validate_settings(settings: dict) -> dict:
+    clean = {}
+    for key, value in settings.items():
+        if key not in SETTINGS:
+            raise PicoOTAError("%s can't be set from here." % key)
+        kind, lo, hi, label = SETTINGS[key]
+        if kind == "bool":
+            if not isinstance(value, bool):
+                raise PicoOTAError("%s must be on or off." % label)
+        else:
+            try:
+                value = int(value) if kind == "int" else float(value)
+            except (TypeError, ValueError):
+                raise PicoOTAError("%s must be a number." % label) from None
+            if not lo <= value <= hi:
+                raise PicoOTAError("%s must be between %s and %s." % (label, lo, hi))
+        clean[key] = value
+    return clean
+
+
+def _rssi(value) -> int | None:
+    """A plausible Wi-Fi signal in dBm, or None."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    return int(value) if -120 <= value <= 0 else None
+
+
 def record_device_version(state_dir: Path, payload: bytes) -> str | None:
     try:
         message = json.loads(payload)
@@ -331,9 +401,17 @@ def record_device_version(state_dir: Path, payload: bytes) -> str | None:
     version = message.get("firmware_version") if isinstance(message, dict) else None
     if not isinstance(version, str) or not _VERSION_RE.fullmatch(version):
         return None
+    record = {"version": version, "last_seen": int(time.time())}
+    rssi = _rssi(message.get("rssi"))
+    if rssi is not None:
+        record["rssi"] = rssi   # Wi-Fi signal, for the dashboard
+    for key in ("settings_id", "rolled_back"):   # remote changes it has applied / undone
+        value = message.get(key)
+        if isinstance(value, str) and _VERSION_RE.fullmatch(value):
+            record[key] = value
     path = Path(state_dir) / "pico-status.json"
     tmp = path.with_suffix(".json.new")
-    tmp.write_text(json.dumps({"version": version, "last_seen": int(time.time())}), encoding="utf-8")
+    tmp.write_text(json.dumps(record), encoding="utf-8")
     os.replace(tmp, path)
     return version
 
@@ -354,6 +432,7 @@ def sanitize_status(payload: bytes) -> dict | None:
     status["last_seen"] = (last_seen if isinstance(last_seen, int)
                            and not isinstance(last_seen, bool) and last_seen >= 0 else None)
     status["update_pending"] = message.get("update_pending") is True
+    status["rssi"] = _rssi(message.get("rssi"))
     return status
 
 
@@ -367,6 +446,13 @@ def make_handler(store: PicoOTAStore):
                     self._respond(404, b"")
                 else:
                     self._respond(200, json.dumps(manifest).encode(), "application/json")
+                return
+            if path == _BASE_PATH + "/settings.json":
+                settings = store.settings()
+                if settings is None:
+                    self._respond(404, b"")
+                else:
+                    self._respond(200, json.dumps(settings).encode(), "application/json")
                 return
             prefix = _BASE_PATH + "/"
             name = path[len(prefix):] if path.startswith(prefix) else ""

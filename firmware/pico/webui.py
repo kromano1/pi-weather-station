@@ -314,6 +314,54 @@ def write_config(path, changes):
     os.rename(tmp, path)
 
 
+# ---- settings sent by the station (applied at a firmware-update check) -----------------
+
+# Safe to change from afar: nothing here can cut the node off from Wi-Fi or the station
+# (no Wi-Fi, address, password or update switch).
+REMOTE_KEYS = ("INTERVAL", "SENSOR_ADDRESS", "GAS", "TEMP_OFFSET", "BATTERY", "BATTERY_PIN",
+               "BATTERY_DIVIDER", "BATTERY_OFFSET", "LOW_BATTERY_V", "RESUME_BATTERY_V",
+               "LOW_BATTERY_SLEEP", "WEBUI_ALWAYS_ON", "WEBUI_TIMEOUT_MINUTES", "DEBUG",
+               "DEBUG_TIMEOUT_MINUTES")
+
+
+def remote_changes(config, settings):
+    """(changes, errors) for settings from the station: JSON values, checked with the
+    same rules as this page's form. Unknown keys are reported, never applied."""
+    kinds = dict((f[0], (f[1], f[3])) for f in fields())
+    changes, errors = {}, {}
+    for key, value in settings.items():
+        if key not in REMOTE_KEYS:
+            errors[key] = "can't be set from the station"
+            continue
+        kind, default = kinds[key]
+        try:
+            if kind == "choice":
+                opts = [c[0] for c in CHOICES[key]]
+                if value not in opts:
+                    raise ValueError("not one of the options")
+                val = value
+            elif kind == "bool":
+                if not isinstance(value, bool):
+                    raise ValueError("true or false")
+                val = value
+            elif kind == "auto":
+                val = AUTO if value == "auto" else None if value is None else \
+                    parse_field(key, kind, str(value))
+            else:
+                if isinstance(value, bool) or not isinstance(value, (int, float)):
+                    raise ValueError("a number")
+                val = parse_field(key, kind, str(value))
+        except ValueError as e:
+            errors[key] = str(e)
+            continue
+        if val is AUTO:
+            if hasattr(config, key):
+                changes[key] = AUTO
+        elif not hasattr(config, key) or getattr(config, key) != val:
+            changes[key] = val
+    return changes, errors
+
+
 # ---- setup file from the station (pico-setup.json) and ca.py ---------------------------
 
 SETUP_KEYS = ("MQTT_HOST", "MQTT_PORT", "MQTT_USER", "MQTT_PASSWORD", "MQTT_TOPIC", "MQTT_SERVER_NAME")
@@ -429,6 +477,7 @@ STATUS_PAGE = """<header><span class=dot id=dot></span><h1 id=name>Lite node</h1
 <section class=card><h2>Actions</h2><form method=post action=/action class=row>
 <input type=hidden name=token value="@TOKEN@">
 <button class=p name=do value=reading>Take a reading now</button>
+<button name=do value=test>Test connection</button>
 <button name=do value=clear_queue onclick="return confirm('Delete the readings waiting to be sent?')">Clear queued readings</button>
 <button name=do value=restart onclick="return confirm('Restart the node?')">Restart</button>
 </form><p class=n>While a reading is sent the page may stop updating for a few seconds.</p></section>
@@ -824,6 +873,13 @@ class Server:
         if fn is None:
             respond(conn, 400, "")
             return None
-        fn()
+        result = fn()
+        if what == "test" and result:
+            ok, msg = result
+            respond(conn, 200, page("Connection test",
+                                    '<header><h1>Connection test</h1><a href="/">Status</a></header>'
+                                    '<div class="msg %s">%s</div><p><a href="/">Back to the status page</a></p>'
+                                    % ("good" if ok else "warn", esc(msg))))
+            return None
         respond(conn, 303, "", extra="Location: /\r\n")
         return None

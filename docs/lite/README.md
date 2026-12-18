@@ -210,8 +210,8 @@ Keep the Pi Zero somewhere with good Wi-Fi. The Pico has to reach it, and you'll
    - `BATTERY = "aa2"` for two AAs, or `"liion"` for solar
 3. Copy the firmware files, `version.txt` and `config.py` onto the Pico, with Thonny or mpremote:
    ```bash
-   cd lite-firmware-2.0.6          # or firmware/pico in the repo
-   mpremote cp main.py webui.py ota.py bme688.py bme280.py mqtt_lite.py version.txt config.py :
+   cd lite-firmware-2.0.7          # or firmware/pico in the repo
+   mpremote cp main.py webui.py ota.py boot.py bme688.py bme280.py mqtt_lite.py version.txt config.py :
    ```
 4. Press reset, then give the Pico the station's settings. On your computer:
    1. Open the Pi Zero's dashboard, **Display → Pico setup**, and press **Download pico-setup.json**.
@@ -225,7 +225,23 @@ Keep the Pi Zero somewhere with good Wi-Fi. The Pico has to reach it, and you'll
 
 **Changing files later:** plug the Pico into USB and it stays awake. In Thonny press **Stop** (or Ctrl+C in mpremote) to get the prompt, then copy the new files and press reset. If the Pico is running on the battery when you plug USB in, it notices at its next wake (within 5 minutes); press reset to make it notice straight away.
 
-**Updating firmware from the Display page:** on a Lite station, open **Display → Pico firmware** to stage the station's release or upload a `lite-firmware-<version>.zip`. A separate display-only Pi can upload the same ZIP from its **Display → Pico firmware** section; the Lite station must have the firmware-upload update installed and its MQTT connection working. The Pico downloads a staged update on its next check-in when powered by USB or when its battery is at least 3.60 V. The page shows its reported version and whether an update is pending. Firmware installed before OTA support (without `ota.py`) needs a one-time USB update first; include `ota.py` and `version.txt` as shown above.
+### Once it's mounted outside: everything from the station
+
+After this first setup you never need to plug the Pico into a computer again. On the station's dashboard, **Display** (or **Account** on a full station with a Lite node) has:
+
+- **Pico firmware:** stage the station's release, or upload a `lite-firmware-<version>.zip`. The Pico downloads it at its next reading, on USB power or with its battery at 20 % or more (either battery type), checks every file's SHA-256 and restarts on the new version. A separate display-only Pi can upload the same ZIP from its own **Display → Pico firmware**.
+- **Pico settings:** the reading interval, temperature and battery offsets, the gas sensor, the low-battery interval, and switches to keep the Pico's own page on while it's on battery. The Pico picks them up at the same check and restarts to use them; the card says once it has them. Wi-Fi, the station address and passwords can't be changed from here, so a typo can never cut the Pico off.
+- **Pico setup:** a new `pico-setup.json` if the station's address or the Pico's password ever changes. Upload it on the Pico's page: switch on *Keep the Pico's page on* under Pico settings first if it's on battery.
+
+**If an update goes wrong** the Pico fixes itself: `boot.py` (copied once in step 3, or delivered by the first update) checks new firmware at start-up, and if it won't load, or can't finish a wake in three starts, it puts the previous files back and tells the station, which shows that on the firmware card. A version that was rolled back isn't tried again.
+
+**The dashboard** shows the Pico's battery, Wi-Fi signal, firmware version and when it was last heard, under the battery gauge.
+
+**If the station gets a new IP address** the Pico tries the station's name instead (most routers' DNS knows it). Reserving the station's address in your router (a DHCP reservation) avoids the question altogether.
+
+**Changing your Wi-Fi name or password** is the one thing that needs the Pico's own page: change it there first (Settings, with *Keep the Pico's page on* switched on), then on the router.
+
+Firmware installed before OTA support (without `ota.py`) needs a one-time USB update first; include `ota.py`, `boot.py` and `version.txt` as shown above.
 
 Optional: a jumper from GP22 (pin 29) to GND at power-up stops the firmware from running at all, if you ever need the prompt without it taking readings.
 

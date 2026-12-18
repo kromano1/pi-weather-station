@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+## 2.0.7
+
+Run the Lite node without ever plugging it in once it's mounted outside:
+
+- **Pico settings from the station:** interval, offsets, gas sensor, low-battery interval and keeping the Pico's page on, set on the station's page; the Pico picks them up at its next reading and restarts to use them. Nothing that could cut it off (Wi-Fi, address, passwords) can be changed this way.
+- **Firmware updates fix themselves:** a new `boot.py` puts the previous firmware back if an update won't load or can't finish a wake in three starts, and the station's page says so. Updates install `boot.py` once and never replace it.
+- **Updates on AA batteries:** the Pico updates with its battery at 20 % or more, for either battery type (two lithium AAs never reached the old 3.6 V limit).
+- **Pico firmware and settings on a full station with a Lite node**, on the Account page (no Display page needed).
+- **Pico status on the dashboard:** Wi-Fi signal, firmware version and when it was last heard, under its battery.
+- **Test connection** button on the Pico's page: tries the station straight away and says what failed.
+- The Pico finds the station by name if its saved IP address stops answering.
+- Making new MQTT passwords keeps the Lite node's password unless you ask for a new one, and no longer deletes a Home Assistant login.
+- The installer no longer prints the Pico's password; it points to the setup file and reminds you to reserve the station's IP address.
+- An update or settings change no longer restarts the Pico before its send queue is saved (readings could be sent twice).
+
 ## 2.0.6
 
 - The Pico's status page shows its firmware version, its topic, and whether `ca.py` is installed.

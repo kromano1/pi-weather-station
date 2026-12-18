@@ -313,6 +313,7 @@
     }
 
     // health: a Lite node reports its battery instead of a CPU temperature
+    renderNode(lite ? data.node : null);
     if (lite) {
       // The node sends a percentage worked out for its battery type (Li-ion or AA lithium);
       // older firmware sent only volts, read as a single Li-ion cell.
@@ -345,6 +346,19 @@
       throttleNow(L.throttled) ? "bad" : cpu != null && cpu >= 75 ? "warn" : "good");
 
     renderAlerts(L, age);
+  }
+
+  // The Lite node's signal, firmware and when it was last heard, under its battery.
+  function renderNode(N) {
+    var el = document.getElementById("c-node");
+    if (!el) return;
+    if (!N) { el.hidden = true; return; }
+    var parts = [];
+    if (N.rssi != null) parts.push("Wi-Fi " + N.rssi + " dBm" + (N.rssi < -80 ? " (weak)" : ""));
+    if (N.firmware) parts.push("Firmware " + N.firmware + (N.update_pending ? " (update waiting)" : ""));
+    if (N.seen_seconds != null) parts.push("heard " + (N.seen_seconds < 90 ? "just now" : Math.round(N.seen_seconds / 60) + " min ago"));
+    el.textContent = parts.join(" · ");
+    el.hidden = !parts.length;
   }
 
   function renderAir() {

@@ -17,6 +17,8 @@
 </section>
 
 {% if pico_setup_on_account %}{% include "_pico_setup.html" %}
+{% if pico_ota %}{% include "_pico_firmware.html" %}{% endif %}
+{% include "_pico_confirm.html" %}
 {% endif %}
 <section class="card narrow" id="updates">
   <h2>{{ icon('download') }} Software updates</h2>
