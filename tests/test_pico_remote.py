@@ -236,7 +236,7 @@ def test_account_page_manages_the_pico_without_a_display(lite_no_display, tmp_pa
     assert "Waiting for the Pico to pick these up" in page and 'value="600"' in page
     r = lite_no_display.post("/display/pico-settings", data={"csrf": token, "INTERVAL": "5"},
                              follow_redirects=True)
-    assert "between 60 and 86400" in r.get_data(as_text=True)
+    assert "between 60 and 3600" in r.get_data(as_text=True)
     r = lite_no_display.post("/display/pico-ota/local", data={"csrf": token})
     assert r.headers["Location"].endswith("/account#pico-firmware")
 

@@ -63,6 +63,7 @@ Prices are approximate (US, late 2026). Choose **battery** or **solar**.
 | Adafruit bq25185 USB/DC/solar charger | ~$7 | Option B only. Charges the 18650 from a ~5 V panel; its output powers the Pico |
 | 2 × 100 kΩ resistors | — | Option B only. Battery voltage divider (see wiring) |
 | 18650 holder | ~$2 | Option B only, if the cell from the light has no leads you can reuse |
+| 1N5817 Schottky diode | ~$0.50 | Option A: lets USB be plugged in while the cell is connected without overcharging it (see wiring) |
 
 With **option A** (keep the light's own charger, see wiring) you need none of these three: the solar build is then just the light, about $15. In the solar build the 18650 stays in the panel's own box, so only the Pico goes in the IP65 box.
 
@@ -125,8 +126,10 @@ Without the diode, **take the batteries out before plugging in USB**: the USB su
 
 | From | To |
 |---|---|
-| 18650 holder + tab | Pico VSYS, pin 39 |
+| 18650 holder + tab (through a 1N5817 diode, stripe towards the Pico) | Pico VSYS, pin 39 |
 | 18650 holder − tab | Pico GND, pin 38 |
+
+> **Fit the diode, or never plug in USB while the cell is connected.** USB powers VSYS at about 4.7 V through the Pico's own diode. With the cell wired straight to VSYS, that charges the Li-ion cell with no cut-off at 4.2 V. That overcharges it, which can make it swell or catch fire. The 1N5817 (the same one as the AA build) stops current flowing back into the cell. With it fitted, set `BATTERY_OFFSET = 0.25` in config.py (or on the station's **Pico settings**) to make up for its voltage drop. Without it, unplug the cell before you connect USB.
 
 1. Undo the screws on the back of the panel's box and lift the lid. Take the 18650 out of its holder before you solder anything.
 2. Leave the solar panel's two wires on the light's board. If you've cut them, solder them back.
@@ -134,9 +137,9 @@ Without the diode, **take the batteries out before plugging in USB**: the USB su
 4. Put the cell back. The cable should read about 3.7 V, and stay there with the panel covered and with the on/off switch either way. (Indoors the panel itself only reads about 2 V; it needs sun, about 5–6 V, to charge.)
 5. Cover the tab joints with hot glue or tape, close the box and cut the lamp head off. The lamp cable now carries the battery to the Pico.
 
-Leave `BATTERY_PIN = 29` (the default): VSYS is now the cell itself, so no divider is needed. After a sunny day, check that the cell stops at about 4.2 V. If it climbs past about 4.25 V, the board isn't cutting off the charge: use option B instead.
+Leave `BATTERY_PIN = 29` (the default): VSYS is now the cell (less the diode's drop), so no divider is needed. After a sunny day, check that the cell stops at about 4.2 V. If it climbs past about 4.25 V, the board isn't cutting off the charge: use option B instead.
 
-The Pico now runs from the cell directly, so the board's own low-voltage cutoff (if it had one) no longer protects it. The firmware's low-battery mode below 3.30 V is what slows the drain through a long dark spell.
+The Pico now runs from the cell directly, so the board's own low-voltage cutoff (if it had one) no longer protects it. The firmware's levels take over: one reading an hour below 3.30 V, and everything stopped below 3.00 V (see the notes at the end).
 
 **Solar, option B: bq25185 charger.**
 
@@ -210,7 +213,7 @@ Keep the Pi Zero somewhere with good Wi-Fi. The Pico has to reach it, and you'll
    - `BATTERY = "aa2"` for two AAs, or `"liion"` for solar
 3. Copy the firmware files, `version.txt` and `config.py` onto the Pico, with Thonny or mpremote:
    ```bash
-   cd lite-firmware-2.0.9          # or firmware/pico in the repo
+   cd lite-firmware-2.0.10          # or firmware/pico in the repo
    mpremote cp main.py webui.py ota.py boot.py bme688.py bme280.py mqtt_lite.py version.txt config.py :
    ```
 4. Press reset, then give the Pico the station's settings. On your computer:
@@ -267,5 +270,10 @@ To change batteries, open the box. To service the sensor, pull the shield straig
 - **Gas reading.** The node sends the raw gas resistance, like the full station. Bosch's BSEC air-quality library doesn't run on MicroPython, so there is no IAQ score.
 - **Self-heating.** The BME688's (or BME680's) gas heater runs for 150 ms each reading. At 5-minute intervals this has no measurable effect on temperature. Set `GAS = False` to turn it off anyway.
 - **Indoor display.** It's the same display program as the full build, with the same choice of screens. On a Lite station it skips wind and gusts, shows the node's battery instead (**BATT** on the Rainbow HAT), and waits 15 minutes before showing OLD. Its brightness and night schedule are on the dashboard's **Display** tab.
-- **Low-battery mode (solar build).** Cells taken from cheap lights usually have no protection circuit, and running a Li-ion cell flat damages it. Below 3.30 V the node therefore stops using Wi-Fi, the biggest part of its power use, and only logs a reading once an hour. When the cell is back above 3.50 V it returns to normal and sends what it logged, with the right times. The dashboard shows no new readings meanwhile, which is the sign to check the panel. This slows the drain but can't stop it completely (deep sleep still draws a little). Change the levels with `LOW_BATTERY_V`, `RESUME_BATTERY_V` and `LOW_BATTERY_SLEEP` in config.py. It's off for AA batteries, which can't be damaged that way.
+- **Low-battery mode (solar build).** Cells taken from cheap lights usually have no protection circuit, and running a Li-ion cell flat damages it. Two levels protect it:
+  - **Below 3.30 V** the node takes and sends **one reading an hour** instead of every 5 minutes. Wi-Fi is the biggest part of its power use, so this cuts the drain by about twelve times, and the dashboard keeps showing the battery falling.
+  - **Below 3.00 V** it **stops everything**: no readings, no Wi-Fi, not even its own page. It only wakes once an hour for a moment to check the voltage, which keeps a Li-ion cell from being run into damage (below about 2.5 V).
+  - **Back above 3.50 V** (the panel has charged it) it returns to normal by itself. The dashboard's "No new reading" warning during a stop is the sign to check the panel.
+
+  Deep sleep still draws a little, so a very long dark spell can still run the cell down slowly; a "protected" 18650 (a cut-off circuit built into the cell) adds a hard stop at about 2.5–3.0 V. Change the levels with `LOW_BATTERY_V`, `CUTOFF_V` and `RESUME_BATTERY_V` (on the station's **Pico settings**, or the Pico's own page). Two AA batteries can't be damaged that way, so they have neither level.
 - **Battery percentage.** The node works it out from its voltage using a curve for its battery type. Lithium AAs hold an almost flat voltage until near the end, so their percentage is only a rough guide until it starts to fall.

@@ -35,13 +35,19 @@ def cfg(name, default):
     return getattr(config, name, default)
 
 
-INTERVAL = max(60, int(cfg("INTERVAL", 300)))
+INTERVAL = min(3600, max(60, int(cfg("INTERVAL", 300))))   # deep sleep tops out at ~71 min
 
 _LOW_DEFAULTS = {"liion": (3.30, 3.50), "aa2": (None, None)}
 _low_def = _LOW_DEFAULTS.get(cfg("BATTERY", "liion"), (None, None))
 LOW_BATTERY_V = cfg("LOW_BATTERY_V", _low_def[0])
 RESUME_BATTERY_V = cfg("RESUME_BATTERY_V", _low_def[1] if _low_def[1] else (LOW_BATTERY_V or 0) + 0.2)
-LOW_BATTERY_SLEEP = max(INTERVAL, int(cfg("LOW_BATTERY_SLEEP", 3600)))
+LOW_BATTERY_SLEEP = min(3600, max(INTERVAL, int(cfg("LOW_BATTERY_SLEEP", 3600))))
+# Below CUTOFF_V everything stops (no sensor, Wi-Fi or page) to keep a Li-ion cell
+# from being run flat: the node only wakes to check the voltage. It resumes at
+# RESUME_BATTERY_V. Two AAs can't be damaged that way, so they have no cutoff.
+_CUTOFF_DEFAULTS = {"liion": 3.00}
+CUTOFF_V = cfg("CUTOFF_V", _CUTOFF_DEFAULTS.get(cfg("BATTERY", "liion")))
+CUTOFF_SLEEP = 3600   # deep sleep on the Pico tops out at about 71 minutes
 DEBUG = cfg("DEBUG", False)
 WEBUI_ALWAYS_ON = cfg("WEBUI_ALWAYS_ON", False)
 DEBUG_TIMEOUT_MINUTES = max(0, int(cfg("DEBUG_TIMEOUT_MINUTES", 10)))
@@ -222,6 +228,13 @@ def low_battery(v, was_low):
     return v < (RESUME_BATTERY_V if was_low else LOW_BATTERY_V)
 
 
+def cut_off(v, was_cut):
+    """Below CUTOFF_V (until it's back to RESUME_BATTERY_V): stop everything."""
+    if CUTOFF_V is None or v is None:
+        return False
+    return v < (RESUME_BATTERY_V if was_cut else CUTOFF_V)
+
+
 def startup_window_active():
     return battery_elapsed_ms() < WEBUI_STARTUP_MS
 
@@ -233,6 +246,8 @@ def timed_awake_active(enabled, timeout_minutes):
 def webui_awake():
     if ON_USB:
         return True
+    if STATUS.get("cut_off"):
+        return False   # the cell is nearly flat: not even the start-up window
     startup = startup_window_active()
     if STATUS["low_battery"]:
         return startup
@@ -602,6 +617,34 @@ def run_once():
     reading = {}
     STATUS["error"] = None
 
+    # The battery first: below the cutoff nothing else runs.
+    global ON_USB
+    v = None if (ON_USB and cfg("BATTERY_PIN", 29) == 29) else battery_volts()
+    ON_USB = usb_powered()
+    if ON_USB and cfg("BATTERY_PIN", 29) == 29:
+        v = None
+
+    queue = load_queue()
+    for q in queue:
+        q["age"] = q.get("age", 0) + slept
+
+    cut = cut_off(v, state.get("cut", False)) if not ON_USB else False
+    STATUS["cut_off"] = cut
+    if cut != state.get("cut", False):
+        log("battery cutoff:", "on, everything stopped" if cut else "off", v)
+    if cut:
+        STATUS["low_battery"] = True
+        STATUS["error"] = "battery %.2f V: below %.2f V, stopped until it's back to %.2f V" % (
+            v, CUTOFF_V, RESUME_BATTERY_V)
+        if queue:
+            save_queue(queue)   # keep their ages right for when it resumes
+        cut_state = {"low": True, "cut": True, "slept": CUTOFF_SLEEP}
+        if "battery_elapsed_ms" in state:
+            cut_state["battery_elapsed_ms"] = state["battery_elapsed_ms"]
+        if state != cut_state:
+            save_state(cut_state)
+        return CUTOFF_SLEEP, None
+
     try:
         reading.update(read_sensor())
         STATUS["reading_ms"] = ticks_ms()
@@ -610,11 +653,6 @@ def run_once():
         STATUS["error"] = "sensor: %s" % e
         reading["error"] = "sensor"
 
-    global ON_USB
-    v = None if (ON_USB and cfg("BATTERY_PIN", 29) == 29) else battery_volts()
-    ON_USB = usb_powered()
-    if ON_USB and cfg("BATTERY_PIN", 29) == 29:
-        v = None
     if v is not None:
         reading["battery_v"] = v
         pct = battery_percent(v, cfg("BATTERY", "liion"))
@@ -622,10 +660,6 @@ def run_once():
             reading["battery_pct"] = pct
     reading["age"] = 0
     STATUS["reading"] = reading
-
-    queue = load_queue()
-    for q in queue:
-        q["age"] = q.get("age", 0) + slept
     batch = queue + ([reading] if "temp_c" in reading else [])
 
     low = low_battery(v, state.get("low", False)) if not ON_USB else False
@@ -633,15 +667,13 @@ def run_once():
     if low != state.get("low", False):
         log("low-battery mode:", "on" if low else "off", v)
     if low:
+        # One reading an hour, still sent, so the dashboard keeps showing the battery.
         save_queue(batch)
         low_state = {"low": True, "slept": LOW_BATTERY_SLEEP}
         if "battery_elapsed_ms" in state:
             low_state["battery_elapsed_ms"] = state["battery_elapsed_ms"]
         if state != low_state:
             save_state(low_state)
-        if not startup_window_active():
-            return LOW_BATTERY_SLEEP, None
-        batch = []  # Offer a short troubleshooting window without sending while low.
     else:
         normal_state = {"low": False, "slept": INTERVAL}
         if "battery_elapsed_ms" in state:
@@ -649,9 +681,10 @@ def run_once():
         if state != normal_state:
             save_state(normal_state)
 
+    interval = LOW_BATTERY_SLEEP if low else INTERVAL
     keep_awake = webui_awake()
     if not batch and not keep_awake:
-        return INTERVAL, None
+        return interval, None
 
     wlan = None
     sent = 0
@@ -720,7 +753,7 @@ def run_once():
         log("restarting to apply the update")
         time.sleep_ms(200)
         machine.reset()
-    return INTERVAL, wlan
+    return interval, wlan
 
 
 def sleep_ms_until_next(start, seconds):

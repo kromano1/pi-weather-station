@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 2.0.10
+
+- **Li-ion cell protection:** below 3.30 V the Pico now still *sends* one reading an hour (it only logged them, so the dashboard went blank), and below 3.00 V (`CUTOFF_V`) it stops everything, with no readings, Wi-Fi or page, until the cell is back to 3.50 V. The three levels can be set from the station's Pico settings. AA batteries have no cutoff.
+- The reading interval and the low-battery interval are capped at an hour: deep sleep on the Pico can't go past about 71 minutes.
+- Lite guide, solar option A: wire the 18650 to VSYS through a 1N5817 diode. Without it, plugging in USB while the cell is connected charges the Li-ion cell from USB with no cut-off (a fire risk). The guide only warned about this for the AA build.
+
 ## 2.0.9
 
 - **The Pico never downgrades.** A Pico whose files were copied without `version.txt` looked like 0.0.0, so it installed the older firmware a station running older software offered. Updates are now accepted only when newer, the firmware carries its own version (in `ota.py`) for when `version.txt` is missing, and `firmware/pico/version.txt` is in the repository, so copying the folder brings it.

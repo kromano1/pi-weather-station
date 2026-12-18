@@ -65,7 +65,7 @@ SECTIONS = (
         ("NTP_HOST", "addr", "Time server", "pool.ntp.org", ""),
     )),
     ("Readings", (
-        ("INTERVAL", "int", "Seconds between readings", 300, "60 or more"),
+        ("INTERVAL", "int", "Seconds between readings", 300, "60 to 3600"),
         ("SENSOR_ADDRESS", "choice", "Sensor address", None, ""),
         ("GAS", "bool", "Read the gas sensor (BME688 / BME680)", True, ""),
         ("TEMP_OFFSET", "float", "Temperature offset (°C)", 0.0, "Added to every reading"),
@@ -77,6 +77,7 @@ SECTIONS = (
         ("BATTERY_OFFSET", "float", "Voltage offset (V)", 0.0, "To match a multimeter"),
         ("LOW_BATTERY_V", "auto", "Low-battery mode below (V)", None, "Blank: the default for the battery; off: never"),
         ("RESUME_BATTERY_V", "auto", "Back to normal at (V)", None, "Blank: the default"),
+        ("CUTOFF_V", "auto", "Stop everything below (V)", None, "Protects the cell: no readings or Wi-Fi until it's back to normal. Blank: 3.00 for Li-ion, off for AA"),
         ("LOW_BATTERY_SLEEP", "int", "Seconds between readings in low-battery mode", 3600, ""),
     )),
     ("Updates & Access", (
@@ -98,11 +99,12 @@ CHOICES = {
 }
 
 LIMITS = {
-    "MQTT_PORT": (1, 65535), "OTA_PORT": (1, 65535), "INTERVAL": (60, 86400),
-    "LOW_BATTERY_SLEEP": (60, 86400), "WEBUI_TIMEOUT_MINUTES": (0, 1440),
+    # Deep sleep on the Pico tops out at about 71 minutes: an hour at most.
+    "MQTT_PORT": (1, 65535), "OTA_PORT": (1, 65535), "INTERVAL": (60, 3600),
+    "LOW_BATTERY_SLEEP": (60, 3600), "WEBUI_TIMEOUT_MINUTES": (0, 1440),
     "DEBUG_TIMEOUT_MINUTES": (0, 1440),
     "TEMP_OFFSET": (-20, 20), "BATTERY_DIVIDER": (1, 20), "BATTERY_OFFSET": (-1, 1),
-    "LOW_BATTERY_V": (1.5, 4.5), "RESUME_BATTERY_V": (1.5, 4.5),
+    "LOW_BATTERY_V": (1.5, 4.5), "RESUME_BATTERY_V": (1.5, 4.5), "CUTOFF_V": (1.5, 4.5),
 }
 
 
@@ -321,7 +323,7 @@ def write_config(path, changes):
 # Safe to change from afar: nothing here can cut the node off from Wi-Fi or the station
 # (no Wi-Fi, address, password or update switch).
 REMOTE_KEYS = ("INTERVAL", "SENSOR_ADDRESS", "GAS", "TEMP_OFFSET", "BATTERY", "BATTERY_PIN",
-               "BATTERY_DIVIDER", "BATTERY_OFFSET", "LOW_BATTERY_V", "RESUME_BATTERY_V",
+               "BATTERY_DIVIDER", "BATTERY_OFFSET", "LOW_BATTERY_V", "RESUME_BATTERY_V", "CUTOFF_V",
                "LOW_BATTERY_SLEEP", "WEBUI_ALWAYS_ON", "WEBUI_TIMEOUT_MINUTES", "DEBUG",
                "DEBUG_TIMEOUT_MINUTES")
 

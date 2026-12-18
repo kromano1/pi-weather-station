@@ -9,7 +9,7 @@ VERSION_FILE = "version.txt"
 # This firmware's own version, for a Pico whose version.txt went missing (e.g. files
 # copied without it): without it the node would look like 0.0.0 and accept any update,
 # even an older one. Kept equal to VERSION by the tests.
-FIRMWARE_VERSION = "2.0.9"
+FIRMWARE_VERSION = "2.0.10"
 PROTECTED = ("config.py", "ca.py", "queue.json", "state.json", "boot.py")
 PENDING = "ota-pending.json"          # checked by boot.py; main.py removes it after a good wake
 ROLLED_BACK = "ota-rolled-back.json"  # written by boot.py when an update didn't work

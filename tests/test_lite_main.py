@@ -470,3 +470,42 @@ def test_short_and_full_names_both_work(station_link, monkeypatch):
     cfgm.MQTT_HOST = "10.0.0.9"
     m.connect_station()
     assert names[-1] == ("10.0.0.9", "10.0.0.9")
+
+
+def volts(v):
+    """The ADC reading for a cell at v on VSYS (GPIO29 reads VSYS / 3)."""
+    return int(v / (3 * 3.3) * 65535)
+
+
+def test_low_battery_mode_still_sends_one_reading_an_hour(fw):
+    fw.now_ms = fw.main.WEBUI_STARTUP_MS            # past the start-up window
+    fw.vsys_raw = volts(3.2)
+    seconds, _ = fw.main.run_once()
+    assert seconds == 3600 and fw.sent, "sends, then sleeps an hour"
+    assert fw.sent[-1][-1]["battery_v"] < 3.3
+    assert fw.main.load_state()["low"] is True and not fw.main.webui_awake()
+
+
+def test_below_the_cutoff_everything_stops_until_the_cell_recovers(fw, monkeypatch):
+    fw.now_ms = 0                                   # even inside the start-up window
+    readings = []
+    monkeypatch.setattr(fw.main, "read_sensor", lambda: readings.append(1) or {"temp_c": 5.0})
+    fw.vsys_raw = volts(2.9)
+    seconds, wlan = fw.main.run_once()
+    assert (seconds, wlan) == (3600, None) and not fw.sent and not readings
+    assert fw.main.load_state()["cut"] is True and fw.main.webui_awake() is False
+    assert "below 3.00 V" in fw.main.STATUS["error"]
+    fw.vsys_raw = volts(3.4)                        # recovering, not yet at the 3.50 V resume level
+    assert fw.main.run_once()[0] == 3600 and not fw.sent and not readings
+    fw.vsys_raw = volts(3.6)                        # back: normal readings again
+    seconds, _ = fw.main.run_once()
+    assert seconds == 300 and fw.sent and readings
+    assert not fw.main.load_state().get("cut")
+
+
+def test_two_aas_have_no_cutoff(fw, monkeypatch):
+    monkeypatch.setattr(fw.main, "CUTOFF_V", None)  # BATTERY = "aa2"
+    fw.now_ms = fw.main.WEBUI_STARTUP_MS
+    fw.vsys_raw = volts(2.4)
+    fw.main.run_once()
+    assert not fw.main.load_state().get("cut")

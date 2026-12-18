@@ -354,10 +354,13 @@ class PicoOTAStore:
 # Settings the station may change on the Pico (the same rules as the Pico's own page;
 # it checks them again). Nothing that could cut it off: no Wi-Fi, address or password.
 SETTINGS = {
-    "INTERVAL": ("int", 60, 86400, "Seconds between readings"),
+    "INTERVAL": ("int", 60, 3600, "Seconds between readings"),
     "TEMP_OFFSET": ("float", -20, 20, "Temperature offset (°C)"),
     "GAS": ("bool", None, None, "Read the gas sensor"),
-    "LOW_BATTERY_SLEEP": ("int", 60, 86400, "Seconds between readings in low-battery mode"),
+    "LOW_BATTERY_V": ("float", 2.5, 4.2, "Low-battery mode below (V): one reading an hour"),
+    "RESUME_BATTERY_V": ("float", 2.5, 4.2, "Back to normal at (V)"),
+    "CUTOFF_V": ("float", 2.5, 4.2, "Stop everything below (V), to protect the cell"),
+    "LOW_BATTERY_SLEEP": ("int", 60, 3600, "Seconds between readings in low-battery mode"),
     "BATTERY_OFFSET": ("float", -1, 1, "Battery voltage offset (V)"),
     "WEBUI_ALWAYS_ON": ("bool", None, None, "Keep the Pico's page on while on battery"),
     "WEBUI_TIMEOUT_MINUTES": ("int", 0, 1440, "…for this many minutes after it restarts (0 = unlimited)"),
