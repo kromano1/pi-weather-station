@@ -41,7 +41,7 @@ from flask import (
     url_for,
 )
 
-from .. import __version__, db, display_settings, fallback, forecast, ui_prefs
+from .. import __version__, db, display_settings, fallback, forecast, ui_prefs, updates
 from ..auth import AuthStore, LoginLimiter, load_or_create_secret, validate_password
 from ..config import WebConfig, read_credential
 from ..display_connection import ConnectionStore
@@ -100,7 +100,7 @@ def create_app(cfg: WebConfig | None = None, testing: bool = False) -> Flask:
     DISPLAY_ONLY_PAGES = {"login", "login_post", "logout", "dashboard", "display_page", "display_save",
                           "display_reset", "display_lookup", "display_status_part", "display_location", "display_connection",
                           "display_connection_reset", "display_pico_ota_upload", "display_pico_ota_confirm",
-                          "kiosk", "kiosk_data", "account", "change_password",
+                          "kiosk", "kiosk_data", "account", "change_password", "updates_check", "updates_install",
                           "healthz", "static"}
     metrics_token = read_credential("metrics_token") if os.environ.get("METRICS_ENABLED") == "1" else ""
     if metrics_token and len(metrics_token) < 16:
@@ -624,7 +624,51 @@ def create_app(cfg: WebConfig | None = None, testing: bool = False) -> Flask:
     @app.get("/account")
     @login_required
     def account():
-        return render_template("account.html", user=session["user"])
+        latest = update_check.get("latest")
+        return render_template("account.html", user=session["user"], installed=__version__,
+                               latest=latest, checked=update_check.get("checked"),
+                               newer=bool(latest and updates.is_newer(latest["version"], __version__)),
+                               upd=updater.status(), upd_log=updater.log_tail(),
+                               upd_pending=updater.pending(), upd_busy=updater.busy())
+
+    # ---- software updates from GitHub (installed by weather-update.service) -----
+    updater = updates.Updater(cfg.state_dir)
+    update_check: dict = {}   # last "Check for updates" result (one worker, so in memory)
+
+    @app.post("/account/updates/check")
+    @login_required
+    def updates_check():
+        check_csrf()
+        try:
+            latest = updates.latest_release()
+        except OSError as e:
+            flash(f"Couldn't check for updates: {e}.", "error")
+            return redirect(url_for("account") + "#updates")
+        update_check.update(latest=latest, checked=int(time.time()))
+        if updates.is_newer(latest["version"], __version__):
+            flash(f"Version {latest['version']} is available.", "ok")
+        else:
+            flash(f"You're up to date ({__version__} is the latest release).", "ok")
+        return redirect(url_for("account") + "#updates")
+
+    @app.post("/account/updates/install")
+    @login_required
+    def updates_install():
+        check_csrf()
+        version = request.form.get("version", "")
+        latest = update_check.get("latest")
+        # Only the release just checked (and shown) can be installed.
+        if not latest or version != latest["version"]:
+            flash("Check for updates first.", "error")
+            return redirect(url_for("account") + "#updates")
+        try:
+            updater.request(version)
+        except ValueError as e:
+            flash(f"Can't start the update: {e}.", "error")
+            return redirect(url_for("account") + "#updates")
+        log.info("update to %s requested from the web page", version)
+        flash(f"Updating to {version}. The page restarts during the update; reload it in a few minutes.", "ok")
+        return redirect(url_for("account") + "#updates")
 
     @app.post("/account/password")
     @login_required

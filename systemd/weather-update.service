@@ -1,0 +1,16 @@
+[Unit]
+Description=Weather station software update from GitHub (requested on the web page)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+# Takes only a version number from the request; the code comes from this project's
+# GitHub releases and must match the release's SHA-256 checksum. Runs install.sh
+# --upgrade, so it needs root (no hardening beyond what the installer itself does).
+ExecStart=/usr/local/sbin/weatherctl update --from-web
+# Progress for the web page: root-owned, world-readable, outside weather-web's own folder.
+StateDirectory=weather-update
+StateDirectoryMode=0755
+# A Pi Zero can take half an hour to install the Python libraries.
+TimeoutStartSec=3h

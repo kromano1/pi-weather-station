@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% from "_icons.html" import icon %}
 {% block title %}Account · {{ station_name }}{% endblock %}
+{% block head %}{% if upd_busy %}<meta http-equiv="refresh" content="15">{% endif %}{% endblock %}
 {% block content %}
 <section class="card narrow">
   <h1>Account</h1>
@@ -13,5 +14,46 @@
     <label>Repeat new password <input name="confirm" type="password" autocomplete="new-password" required minlength="12" maxlength="256"></label>
     <button type="submit">Change password</button>
   </form>
+</section>
+
+<section class="card narrow" id="updates">
+  <h2>{{ icon('download') }} Software updates</h2>
+  <p>Installed version: <strong>{{ installed }}</strong>{% if latest %} · Latest release: <strong>{{ latest.version }}</strong>{% endif %}</p>
+
+  {% if upd_pending %}
+  <p role="status">Update requested; starting in a moment. This page refreshes by itself.</p>
+  {% elif upd and upd.state == 'running' %}
+  <p role="status"><strong>Updating to {{ upd.version }}:</strong> {{ upd.message }} This page refreshes by itself; it may be unreachable for a minute while the services restart.</p>
+  {% elif upd and upd.state == 'failed' %}
+  <p class="flash error" role="status">{{ icon('alert') }}<span>Update{% if upd.version %} to {{ upd.version }}{% endif %} failed: {{ upd.message }} The station keeps running the installed version.</span></p>
+  {% elif upd and upd.state == 'done' %}
+  <p class="muted">Last update: {{ upd.message }}{% if upd.time %} ({{ upd.time|ago }}){% endif %}</p>
+  {% endif %}
+
+  {% if (upd_busy or (upd and upd.state == 'failed')) and upd_log %}
+  <details{% if upd and upd.state == 'failed' %} open{% endif %}>
+    <summary>Update log</summary>
+    <pre class="update-log">{{ upd_log }}</pre>
+  </details>
+  {% endif %}
+
+  {% if not upd_busy %}
+    {% if newer %}
+    <p>Version <strong>{{ latest.version }}</strong> is available. <a href="{{ latest.url }}" target="_blank" rel="noopener noreferrer">Release page</a></p>
+    {% if latest.notes %}<details><summary>What's new</summary><pre class="update-log">{{ latest.notes }}</pre></details>{% endif %}
+    <form method="post" action="{{ url_for('updates_install') }}">
+      <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+      <input type="hidden" name="version" value="{{ latest.version }}">
+      <button type="submit">{{ icon('download') }}<span>Install {{ latest.version }}</span></button>
+    </form>
+    <p class="muted">Downloads the release from GitHub, checks its SHA-256 checksum, then runs the installer's upgrade: settings, passwords, certificates and data are kept. The page restarts during the update; on a Pi Zero it takes 10-30 minutes.</p>
+    {% endif %}
+    <form method="post" action="{{ url_for('updates_check') }}">
+      <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+      <button type="submit" class="ghost">{{ icon('globe') }}<span>Check for updates</span></button>
+      {% if checked %}<span class="muted">Checked {{ checked|ago }}</span>{% endif %}
+    </form>
+  {% endif %}
+  <p class="muted">Or on the Pi: <code>sudo weatherctl update</code></p>
 </section>
 {% endblock %}

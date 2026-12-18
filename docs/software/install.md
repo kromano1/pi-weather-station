@@ -142,7 +142,9 @@ Optional extras, on the station:
 
 ## Updating
 
-Get the new version, then upgrade without any questions:
+**From the web page:** open **Account → Software updates**, press **Check for updates**, then **Install**. It downloads the release from GitHub, checks its SHA-256 checksum and runs the upgrade below; the page shows progress and refreshes by itself (it's unreachable for a minute while the services restart). `sudo weatherctl update` does the same from the command line. This works from the first version that has it onward; an older install needs one update by hand first.
+
+**By hand:** get the new version, then upgrade without any questions:
 
 ```bash
 cd pi-weather-station

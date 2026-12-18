@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Software updates from the web page: **Account → Software updates** checks GitHub for the latest release and installs it (download, SHA-256 check, `install.sh --upgrade`) through a root-only `weather-update` service; the web service itself stays unprivileged. Also `sudo weatherctl update`.
+
 - With ufw on, a Lite station now also opens port 8080 so the Pico can download firmware updates; `--upgrade` adds the rule for the networks already allowed to reach MQTT.
 - The Pico now says how to fix a missing `ca.py` instead of reporting "no module named 'ca'".
 - `weatherctl reconfigure` no longer fails at "Copying the software" (it deleted the installer copy it was running from).

@@ -1000,7 +1000,13 @@ install_units() {
   else
     rm -f "$dropin"
   fi
+  # Updates requested on the web page (both roles). Only the watcher is (re)started:
+  # weather-update.service itself may be what's running this upgrade.
+  install -m 0644 "$SRC_DIR/systemd/weather-update.service" "$SRC_DIR/systemd/weather-update.path" \
+    /etc/systemd/system/
   systemctl daemon-reload
+  systemctl enable weather-update.path >/dev/null 2>&1
+  systemctl restart weather-update.path
   for u in "${units[@]}"; do
     systemctl enable "$u" >/dev/null 2>&1
     systemctl restart "$u"

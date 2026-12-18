@@ -1,0 +1,11 @@
+[Unit]
+Description=Watch for a software update requested on the web page
+
+[Path]
+# weather-web (unprivileged) writes this file; weather-update.service (root) reads and
+# removes it, then downloads, checks and installs that release from GitHub.
+PathExists=/var/lib/weather/update-request
+Unit=weather-update.service
+
+[Install]
+WantedBy=multi-user.target

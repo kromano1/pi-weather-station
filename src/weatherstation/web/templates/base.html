@@ -8,6 +8,7 @@
 <title>{% block title %}{{ station_name }}{% endblock %}</title>
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+{% block head %}{% endblock %}
 </head>
 <body data-accent="{{ ui.accent }}" data-bg="{{ ui.background }}" data-density="{{ ui.density }}" {% block body_attrs %}{% endblock %}>
 <div class="backdrop" aria-hidden="true"></div>

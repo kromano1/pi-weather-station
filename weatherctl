@@ -45,6 +45,7 @@ Usage: sudo weatherctl COMMAND
   reconfigure         Re-run the installer prompts; data is kept
   uninstall [--purge] Remove the software (--purge also deletes data and settings)
   version             Show the installed version
+  update [VERSION]    Download the latest (or that) release from GitHub, check it and upgrade
 EOF
 }
 
@@ -177,7 +178,7 @@ cmd_uninstall() {
   read -r -p "Remove Pi Weather Station$([[ $purge == y ]] && echo ', including all data and settings')? [y/N]: " ans
   [[ ${ans,,} == y ]] || { echo "Cancelled."; exit 0; }
   for u in weather-publisher weather-lite weather-web weather-uploader weather-forecast weather-display weather-nas-export.timer \
-           weather-nas-export mnt-weathernas.automount mnt-weathernas.mount; do
+           weather-nas-export weather-update.path weather-update mnt-weathernas.automount mnt-weathernas.mount; do
     systemctl disable --now "$u" 2>/dev/null || true
     if [[ $u == *.* ]]; then rm -f "/etc/systemd/system/$u"; else rm -f "/etc/systemd/system/$u.service"; fi
   done
@@ -198,7 +199,7 @@ cmd_uninstall() {
   fi
   rm -rf "$APP_DIR"
   if [[ $purge == y ]]; then
-    rm -rf /etc/weather "$STATE_DIR"
+    rm -rf /etc/weather "$STATE_DIR" /var/lib/weather-update
     userdel weather 2>/dev/null || true
     echo "Removed, including data and settings."
   else
@@ -208,6 +209,85 @@ cmd_uninstall() {
 }
 
 cmd_version() { cat "$APP_DIR/installer/VERSION" 2>/dev/null || echo unknown; }
+
+# ---- updates from GitHub releases ---------------------------------------------
+REPO=kromano1/pi-weather-station
+UPDATE_DIR=/var/lib/weather-update     # root-owned; the web page reads status.json and update.log
+RE_VERSION='^[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}$'
+
+# update_status STATE VERSION MESSAGE: progress for the web page (written atomically)
+update_status() {
+  local tmp; tmp=$(mktemp "$UPDATE_DIR/.status.XXXXXX")
+  python3 - "$1" "$2" "$3" "$(cmd_version)" > "$tmp" <<'PY'
+import json, sys, time
+state, version, message, installed = sys.argv[1:5]
+print(json.dumps({"state": state, "version": version, "message": message,
+                  "installed": installed, "time": int(time.time())}))
+PY
+  chmod 0644 "$tmp"
+  mv -f "$tmp" "$UPDATE_DIR/status.json"
+}
+
+update_log() { printf '%s %s\n' "$(date '+%F %T')" "$*" | tee -a "$UPDATE_DIR/update.log"; }
+
+update_fail() { update_status failed "${2-}" "$1"; update_log "FAILED: $1"; exit 1; }
+
+# version_newer A B: is A a later version than B?
+version_newer() { [[ $1 != "$2" && $(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -n 1) == "$1" ]]; }
+
+cmd_update() {
+  local want=${1:-latest} cur tmp name base
+  install -d -m 0755 -o root -g root "$UPDATE_DIR"
+  if [[ $want == --from-web ]]; then
+    # Written by the unprivileged web service: read it with that user's rights (so a
+    # symlink can't point root at another file), keep only a version number, remove it.
+    want=$(runuser -u weather -- head -c 16 "$STATE_DIR/update-request" 2>/dev/null | tr -cd '0-9.' || true)
+    rm -f "$STATE_DIR/update-request"
+  fi
+  : > "$UPDATE_DIR/update.log"
+  chown root:weather "$UPDATE_DIR/update.log" 2>/dev/null || true
+  chmod 0640 "$UPDATE_DIR/update.log"
+  cur=$(cmd_version)
+  update_status running "$want" "Checking GitHub for the release..."
+  if [[ $want == latest ]]; then
+    want=$(curl -fsSL --max-time 30 -H 'Accept: application/vnd.github+json' \
+             "https://api.github.com/repos/$REPO/releases/latest" \
+           | python3 -c 'import json, sys; print(str(json.load(sys.stdin)["tag_name"]).lstrip("v"))' 2>/dev/null) \
+      || update_fail "Couldn't reach GitHub to find the latest release."
+  fi
+  [[ $want =~ $RE_VERSION ]] || update_fail "That isn't a release version number."
+  if ! version_newer "$want" "$cur"; then
+    update_status current "$want" "Already up to date ($cur)."
+    update_log "Already up to date ($cur); nothing to do."
+    return 0
+  fi
+  update_log "Updating $cur -> $want"
+  name="pi-weather-station-$want"
+  base="https://github.com/$REPO/releases/download/v$want"
+  tmp=$(mktemp -d /var/tmp/weather-update.XXXXXX)
+  update_status running "$want" "Downloading $want..."
+  if ! { curl -fsSL --max-time 600 -o "$tmp/$name.tar.gz" "$base/$name.tar.gz" \
+         && curl -fsSL --max-time 60 -o "$tmp/$name.tar.gz.sha256" "$base/$name.tar.gz.sha256"; }; then
+    rm -rf "$tmp"; update_fail "Couldn't download release $want from GitHub." "$want"
+  fi
+  if ! ( cd "$tmp" && sha256sum --check --status "$name.tar.gz.sha256" ); then
+    rm -rf "$tmp"; update_fail "The download didn't match its checksum; nothing was installed." "$want"
+  fi
+  if ! { tar -xzf "$tmp/$name.tar.gz" -C "$tmp" --no-same-owner \
+         && [[ -f $tmp/$name/install.sh && $(cat "$tmp/$name/VERSION" 2>/dev/null) == "$want" ]]; }; then
+    rm -rf "$tmp"; update_fail "The release archive isn't what was expected; nothing was installed." "$want"
+  fi
+  update_status running "$want" "Installing $want. The web page restarts during this; on a Pi Zero it takes 10-30 minutes."
+  update_log "Checksum OK. Running install.sh --upgrade"
+  if bash "$tmp/$name/install.sh" --upgrade >> "$UPDATE_DIR/update.log" 2>&1; then
+    rm -rf "$tmp"
+    update_status "done" "$want" "Updated to $want."
+    update_log "Updated to $want."
+  else
+    rm -rf "$tmp"
+    update_fail "The upgrade stopped with an error (see the log below, or /var/log/weather-install.log)." "$want"
+  fi
+}
 
 main() {
   local cmd=${1-}; shift || true
@@ -227,9 +307,11 @@ main() {
     reconfigure) need_root reconfigure; cmd_reconfigure ;;
     uninstall) need_root uninstall; cmd_uninstall "$@" ;;
     version) cmd_version ;;
+    update) need_root update; cmd_update "$@" ;;
     ""|-h|--help|help) usage ;;
     *) usage; exit 2 ;;
   esac
 }
 
-main "$@"
+# On one line: an update replaces this file while it runs, so bash must not read on.
+main "$@"; exit
