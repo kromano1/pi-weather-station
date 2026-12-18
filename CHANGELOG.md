@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- With ufw on, a Lite station now also opens port 8080 so the Pico can download firmware updates; `--upgrade` adds the rule for the networks already allowed to reach MQTT.
+- The Pico now says how to fix a missing `ca.py` instead of reporting "no module named 'ca'".
+
 ## 2.0.2
 
 - Pico Web UI battery timeouts are ignored on USB power; the UI remains available while USB-powered.

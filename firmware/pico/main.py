@@ -320,7 +320,11 @@ def firmware_version():
 
 
 def send(readings, rssi):
-    import ca
+    try:
+        import ca
+    except ImportError:
+        raise OSError("ca.py missing on the Pico: on the station run "
+                      "sudo weatherctl lite-ca > ca.py and copy it here")
     c = Client(cfg("CLIENT_ID", cfg("HOSTNAME", "weather-lite")), config.MQTT_HOST, cfg("MQTT_PORT", 8883),
                config.MQTT_USER, config.MQTT_PASSWORD, ca_der=pem_to_der(ca.CA),
                server_name=cfg("MQTT_SERVER_NAME", None))
