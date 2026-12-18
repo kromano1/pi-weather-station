@@ -182,6 +182,28 @@ ask_common() {
   UNITS=$([[ $UNITS_CHOICE == 2 ]] && echo metric || echo imperial)
 }
 
+# Rough location of this network from its public IP (ipinfo.io), then the ground
+# elevation there (Open-Meteo). Sets GEO_CITY (cleaned to fit RE_NAME) and GEO_ALT_M
+# (whole metres); leaves them empty if anything fails.
+lookup_location() {
+  GEO_CITY="" GEO_ALT_M=""
+  command -v curl >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1 || return 0
+  local geo lat lon city alt
+  geo=$(curl -fsS --max-time 8 https://ipinfo.io/json 2>/dev/null | python3 -c '
+import json, sys, unicodedata
+d = json.load(sys.stdin)
+lat, _, lon = str(d.get("loc", "")).partition(",")
+city = unicodedata.normalize("NFKD", str(d.get("city", ""))).encode("ascii", "ignore").decode()
+city = "".join(c for c in city if c.isalnum() or c in " ._()-").strip()[:50]
+print(lat, lon, city, sep="\t")' 2>/dev/null) || return 0
+  IFS=$'\t' read -r lat lon city <<< "$geo"
+  [[ $lat =~ ^-?[0-9]+(\.[0-9]+)?$ && $lon =~ ^-?[0-9]+(\.[0-9]+)?$ ]] || return 0
+  alt=$(curl -fsS --max-time 8 "https://api.open-meteo.com/v1/elevation?latitude=$lat&longitude=$lon" 2>/dev/null \
+    | python3 -c 'import json, sys; print(round(json.load(sys.stdin)["elevation"][0]))' 2>/dev/null) || return 0
+  [[ $alt =~ ^-?[0-9]+$ ]] || return 0
+  GEO_CITY=$city GEO_ALT_M=$alt
+}
+
 ask_station() {
   bold "Sensors"
   if [[ ${LOCAL_DISPLAY:-0} == 1 ]]; then
@@ -195,9 +217,28 @@ ask_station() {
   fi
 
   bold "Station"
-  ask STATION_NAME "Station name (shown on the dashboard)" "$(old STATION_NAME "$(hostname) weather")" "$RE_NAME" \
+  local name_def alt_def
+  name_def=$(old STATION_NAME)
+  [[ $(old ROLE) == display ]] && name_def=""   # a display's "<host> display" isn't a station name
+  alt_def=$(old ALTITUDE_M)
+  GEO_CITY="" GEO_ALT_M=""
+  if [[ -z $name_def || -z $alt_def || $alt_def == 0 ]]; then
+    ask_yn GEO_YN "Suggest the name and altitude from this network's location? (sends its public IP to ipinfo.io, then the rough location to open-meteo.com)" y
+    if [[ $GEO_YN == y ]]; then
+      lookup_location
+      if [[ -n $GEO_ALT_M ]]; then
+        info "This network looks to be near ${GEO_CITY:-an unnamed place}, about $GEO_ALT_M m above sea level."
+        info "That's a guess from the IP address and can be kilometres off: correct it if you know better."
+      else
+        warn "Couldn't look up the location (no internet, or the service didn't answer). Enter them yourself."
+      fi
+    fi
+  fi
+  [[ -z $name_def && -n $GEO_CITY ]] && name_def="$GEO_CITY weather"
+  [[ -z $alt_def || ( $alt_def == 0 && -n $GEO_ALT_M ) ]] && alt_def=${GEO_ALT_M:-0}
+  ask STATION_NAME "Station name (shown on the dashboard)" "${name_def:-$(hostname) weather}" "$RE_NAME" \
     "Letters, digits, spaces and . _ ( ) - only, up to 60."
-  ask ALTITUDE_M "Altitude above sea level in metres (for sea-level pressure)" "$(old ALTITUDE_M 0)" "$RE_NUM"
+  ask ALTITUDE_M "Altitude above sea level in metres (for sea-level pressure)" "$alt_def" "$RE_NUM"
   if [[ $SENSOR_SOURCE == lite ]]; then
     PUBLISH_INTERVAL=300   # set on the node itself (INTERVAL in its config.py)
   else
@@ -535,11 +576,23 @@ install_app() {
   step "Installing the application (Python packages)"
   info "Copying the software to $APP_DIR"
   install -d -m 0755 -o root -g root "$APP_DIR"
+  # 'weatherctl reconfigure' runs the kept copy in $APP_DIR/installer, which is about
+  # to be replaced: copy it aside first so there's still something to install from.
+  local stage=""
+  if [[ $(realpath -m "$SRC_DIR") == "$(realpath -m "$APP_DIR/installer")" ]]; then
+    stage=$(mktemp -d)
+    cp -R "$SRC_DIR/." "$stage/"
+    SRC_DIR=$stage
+  fi
   rm -rf "$APP_DIR/src" "$APP_DIR/installer"
   install -d -m 0755 "$APP_DIR/src" "$APP_DIR/installer"
-  cp -r "$SRC_DIR/src" "$SRC_DIR/pyproject.toml" "$SRC_DIR/README.md" "$SRC_DIR/LICENSE" "$APP_DIR/src/"
+  cp -R "$SRC_DIR/src" "$SRC_DIR/pyproject.toml" "$SRC_DIR/README.md" "$SRC_DIR/LICENSE" "$APP_DIR/src/"
   # Keep a copy of the installer for 'weatherctl reconfigure'.
-  cp -r "$SRC_DIR/." "$APP_DIR/installer/"
+  cp -R "$SRC_DIR/." "$APP_DIR/installer/"
+  if [[ -n $stage ]]; then   # the rest of the install reads from the fresh copy
+    SRC_DIR="$APP_DIR/installer"
+    rm -rf "$stage"
+  fi
   chown -R root:root "$APP_DIR"
   chmod -R go-w "$APP_DIR"
 
@@ -812,7 +865,7 @@ setup_firewall() {
 open_pico_ota_port() {
   [[ $ROLE == station && ${SENSOR_SOURCE:-local} == lite ]] || return 0
   command -v ufw >/dev/null 2>&1 || return 0
-  ufw status 2>/dev/null | grep -q '^Status: active' || return 0
+  [[ $(ufw status 2>/dev/null) == "Status: active"* ]] || return 0
   local src
   while read -r src; do
     ufw allow from "$src" to any port 8080 proto tcp >/dev/null && info "Firewall: Pico updates (port 8080) allowed from $src"
@@ -829,13 +882,13 @@ setup_cooling() {
     echo "# weather-station BEGIN"
     echo "arm_freq=1000"
     echo "dtoverlay=disable-bt"
-    if ip -4 route show default 2>/dev/null | grep -q ' dev eth'; then
+    if [[ $(ip -4 route show default 2>/dev/null) == *' dev eth'* ]]; then
       echo "dtoverlay=disable-wifi"
     fi
     echo "# weather-station END"
   } >> "$cfg"
   NEEDS_REBOOT=y
-  if ! ip -4 route show default 2>/dev/null | grep -q ' dev eth'; then
+  if ! [[ $(ip -4 route show default 2>/dev/null) == *' dev eth'* ]]; then
     warn "Wi-Fi left on because this Pi isn't using Ethernet for its default route."
   fi
 }
