@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 2.0.3
+
 - Software updates from the web page: **Account → Software updates** checks GitHub for the latest release and installs it (download, SHA-256 check, `install.sh --upgrade`) through a root-only `weather-update` service; the web service itself stays unprivileged. Also `sudo weatherctl update`.
 
 - With ufw on, a Lite station now also opens port 8080 so the Pico can download firmware updates; `--upgrade` adds the rule for the networks already allowed to reach MQTT.
