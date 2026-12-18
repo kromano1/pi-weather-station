@@ -1,0 +1,14 @@
+{# Pico setup card: on the Display page, or on Account when there's no Display page. #}
+<section class="card" id="pico-setup">
+  <h2>{{ icon('download') }} Pico setup</h2>
+  <p class="muted">Sets up the Pico to send to this station, with nothing to copy by hand:</p>
+  <ol class="muted">
+    <li>Download the setup file below (it's made for this station). It holds the Pico's password: keep it private, and delete it once the Pico is set up.</li>
+    <li>Open the Pico's page (on USB power, or within 10 minutes of putting its battery in): <strong>Upload</strong>, choose <code>pico-setup.json</code>, then <strong>Restart</strong>.</li>
+  </ol>
+  <form method="post" action="{{ url_for('display_pico_setup') }}" class="settings-extra">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+    <button type="submit">{{ icon('download') }}<span>Download pico-setup.json</span></button>
+  </form>
+  <p class="muted">A new Pico first needs your Wi-Fi: join its hotspot (named after the Pico) and set it on its Settings page. Its Upload page needs firmware 2.0.4 or newer.</p>
+</section>

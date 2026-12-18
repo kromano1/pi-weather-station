@@ -138,3 +138,48 @@ def test_pico_accepts_ca_py_on_its_own_and_refuses_bad_files(webui):
         out = upload(webui, server, name, content)
         assert "400 Bad Request" in out and words in out, (name, content, out[-400:])
     assert Path("ca.py").read_text() == webui.ca_py(CA)   # the good one is still there
+
+
+def test_setup_file_keeps_the_pico_login_when_it_has_no_web_password(webui, tls):
+    """Without WEB_PASSWORD the login is the MQTT password, which the file replaces."""
+    setup = lite_setup.build("10.1.50.20", env=LITE, tls_dir=tls, password="new-mqtt-pw", hostname="zero")
+    # The test client signs in as admin:password, the login this Pico has now.
+    config = types.SimpleNamespace(MQTT_PASSWORD="password")
+    upload(webui, webui.Server(config, "password", lambda: {}), "pico-setup.json", lite_setup.dumps(setup))
+    text = Path("config.py").read_text()
+    assert "WEB_PASSWORD = 'password'" in text and "MQTT_PASSWORD = 'new-mqtt-pw'" in text
+    Path("config.py").write_text('WEB_PASSWORD = "my-own-login"\n')
+    config2 = types.SimpleNamespace(WEB_PASSWORD="my-own-login")
+    upload(webui, webui.Server(config2, "password", lambda: {}), "pico-setup.json", lite_setup.dumps(setup))
+    assert 'WEB_PASSWORD = "my-own-login"' in Path("config.py").read_text()   # its own login: left alone
+
+
+def test_full_station_with_a_lite_node_offers_the_setup_file_on_account(tmp_path, tls, monkeypatch):
+    """No Display page on a full station whose sensors are a Lite node: the card is on Account."""
+    for k, v in LITE.items():
+        monkeypatch.setenv(k, v)
+    monkeypatch.setenv("WEATHER_TLS_DIR", str(tls))
+    creds = tmp_path / "creds"
+    creds.mkdir()
+    (creds / "lite_password").write_text("pw")
+    monkeypatch.setenv("CREDENTIALS_DIRECTORY", str(creds))
+    monkeypatch.setattr(lite_setup, "primary_ip", lambda: "10.1.50.5")
+    from weatherstation.auth import AuthStore
+    AuthStore(tmp_path).set("admin", PASSWORD)
+    cfg = WebConfig(db_path=tmp_path / "weather.db", state_dir=tmp_path, units="metric",
+                    session_hours=12, station_name="T", display_mode="off")
+    c = https_client(create_app(cfg, testing=True))
+    token = csrf_from(c.get("/login").get_data(as_text=True))
+    c.post("/login", data={"csrf": token, "username": "admin", "password": PASSWORD})
+    page = c.get("/account").get_data(as_text=True)
+    assert "Download pico-setup.json" in page
+    r = c.post("/display/pico-setup", data={"csrf": csrf_from(page)})
+    assert r.status_code == 200 and json.loads(r.get_data(as_text=True))["MQTT_HOST"] == "10.1.50.5"
+
+
+def test_no_setup_file_without_a_lite_node(client):
+    from conftest import login
+    login(client)
+    page = client.get("/account").get_data(as_text=True)
+    assert "pico-setup" not in page
+    assert client.post("/display/pico-setup", data={"csrf": csrf_from(page)}).status_code == 404

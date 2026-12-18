@@ -16,6 +16,8 @@
   </form>
 </section>
 
+{% if pico_setup_on_account %}{% include "_pico_setup.html" %}
+{% endif %}
 <section class="card narrow" id="updates">
   <h2>{{ icon('download') }} Software updates</h2>
   <p>Installed version: <strong>{{ installed }}</strong>{% if latest %} · Latest release: <strong>{{ latest.version }}</strong>{% endif %}</p>

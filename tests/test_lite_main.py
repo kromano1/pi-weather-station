@@ -320,3 +320,32 @@ def test_a_failed_join_logs_whether_the_network_is_visible(fw, monkeypatch, near
     with pytest.raises(OSError):
         m.wifi_up(0, keep_awake=True)
     assert any(words in line for line in m.LOGS), m.LOGS
+
+
+def test_status_reports_firmware_topic_and_certificate(fw, tmp_path):
+    m = fw.main
+    m.gc = types.SimpleNamespace(mem_free=lambda: 1000, collect=lambda: None)
+    sys.modules["config"].MQTT_TOPIC = "weather/outdoor/lite"
+    s = m.get_status()
+    assert s["firmware"] == "0.0.0" and s["ca"] is False and s["topic"] == "weather/outdoor/lite"
+    (tmp_path / "version.txt").write_text("2.0.6\n")
+    (tmp_path / "ca.py").write_text('CA = ""')
+    s = m.get_status()
+    assert s["firmware"] == "2.0.6" and s["ca"] is True
+
+
+@pytest.mark.parametrize("vbus,checked", [(1, True), (0, False)])
+def test_a_failed_send_still_checks_for_a_firmware_fix_on_usb(fw, monkeypatch, vbus, checked):
+    """A node that can't send (no ca.py, old password) can be fixed by an update, on USB."""
+    fw.vbus = vbus
+    fw.vsys_raw = 65535    # a full battery: on battery it's the failed send that skips the check
+    calls = []
+    monkeypatch.setitem(sys.modules, "ota", types.SimpleNamespace(check=lambda host, port: calls.append(host)))
+
+    def no_ca(batch, rssi):
+        raise OSError("ca.py missing")
+    monkeypatch.setattr(fw.main, "send", no_ca)
+    fw.main.ON_USB = bool(vbus)
+    fw.main.run_once()
+    assert bool(calls) is checked
+    assert "ca.py missing" in fw.main.STATUS["error"]

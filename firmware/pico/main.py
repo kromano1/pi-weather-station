@@ -391,6 +391,14 @@ def firmware_version():
         return "0.0.0"
 
 
+def has_ca():
+    try:
+        open("ca.py").close()
+        return True
+    except OSError:
+        return False
+
+
 def send(readings, rssi):
     try:
         import ca
@@ -439,6 +447,9 @@ def get_status():
         "mode": STATUS["mode"],
         "ip": STATUS["ip"],
         "mqtt": "%s:%s" % (cfg("MQTT_HOST", ""), cfg("MQTT_PORT", 8883)),
+        "topic": cfg("MQTT_TOPIC", ""),
+        "firmware": firmware_version(),
+        "ca": has_ca(),
         "interval": INTERVAL,
         "uptime_s": max(0, ticks_diff(now, BOOT_MS) // 1000),
         "mem_free": gc.mem_free(),
@@ -521,12 +532,21 @@ def run_once():
         except Exception:
             rssi = None
         STATUS["rssi"] = rssi
+        send_ok = True
         if batch:
             set_clock()
             gc.collect()
-            sent = send(batch, rssi)
-            STATUS["last_send"] = "just now (%d sent)" % sent
-        if cfg("OTA_ENABLED", True) and (ON_USB or (v is not None and v >= 3.60)):
+            try:
+                sent = send(batch, rssi)
+                STATUS["last_send"] = "just now (%d sent)" % sent
+            except Exception as e:
+                # Still check for a firmware update below (on USB power), so a node that
+                # can't send can be fixed by one. On battery, save the energy instead.
+                send_ok = False
+                log("network/send failed:", e)
+                if STATUS["error"] is None:
+                    STATUS["error"] = str(e)
+        if cfg("OTA_ENABLED", True) and (ON_USB or (send_ok and v is not None and v >= 3.60)):
             try:
                 import ota
                 log("checking OTA...")

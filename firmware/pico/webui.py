@@ -443,13 +443,15 @@ $('temp').textContent=f(r.temp_c,1,' °C');$('hum').textContent=f(r.humidity,0,'
 $('pres').textContent=f(r.pressure_hpa,1,' hPa');$('gas').textContent=r.gas_ohms==null?'–':(r.gas_ohms/1000).toFixed(0)+' kΩ';
 $('bat').textContent=s.power=='usb'?'USB':r.battery_v==null?'–':r.battery_v.toFixed(2)+' V'+(r.battery_pct==null?'':' · '+r.battery_pct+'%');
 $('sig').textContent=s.rssi==null?'–':s.rssi+' dBm';
-$('info').replaceChildren(row('Sensor',s.sensor||'not found'),
+$('info').replaceChildren(row('Firmware',!s.firmware||s.firmware=='0.0.0'?'unknown (no version.txt)':s.firmware),
+row('Sensor',s.sensor||'not found'),
 row('Last reading',s.reading_age_s==null?'none yet':dur(s.reading_age_s)+' ago'),
 row('Next reading',s.next_reading_s==null?'–':'in '+dur(s.next_reading_s)),
 row('Last send',s.last_send||'none yet'),row('Waiting to send',s.queued+' readings'),
 row('Power',s.power=='usb'?'USB (stays awake)':'battery'),row('Low-battery mode',s.low_battery?'on':'off'),
 row('Address',s.mode=='setup'?s.ip+' (setup network: Wi-Fi not reachable)':s.ip),
-row('Station',s.mqtt),row('Interval',dur(s.interval)),row('Up for',dur(s.uptime_s)),
+row('Station',s.mqtt),row('Topic',s.topic||'–'),
+row('Certificate (ca.py)',s.ca==null?'–':s.ca?'installed':'missing: upload pico-setup.json'),row('Interval',dur(s.interval)),row('Up for',dur(s.uptime_s)),
 row('Free memory',s.mem_free==null?'–':Math.round(s.mem_free/1024)+' KB'),row('Last problem',s.error||'none'));
 $('log').textContent=(s.log||[]).slice().reverse().join('\\n');$('dot').className='dot '+(s.error?'bad':'ok')}
 async function tick(){try{const r=await fetch('/api/status',{cache:'no-store'});if(!r.ok)throw 0;show(await r.json())}
@@ -758,6 +760,10 @@ class Server:
                 changes, ca_text = {}, ca_py(ca_from_py(content))
             else:
                 changes, ca_text = setup_changes(content)
+                # Without its own WEB_PASSWORD this page's login is the MQTT password,
+                # which the setup file replaces: keep the login the same as now.
+                if len(getattr(self.config, "WEB_PASSWORD", "") or "") < 8:
+                    changes["WEB_PASSWORD"] = self.expected.decode().split(":", 1)[1]
         except ValueError as e:
             respond(conn, 400, upload_html(self.token, "Nothing saved: %s." % esc(e), "warn"))
             return None

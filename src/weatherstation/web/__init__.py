@@ -92,7 +92,8 @@ def create_app(cfg: WebConfig | None = None, testing: bool = False) -> Flask:
     # display talks to the broker on the same Pi).
     cstore = ConnectionStore(cfg.state_dir) if cfg.display_mode == "only" else None
     pico_ota_store = None
-    if os.environ.get("SENSOR_SOURCE", "local").strip() == "lite" and cfg.display_mode != "off":
+    lite_station = os.environ.get("SENSOR_SOURCE", "local").strip() == "lite" and cfg.display_mode != "only"
+    if lite_station and cfg.display_mode != "off":
         from ..pico_ota import PicoOTAStore
         firmware_dir = Path(os.environ.get("PICO_FIRMWARE_DIR", "/opt/weather/installer/firmware/pico"))
         pico_ota_store = PicoOTAStore(firmware_dir, cfg.state_dir)
@@ -352,15 +353,16 @@ def create_app(cfg: WebConfig | None = None, testing: bool = False) -> Flask:
     def display_pico_setup():
         """pico-setup.json: everything the Pico needs, for its own Upload page. A POST
         (with the form token) so a link elsewhere can't fetch the password."""
-        if pico_ota_store is None:
+        if not lite_station:
             abort(404)
         check_csrf()
         from .. import lite_setup
+        back = url_for("display_page") if dstore is not None else url_for("account") + "#pico-setup"
         try:
             setup = lite_setup.build(request.host)
         except lite_setup.LiteSetupError as e:
             flash(f"Couldn't make the Pico setup file: {e}.", "error")
-            return redirect(url_for("display_page"))
+            return redirect(back)
         log.info("Pico setup file downloaded by %s", session["user"])
         return Response(lite_setup.dumps(setup), mimetype="application/json",
                         headers={"Content-Disposition": f'attachment; filename="{lite_setup.FILENAME}"'})
@@ -647,7 +649,9 @@ def create_app(cfg: WebConfig | None = None, testing: bool = False) -> Flask:
                                latest=latest, checked=update_check.get("checked"),
                                newer=bool(latest and updates.is_newer(latest["version"], __version__)),
                                upd=updater.status(), upd_log=updater.log_tail(),
-                               upd_pending=updater.pending(), upd_busy=updater.busy())
+                               upd_pending=updater.pending(), upd_busy=updater.busy(),
+                               # No Display page on this station: the Pico setup card is here.
+                               pico_setup_on_account=lite_station and dstore is None)
 
     # ---- software updates from GitHub (installed by weather-update.service) -----
     updater = updates.Updater(cfg.state_dir)

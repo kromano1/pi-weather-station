@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## 2.0.6
+
+- The Pico's status page shows its firmware version, its topic, and whether `ca.py` is installed.
+- Uploading `pico-setup.json` no longer changes the Pico's web login (without its own `WEB_PASSWORD` the login was the MQTT password, which the file replaces).
+- On USB power the Pico checks for a firmware update even when sending fails, so a node that can't send can still be fixed by an update.
+- A full station whose sensors are a Lite node (no Display page) offers the Pico setup file on the Account page.
+
 ## 2.0.5
 
 - The installer reported "install failed" at the very end when the NWS forecast setup was chosen: `exports.sh` quit silently when its settings or secrets file ended with a comment (e.g. no export keys yet). Fixed, and a problem in the optional forecast or exports setup after an install is now a warning, not a failed install.
