@@ -37,11 +37,11 @@ If `.local` doesn't resolve, use the Pi's IP address from your router instead.
 
 ## Step 3: Download the software
 
-On the Pi, download the latest release and check it arrived intact. These commands use 2.0.4; use the newest version number shown on the **[Releases page](https://github.com/kromano1/pi-weather-station/releases/latest)**.
+On the Pi, download the latest release and check it arrived intact. These commands use 2.0.5; use the newest version number shown on the **[Releases page](https://github.com/kromano1/pi-weather-station/releases/latest)**.
 
 ```bash
 cd ~
-V=2.0.4
+V=2.0.5
 curl -LO https://github.com/kromano1/pi-weather-station/releases/download/v$V/pi-weather-station-$V.tar.gz
 curl -LO https://github.com/kromano1/pi-weather-station/releases/download/v$V/pi-weather-station-$V.tar.gz.sha256
 sha256sum -c pi-weather-station-$V.tar.gz.sha256

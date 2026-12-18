@@ -72,10 +72,12 @@ declare -A X=() S=()
 load() {
   local k v
   if [[ -f $XCONF ]]; then
-    while IFS='=' read -r k v; do [[ $k =~ ^[A-Z][A-Z0-9_]*$ ]] && X[$k]=$v; done < "$XCONF"
+    # if/fi, not &&: a comment on the last line would make the loop (and load) fail.
+    while IFS='=' read -r k v; do if [[ $k =~ ^[A-Z][A-Z0-9_]*$ ]]; then X[$k]=$v; fi; done < "$XCONF"
   fi
   if [[ -f $SECRETS ]]; then
-    while IFS='=' read -r k v; do [[ $k =~ ^[A-Z][A-Z0-9_]*$ ]] && S[$k]=$v; done < "$SECRETS"
+    # if/fi, not &&: a comment on the last line would make the loop (and load) fail.
+    while IFS='=' read -r k v; do if [[ $k =~ ^[A-Z][A-Z0-9_]*$ ]]; then S[$k]=$v; fi; done < "$SECRETS"
   fi
 }
 x() { printf '%s' "${X[$1]-${2-}}"; }
@@ -259,7 +261,7 @@ add_broker_user() {
   mosquitto_passwd -U "$one"
   grep -v "^$user:" /etc/mosquitto/weather.passwd > "$all" || true
   cat "$one" >> "$all"
-  install -m 0640 -o root -g mosquitto "$all" /etc/mosquitto/weather.passwd
+  install -m 0640 -o mosquitto -g mosquitto "$all" /etc/mosquitto/weather.passwd
   rm -f "$one" "$all"
   systemctl restart mosquitto
 }

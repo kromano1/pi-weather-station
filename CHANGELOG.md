@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## 2.0.5
+
+- The installer reported "install failed" at the very end when the NWS forecast setup was chosen: `exports.sh` quit silently when its settings or secrets file ended with a comment (e.g. no export keys yet). Fixed, and a problem in the optional forecast or exports setup after an install is now a warning, not a failed install.
+- No more "group is not root" warning when making MQTT passwords: the password file is root's alone while it's hashed, then owned by the mosquitto user, as the broker expects.
+
 ## 2.0.4
 
 - Easier Pico setup: **Display → Pico setup** on a Lite station downloads `pico-setup.json`, and the Pico's own **Upload** page applies it (station address, login, topic and `ca.py`), so nothing is copied by hand. The Upload page also takes `ca.py` on its own. Needs `install.sh --upgrade` on the station (it gives the web page the Pico's password through a systemd credential).

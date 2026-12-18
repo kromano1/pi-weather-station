@@ -795,10 +795,14 @@ setup_broker() {
       else
         rm -f "$CONF_DIR/lite_password"
       fi )
+    # mosquitto_passwd (run as root) warns about a file root doesn't own outright.
+    chown root:root /etc/mosquitto/weather.passwd
+    chmod 0600 /etc/mosquitto/weather.passwd
     mosquitto_passwd -U /etc/mosquitto/weather.passwd   # hash in place
   fi
   write_acl
-  chown root:mosquitto /etc/mosquitto/weather.passwd /etc/mosquitto/weather.acl
+  # The broker reads both files as the mosquitto user, and warns unless it owns them.
+  chown mosquitto:mosquitto /etc/mosquitto/weather.passwd /etc/mosquitto/weather.acl
   chmod 0640 /etc/mosquitto/weather.passwd /etc/mosquitto/weather.acl
   install -d -m 0750 -o mosquitto -g mosquitto /etc/mosquitto/certs
   install -m 0644 -o mosquitto -g mosquitto "$TLS_DIR/server.crt" /etc/mosquitto/certs/weather-server.crt
@@ -850,7 +854,7 @@ topic read ${MQTT_TOPIC}/forecast
 topic read ${MQTT_TOPIC}/indoor
 topic readwrite homeassistant/#
 EOF
-  chown root:mosquitto /etc/mosquitto/weather.acl
+  chown mosquitto:mosquitto /etc/mosquitto/weather.acl   # the broker warns unless it owns it
   chmod 0640 /etc/mosquitto/weather.acl
 }
 
@@ -1234,8 +1238,13 @@ main() {
   install_units
   setup_kiosk
   summary
-  if [[ $SETUP_FORECAST == y ]]; then "$SRC_DIR/exports.sh" forecast; fi
-  if [[ $SETUP_EXPORTS == y ]]; then "$SRC_DIR/exports.sh"; fi
+  # Optional extras after the install: a problem here mustn't report the install as failed.
+  if [[ $SETUP_FORECAST == y ]] && ! "$SRC_DIR/exports.sh" forecast; then
+    warn "The forecast setup didn't finish (the install itself is done). Try again: sudo weatherctl forecast"
+  fi
+  if [[ $SETUP_EXPORTS == y ]] && ! "$SRC_DIR/exports.sh"; then
+    warn "The exports setup didn't finish (the install itself is done). Try again: sudo weatherctl exports"
+  fi
 }
 
 main "$@"
