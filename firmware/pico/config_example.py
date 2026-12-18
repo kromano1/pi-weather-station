@@ -4,6 +4,7 @@
 
 WIFI_SSID = "your-network"
 WIFI_PASSWORD = "your-wifi-password"      # 2.4 GHz network (the Pico 2 W has no 5 GHz)
+WIFI_COUNTRY = "US"       # two-letter country for your local Wi-Fi channels, e.g. "US" or "GB"
 
 WEB_PASSWORD = "your-8-char-password"   # 8+ characters; login user is "admin"
 HOSTNAME = "weather-lite"               # optional: sets http://weather-lite.local

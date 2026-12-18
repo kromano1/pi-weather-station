@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Pico Wi-Fi: after a failed join it no longer stays stuck on its setup hotspot (the next attempt turns the hotspot off first), and errors say what went wrong ("status 1: no answer from the network…", wrong password, network not found).
+- Pico Wi-Fi country, `WIFI_COUNTRY` (default `"US"`), also on the node's settings page, so it uses the local channels.
+
 ## 2.0.3
 
 - Software updates from the web page: **Account → Software updates** checks GitHub for the latest release and installs it (download, SHA-256 check, `install.sh --upgrade`) through a root-only `weather-update` service; the web service itself stays unprivileged. Also `sudo weatherctl update`.

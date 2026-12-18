@@ -50,6 +50,7 @@ SECTIONS = (
     ("Wi-Fi", (
         ("WIFI_SSID", "str", "Network name", "", "2.4 GHz only"),
         ("WIFI_PASSWORD", "secret", "Password", "", ""),
+        ("WIFI_COUNTRY", "addr", "Country", "US", "Two letters, e.g. US or GB, for your local Wi-Fi channels"),
         ("HOSTNAME", "name", "Node name", "weather-lite", "Letters, digits and hyphens; also its name on the network"),
     )),
     ("Station (MQTT)", (

@@ -241,3 +241,65 @@ def test_startup_and_awake_timeouts_persist_after_deep_sleep(fw):
 
     assert fw.main.ELAPSED_BASE_MS == fw.main.WEBUI_STARTUP_MS + 300000
     assert not fw.main.startup_window_active()
+
+
+def fresh_main(fw, monkeypatch, wlan_status):
+    """A fresh main.py with the real wifi_up and a fake network module."""
+    import importlib.util
+    radios = {}
+
+    class WLAN:
+        def __init__(self, kind):
+            self.kind = kind
+            self.on = radios.get(kind, False)
+
+        def active(self, on=None):
+            if on is None:
+                return radios.get(self.kind, False)
+            radios[self.kind] = on
+
+        def config(self, **kw):
+            pass
+
+        def isconnected(self):
+            return False
+
+        def connect(self, ssid, pw):
+            radios["joined_with_ap_on"] = radios.get("ap", False)
+
+        def status(self, *a):
+            return wlan_status
+
+        def disconnect(self):
+            radios["disconnected"] = True
+
+    network = types.ModuleType("network")
+    network.STA_IF, network.AP_IF, network.WLAN = "sta", "ap", WLAN
+    network.hostname = lambda h: None
+    network.country = lambda c: radios.__setitem__("country", c)
+    monkeypatch.setitem(sys.modules, "network", network)
+    config = sys.modules["config"]
+    config.WIFI_SSID, config.WIFI_PASSWORD, config.WIFI_COUNTRY = "home", "secret-pw", "gb"
+    spec = importlib.util.spec_from_file_location("main_wifi", FIRMWARE / "main.py")
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    clock = [0]
+    monkeypatch.setattr(m, "ticks_ms", lambda: clock[0])
+    monkeypatch.setattr(m, "ticks_diff", lambda a, b: a - b)
+    monkeypatch.setattr(m, "ticks_add", lambda a, b: a + b)
+
+    def sleep_ms(ms):
+        clock[0] += ms
+    monkeypatch.setattr(m, "time", types.SimpleNamespace(sleep_ms=sleep_ms))
+    return m, radios
+
+
+@pytest.mark.parametrize("code,words", [(1, "no answer"), (-3, "wrong Wi-Fi password"),
+                                        (-2, "not found")])
+def test_wifi_leaves_the_setup_hotspot_and_says_why_it_failed(fw, monkeypatch, code, words):
+    m, radios = fresh_main(fw, monkeypatch, code)
+    radios["ap"] = True          # the hotspot from an earlier failed wake is still up
+    with pytest.raises(OSError, match=words):
+        m.wifi_up(0, keep_awake=True)
+    assert radios["joined_with_ap_on"] is False and radios["country"] == "GB"
+    assert radios["disconnected"]

@@ -240,27 +240,62 @@ def awake_remaining_ms():
     return max(remaining) if remaining else 0
 
 
+WIFI_STATUS = {
+    1: "no answer from the network (out of range, 5 GHz only, or WPA3-only: use 2.4 GHz WPA2)",
+    2: "joined but got no IP address from the router (DHCP)",
+    -1: "connection failed",
+    -2: "network name (WIFI_SSID) not found: check its spelling and that it's 2.4 GHz",
+    -3: "wrong Wi-Fi password",
+}
+
+
+def wifi_error(code):
+    return "Wi-Fi failed (status %d: %s)" % (code, WIFI_STATUS.get(code, "unknown"))
+
+
 def wifi_up(start, keep_awake=False):
+    ssid = cfg("WIFI_SSID", "")
+    if not ssid or ssid == "your-network":
+        raise OSError("WIFI_SSID not configured")
+    # The setup hotspot from an earlier failed wake would still be up: joining the home
+    # network while it runs fails, so the Pico could never get back off the hotspot.
+    try:
+        ap = network.WLAN(network.AP_IF)
+        if ap.active():
+            ap.active(False)
+    except Exception:
+        pass
+    # Country and hostname must be set before the radio starts. The country unlocks the
+    # local channels (e.g. 12-13 in Europe); without it a router there is never found.
+    country = cfg("WIFI_COUNTRY", "US")
+    if country:
+        try:
+            network.country(str(country).strip().upper()[:2])
+        except Exception:
+            pass
+    try:
+        network.hostname(cfg("HOSTNAME", "weather-lite"))
+    except Exception:
+        pass
     wlan = network.WLAN(network.STA_IF)
     wlan.active(True)
     if not keep_awake:
         try:
-            wlan.config(pm=0xA11140)
+            wlan.config(pm=0xA11140)   # power saving off: joins and TLS are far more reliable
         except Exception:
             pass
-    host = cfg("HOSTNAME", "weather-lite")
-    try:
-        network.hostname(host)
-    except Exception:
-        pass
-    ssid = cfg("WIFI_SSID", "")
-    if not ssid or ssid == "your-network":
-        raise OSError("WIFI_SSID not configured")
     if not wlan.isconnected():
         wlan.connect(ssid, cfg("WIFI_PASSWORD", ""))
+        # On USB power there's no battery to save: give a slow router 30 s from here.
+        limit = ticks_add(ticks_ms(), 30000) if keep_awake else ticks_add(start, AWAKE_LIMIT_MS - 15000)
         while not wlan.isconnected():
-            if wlan.status() < 0 or ticks_diff(ticks_ms(), start) > AWAKE_LIMIT_MS - 15000:
-                raise OSError("Wi-Fi failed (status %d)" % wlan.status())
+            code = wlan.status()
+            if code < 0 or ticks_diff(ticks_ms(), limit) > 0:
+                try:
+                    wlan.disconnect()   # the next attempt starts a fresh join
+                except Exception:
+                    pass
+                raise OSError(wifi_error(code))
             time.sleep_ms(100)
     ip = wlan.ifconfig()[0]
     STATUS["mode"] = "sta"
