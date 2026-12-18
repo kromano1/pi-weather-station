@@ -127,6 +127,8 @@ def build(request_host: str = "", env=os.environ, tls_dir: Path | None = None,
         "format": FORMAT,
         "MQTT_HOST": dns_name or ip,
         "MQTT_FALLBACK": ip if dns_name else None,
+        # So the short name works on the Pico too (it can't add the domain itself).
+        "MQTT_DOMAIN": dns_name.split(".", 1)[1] if dns_name else None,
         "MQTT_PORT": 8883,
         "MQTT_USER": "lite",
         "MQTT_PASSWORD": password,

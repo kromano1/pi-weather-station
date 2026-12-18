@@ -25,14 +25,21 @@ def _exists(path):
 
 
 def rollback(pending, why):
+    missing = []
     for name in pending.get("files", []):
-        if "/" in name or not name.endswith(".py") or not _exists(name + ".bak"):
+        if "/" in name or not name.endswith(".py"):
+            continue
+        if not _exists(name + ".bak"):
+            if name != "boot.py":   # boot.py is new with the update: nothing to put back
+                missing.append(name)
             continue
         try:
             os.remove(name)
         except OSError:
             pass
         os.rename(name + ".bak", name)
+    if missing:   # the backups were deleted (e.g. by a file sync): say what's still new
+        why += "; no backup of " + ", ".join(missing)
     old = str(pending.get("old_version", "0.0.0"))
     with open("version.txt", "w") as f:
         f.write(old)

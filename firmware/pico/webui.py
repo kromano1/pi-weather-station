@@ -56,6 +56,7 @@ SECTIONS = (
     ("Station (MQTT)", (
         ("MQTT_HOST", "addr", "Station address", "", "Its full name (e.g. weather.lan.example.net) or IP"),
         ("MQTT_FALLBACK", "optaddr", "Fallback address", None, "Tried if the address above doesn't answer: the station's IP"),
+        ("MQTT_DOMAIN", "optaddr", "Local domain", None, "Added to a short station name (e.g. lan.example.net), so a name with or without it works"),
         ("MQTT_PORT", "int", "Port", 8883, ""),
         ("MQTT_USER", "str", "User", "lite", ""),
         ("MQTT_PASSWORD", "secret", "Password", "", ""),
@@ -403,9 +404,9 @@ def setup_changes(text):
         raise ValueError("not a setup file from the station (format 1)")
     kinds = dict((f[0], f[1]) for f in fields())
     changes = {}
-    for key in SETUP_KEYS + ("MQTT_FALLBACK",):
+    for key in SETUP_KEYS + ("MQTT_FALLBACK", "MQTT_DOMAIN"):
         if key not in data:
-            if key == "MQTT_FALLBACK":   # older setup files don't have it
+            if key in ("MQTT_FALLBACK", "MQTT_DOMAIN"):   # older setup files don't have them
                 continue
             raise ValueError("%s is missing" % key)
         raw = data[key]

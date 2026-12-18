@@ -385,10 +385,14 @@ def set_clock():
 
 def firmware_version():
     try:
-        with open("version.txt") as f:
-            return f.read().strip() or "0.0.0"
-    except OSError:
-        return "0.0.0"
+        import ota
+        return ota.current_version()
+    except Exception:
+        try:
+            with open("version.txt") as f:
+                return f.read().strip() or "0.0.0"
+        except OSError:
+            return "0.0.0"
 
 
 def battery_ok_for_updates(v):
@@ -433,14 +437,36 @@ def has_ca():
 STATION = {"host": None}   # the address that last worked (the saved IP, or the station's name)
 
 
+def is_ip(host):
+    parts = host.split(".")
+    return len(parts) == 4 and all(p.isdigit() for p in parts)
+
+
 def station_hosts():
-    """Where to look for the station: its address (a full DNS name or an IP), then the
-    fallback (its IP), then its certificate name, which some routers' DNS knows."""
+    """Where to look for the station: its address, the fallback (its IP), then its
+    certificate name. A short name (no dots) is tried as it is (some routers know it)
+    and with the local domain added: the Pico can't add the router's domain itself."""
+    domain = (cfg("MQTT_DOMAIN", None) or "").strip(".")
     hosts = []
     for h in (config.MQTT_HOST, cfg("MQTT_FALLBACK", None), cfg("MQTT_SERVER_NAME", None)):
-        if h and h not in hosts:
-            hosts.append(h)
+        if not h:
+            continue
+        names = [h]
+        if domain and "." not in h:
+            names.append(h + "." + domain)
+        for n in names:
+            if n not in hosts:
+                hosts.append(n)
     return hosts
+
+
+def cert_name(host):
+    """The name to check the station's certificate against. The certificate always has
+    the station's short hostname, so for a full name that's its first part."""
+    name = cfg("MQTT_SERVER_NAME", None)
+    if name:
+        return name
+    return host if is_ip(host) else host.split(".")[0]
 
 
 def connect_station():
@@ -455,7 +481,7 @@ def connect_station():
     for host in station_hosts():
         c = Client(cfg("CLIENT_ID", cfg("HOSTNAME", "weather-lite")), host, cfg("MQTT_PORT", 8883),
                    config.MQTT_USER, config.MQTT_PASSWORD, ca_der=der,
-                   server_name=cfg("MQTT_SERVER_NAME", None))
+                   server_name=cert_name(host))
         try:
             c.connect()
         except OSError as e:

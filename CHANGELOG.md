@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 2.0.9
+
+- **The Pico never downgrades.** A Pico whose files were copied without `version.txt` looked like 0.0.0, so it installed the older firmware a station running older software offered. Updates are now accepted only when newer, the firmware carries its own version (in `ota.py`) for when `version.txt` is missing, and `firmware/pico/version.txt` is in the repository, so copying the folder brings it.
+- `boot.py` says which files it couldn't put back when their backups had been deleted (e.g. by a file sync tool).
+- The Pico accepts the station's short name or its full DNS name as `MQTT_HOST`: the setup file includes the local domain (`MQTT_DOMAIN`), which the Pico adds to a short name if the bare name doesn't resolve, and the certificate is checked against the short name either way.
+
 ## 2.0.8
 
 - The Pico setup file gives the station's full DNS name (e.g. `weather.lan.example.net`) as the Pico's address when the network's DNS has one pointing at the station, with its IP as `MQTT_FALLBACK`; the Pico tries both. Its network stack can't use `.local` or a bare name.

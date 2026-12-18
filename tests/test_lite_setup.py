@@ -36,7 +36,7 @@ def tls(tmp_path):
 
 def test_build_has_everything_the_pico_needs(tls):
     s = lite_setup.build("10.1.50.20:8443", env=LITE, tls_dir=tls, password="pw-123", hostname="zero.lan")
-    assert s == {"format": 1, "MQTT_HOST": "10.1.50.20", "MQTT_FALLBACK": None, "MQTT_PORT": 8883, "MQTT_USER": "lite",
+    assert s == {"format": 1, "MQTT_HOST": "10.1.50.20", "MQTT_FALLBACK": None, "MQTT_DOMAIN": None, "MQTT_PORT": 8883, "MQTT_USER": "lite",
                  "MQTT_PASSWORD": "pw-123", "MQTT_TOPIC": "weather/outdoor/lite",
                  "MQTT_SERVER_NAME": "zero", "CA": CA}
 
@@ -195,6 +195,7 @@ def test_build_uses_the_full_dns_name_with_the_ip_as_fallback(tls, monkeypatch):
     monkeypatch.setattr(lite_setup, "station_name", lambda ip, hostname: "zero.lan.example.net")
     s = lite_setup.build("10.1.50.20", env=LITE, tls_dir=tls, password="p", hostname="zero")
     assert (s["MQTT_HOST"], s["MQTT_FALLBACK"], s["MQTT_SERVER_NAME"]) == ("zero.lan.example.net", "10.1.50.20", "zero")
+    assert s["MQTT_DOMAIN"] == "lan.example.net"
 
 
 def test_station_name_is_found_from_the_routers_domain(tmp_path, monkeypatch):

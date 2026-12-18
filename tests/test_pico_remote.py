@@ -259,3 +259,28 @@ def test_dashboard_reports_the_picos_signal_and_firmware(tmp_path, monkeypatch):
     c.post("/login", data={"csrf": token, "username": "admin", "password": PASSWORD})
     node = c.get("/api/latest").get_json()["node"]
     assert node["firmware"] == "2.0.7" and node["rssi"] == -66 and node["seen_seconds"] < 5
+
+
+def test_the_pico_never_downgrades(pico, monkeypatch):
+    """A station running older software (or a stale staged bundle) offered its older
+    firmware, and a Pico without version.txt took it as newer than 0.0.0."""
+    Path("version.txt").unlink()
+    assert pico.current_version() == pico.FIRMWARE_VERSION      # not 0.0.0
+    serve(pico, monkeypatch, "2.0.5", {"main.py": b"old firmware"})
+    assert pico.check("station", reboot=False) is False
+    assert Path("main.py").read_text() == "old main.py"
+    assert pico.is_newer("2.0.10", "2.0.9") and not pico.is_newer("2.0.9", "2.0.9")
+    assert pico.is_newer("dev-build", "2.0.9")                   # not x.y.z: just different
+
+
+def test_firmware_version_matches_the_release():
+    version = (FIRMWARE.parents[1] / "VERSION").read_text().strip()
+    assert (FIRMWARE / "version.txt").read_text().strip() == version
+    assert f'FIRMWARE_VERSION = "{version}"' in (FIRMWARE / "ota.py").read_text()
+
+
+def test_boot_says_which_files_had_no_backup(updated, monkeypatch):
+    Path("main.py.bak").unlink()
+    Path("main.py").write_text("def broken(:\n")
+    run_boot(updated, monkeypatch)
+    assert "no backup of main.py" in json.loads(Path("ota-rolled-back.json").read_text())["why"]

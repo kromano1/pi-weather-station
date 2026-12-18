@@ -327,7 +327,9 @@ def test_status_reports_firmware_topic_and_certificate(fw, tmp_path):
     m.gc = types.SimpleNamespace(mem_free=lambda: 1000, collect=lambda: None)
     sys.modules["config"].MQTT_TOPIC = "weather/outdoor/lite"
     s = m.get_status()
-    assert s["firmware"] == "0.0.0" and s["ca"] is False and s["topic"] == "weather/outdoor/lite"
+    # No version.txt (files copied without it): the version built into ota.py, not 0.0.0.
+    version = (FIRMWARE.parents[1] / "VERSION").read_text().strip()
+    assert s["firmware"] == version and s["ca"] is False and s["topic"] == "weather/outdoor/lite"
     (tmp_path / "version.txt").write_text("2.0.6\n")
     (tmp_path / "ca.py").write_text('CA = ""')
     s = m.get_status()
@@ -439,3 +441,32 @@ def test_settings_from_the_station_are_saved_once(fw, monkeypatch, tmp_path):
     assert Path("settings-applied.txt").read_text() == "abc123"
     assert any("WIFI_SSID" in line and "ignored" in line for line in m.LOGS)
     assert m.apply_remote_settings("station") is False      # same id: nothing to do
+
+
+def test_short_and_full_names_both_work(station_link, monkeypatch):
+    """A short name is tried as it is, then with the local domain; the certificate is
+    always checked against the short name, which is the one it has."""
+    m, link = station_link
+    cfgm = sys.modules["config"]
+    names = []
+    real_client = m.Client
+
+    class Client(real_client):
+        def __init__(self, cid, host, *a, server_name=None, **kw):
+            super().__init__(cid, host)
+            names.append((host, server_name))
+    monkeypatch.setattr(m, "Client", Client)
+    del cfgm.MQTT_SERVER_NAME
+    cfgm.MQTT_DOMAIN, cfgm.MQTT_FALLBACK = "lan.example.net", "10.0.0.9"
+    cfgm.MQTT_HOST = "zero"
+    assert m.station_hosts() == ["zero", "zero.lan.example.net", "10.0.0.9"]
+    link.down = {"zero"}                          # this router doesn't know bare names
+    assert m.connect_station().host == "zero.lan.example.net"
+    assert names[-1] == ("zero.lan.example.net", "zero")
+    cfgm.MQTT_HOST = "zero.lan.example.net"       # the full name, no MQTT_SERVER_NAME set
+    link.down = set()
+    m.connect_station()
+    assert names[-1] == ("zero.lan.example.net", "zero")
+    cfgm.MQTT_HOST = "10.0.0.9"
+    m.connect_station()
+    assert names[-1] == ("10.0.0.9", "10.0.0.9")

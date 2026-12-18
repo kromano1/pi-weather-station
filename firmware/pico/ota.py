@@ -6,6 +6,10 @@ import socket
 import machine
 
 VERSION_FILE = "version.txt"
+# This firmware's own version, for a Pico whose version.txt went missing (e.g. files
+# copied without it): without it the node would look like 0.0.0 and accept any update,
+# even an older one. Kept equal to VERSION by the tests.
+FIRMWARE_VERSION = "2.0.9"
 PROTECTED = ("config.py", "ca.py", "queue.json", "state.json", "boot.py")
 PENDING = "ota-pending.json"          # checked by boot.py; main.py removes it after a good wake
 ROLLED_BACK = "ota-rolled-back.json"  # written by boot.py when an update didn't work
@@ -14,9 +18,26 @@ SETTINGS_DONE = "settings-applied.txt"
 def current_version():
     try:
         with open(VERSION_FILE) as f:
-            return f.read().strip()
+            return f.read().strip() or FIRMWARE_VERSION
     except OSError:
-        return "0.0.0"
+        return FIRMWARE_VERSION
+
+
+def _parse(v):
+    try:
+        parts = tuple(int(x) for x in v.split("."))
+        return parts if len(parts) == 3 else None
+    except (ValueError, AttributeError):
+        return None
+
+
+def is_newer(candidate, installed):
+    """Only ever move forward: an older station (or a stale staged bundle) mustn't
+    downgrade the node. Versions that aren't x.y.z fall back to 'different'."""
+    a, b = _parse(candidate), _parse(installed)
+    if a is None or b is None:
+        return candidate != installed
+    return a > b
 
 def sha256_file(path):
     h = hashlib.sha256()
@@ -129,8 +150,8 @@ def check(host, port=8080, base_path="/pico-ota", reboot=True):
     raw = _http_get(host, port, base_path + "/manifest.json")
     manifest = json.loads(raw.decode())
     ver = str(manifest.get("version", "")).strip()
-    if not ver or ver == current_version() or ver == rolled_back_version():
-        return False   # (a version that was rolled back isn't tried again)
+    if not ver or not is_newer(ver, current_version()) or ver == rolled_back_version():
+        return False   # never older, and a version that was rolled back isn't tried again
 
     files = manifest.get("files", {})
     allow_config = manifest.get("overwrite_config") is True
