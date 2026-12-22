@@ -69,6 +69,9 @@ SECTIONS = (
         ("SENSOR_ADDRESS", "choice", "Sensor address", None, ""),
         ("GAS", "bool", "Read the gas sensor (BME688 / BME680)", True, ""),
         ("TEMP_OFFSET", "float", "Temperature offset (°C)", 0.0, "Added to every reading"),
+        ("SENSOR_POWER_PIN", "choice", "Sensor power", None,
+         "Switched: the sensor's VIN (red) wire goes to that pin, and the sensor, its power LED "
+         "included, is off between readings. Move the wire first"),
     )),
     ("Battery", (
         ("BATTERY", "choice", "Battery", "liion", ""),
@@ -93,6 +96,9 @@ SECTIONS = (
 
 CHOICES = {
     "SENSOR_ADDRESS": ((None, "Find it (0x77, then 0x76)"), (0x77, "0x77"), (0x76, "0x76")),
+    "SENSOR_POWER_PIN": ((None, "Always on: VIN to 3V3 OUT (pin 36)"), (6, "Switched: VIN to GP6 (pin 9)"),
+                         (7, "Switched: VIN to GP7 (pin 10)"), (8, "Switched: VIN to GP8 (pin 11)"),
+                         (9, "Switched: VIN to GP9 (pin 12)")),
     "BATTERY": (("liion", "Li-ion cell (solar build)"), ("aa2", "2 x lithium AA")),
     "BATTERY_PIN": ((29, "29: VSYS (AA build, solar option A)"), (26, "26: own divider (solar option B)"),
                     (27, "27: own divider"), (28, "28: own divider")),

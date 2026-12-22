@@ -46,6 +46,10 @@ BATTERY_PIN = 29          # 29 = read VSYS (AA build, and solar option A: cell w
                           # cell's + to GP26 to GND (see the guide)
 BATTERY_DIVIDER = 2.0     # only for pins 26-28: (top + bottom) / bottom
 TEMP_OFFSET = 0.0         # degrees C added to the temperature, if you calibrate against a reference
+SENSOR_POWER_PIN = None   # None: the sensor's VIN goes to 3V3 OUT (pin 36) and is always on.
+                          # 6, 7, 8 or 9: VIN goes to that GPIO instead and the sensor is powered
+                          # only while reading, which turns off its power LED (and its regulator)
+                          # between readings. The gas reading may be a little noisier.
 # Low-battery mode (solar build): below LOW_BATTERY_V, stop using Wi-Fi and log a
 # reading every LOW_BATTERY_SLEEP seconds; back to normal at RESUME_BATTERY_V.
 # Defaults: 3.30 / 3.50 V for "liion", off for "aa2". None turns it off.

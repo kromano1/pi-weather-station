@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Lite Pico: **switched sensor power** (`SENSOR_POWER_PIN`, "Sensor power" on the Pico's page). Wire the sensor's VIN to GP6–GP9 instead of 3V3 OUT and the Pico powers it only while reading, so the breakout's green power LED and regulator no longer drain the battery during sleep. Off by default; existing wiring keeps working. See "Switched sensor power" in the Lite guide.
 ## 2.0.10
 
 - **Li-ion cell protection:** below 3.30 V the Pico now still *sends* one reading an hour (it only logged them, so the dashboard went blank), and below 3.00 V (`CUTOFF_V`) it stops everything, with no readings, Wi-Fi or page, until the cell is back to 3.50 V. The three levels can be set from the station's Pico settings. AA batteries have no cutoff.

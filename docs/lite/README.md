@@ -83,6 +83,8 @@ These are estimates. Your Wi-Fi signal and interval change them, so watch the ba
 | 2 × lithium AA, every 10 min (`INTERVAL = 600`) | longer, but not double: the sleep current sets a floor |
 | Solar + 2000 mAh 18650 | indefinitely with a sunny spot; the full cell alone lasts about a month of total darkness |
 
+Most sensor breakouts have a green power LED that stays lit through every sleep, and it can use more than the sleeping Pico. To stop it, power the sensor from a pin ([switched sensor power](#switched-power)), or cut the LED jumper on the back of the board if it has one (labelled LED).
+
 ## 2. Wiring
 
 ![Lite pod](../images/print/lite-pod.jpg)
@@ -99,6 +101,13 @@ These are estimates. Your Wi-Fi signal and interval change them, so watch the ba
 | GND (black) | GND, pin 38 |
 | SDA (blue) | GP4, pin 6 |
 | SCL (yellow) | GP5, pin 7 |
+
+<a id="switched-power"></a>**Switched sensor power (optional, saves battery).** Wired as above, the sensor board is always on: its green power LED and its regulator run through every sleep. To power it only while the Pico takes a reading:
+
+1. Move the red VIN wire from 3V3 OUT (pin 36) to **GP6, pin 9** (GP7, GP8 or GP9 work too).
+2. On the Pico's page, under **Readings**, set **Sensor power** to the pin you used, or set `SENSOR_POWER_PIN = 6` in `config.py`, and save.
+
+The Pico then switches the sensor on for a fraction of a second each wake, takes the reading, and switches it off again, LED included, before it sleeps. Temperature, humidity and pressure read the same; the BME688's gas reading may be a little noisier, because the sensor no longer stays warm between readings. Move the wire first: with the setting on and VIN still on 3V3 the sensor stays on, which is harmless, but with VIN on the pin and the setting off, the Pico finds no sensor. This needs Pico firmware 2.0.11 or later.
 
 <a id="other-sensors"></a>**Other sensors.** The node also works with a **BME680**, **BME280** or **BMP280** breakout, wired the same way (any board with a STEMMA QT / Qwiic socket takes the same cable; on others use the VIN/3V3, GND, SDA and SCL pins). It finds the sensor at 0x77 or 0x76 and works out which chip it is, so there's nothing to set. What you get:
 

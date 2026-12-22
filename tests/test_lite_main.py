@@ -19,7 +19,7 @@ class Slept(Exception):
 @pytest.fixture
 def fw(monkeypatch, tmp_path):
     hw = types.SimpleNamespace(vbus=0, vsys_raw=40000, pins=[], deepsleep=None, sleeps=[], now_ms=1000,
-                               reset_cause=1)
+                               reset_cause=1, pin_calls=[])
 
     class Pin:
         IN, OUT, PULL_UP = 0, 1, 2
@@ -27,6 +27,7 @@ def fw(monkeypatch, tmp_path):
         def __init__(self, id, mode=None, pull=None, value=None):
             self.id = id
             hw.pins.append(id)
+            hw.pin_calls.append((id, mode, value))
 
         def value(self):
             if self.id == "WL_GPIO2":
@@ -59,6 +60,7 @@ def fw(monkeypatch, tmp_path):
     monkeypatch.chdir(tmp_path)          # queue.json / state.json land here
     sys.modules.pop("main", None)
     main = importlib.import_module("main")
+    real_read_sensor = main.read_sensor
 
     monkeypatch.setattr(main, "read_sensor", lambda: {"temp_c": 20.0, "humidity": 50.0, "pressure_hpa": 1013.0})
     sent = []
@@ -92,6 +94,7 @@ def fw(monkeypatch, tmp_path):
         sleep_ms=sleep_ms, sleep=lambda s: None, time=_t.time, localtime=_t.localtime)
     monkeypatch.setattr(main, "time", fake_time)
     hw.main, hw.sent = main, sent
+    hw.real_read_sensor = real_read_sensor
     return hw
 
 
@@ -509,3 +512,41 @@ def test_two_aas_have_no_cutoff(fw, monkeypatch):
     fw.vsys_raw = volts(2.4)
     fw.main.run_once()
     assert not fw.main.load_state().get("cut")
+
+
+# ---- switched sensor power ------------------------------------------------------------
+def test_sensor_is_powered_only_while_reading(fw, monkeypatch):
+    sys.modules["config"].SENSOR_POWER_PIN = 7
+    monkeypatch.setattr(fw.main.time, "sleep_ms", lambda ms: fw.sleeps.append(ms))
+    seen = []
+
+    def read():
+        seen.append([c for c in fw.pin_calls if c[0] == 7][-1])   # power state while reading
+        return {"temp_c": 1.0}
+    monkeypatch.setattr(fw.main, "_read_sensor", read)
+    assert fw.real_read_sensor() == {"temp_c": 1.0}
+    assert seen == [(7, 1, 1)]                                      # on, output, high
+    assert fw.sleeps == [20]                                        # settle before reading
+    calls = fw.pin_calls
+    assert calls[-1] == (7, 1, 0)                                   # off afterwards...
+    assert (4, 0, None) in calls[-3:] and (5, 0, None) in calls[-3:]  # ...I2C pins let go first
+
+
+def test_sensor_power_goes_off_even_when_the_reading_fails(fw, monkeypatch):
+    sys.modules["config"].SENSOR_POWER_PIN = 6
+    monkeypatch.setattr(fw.main.time, "sleep_ms", lambda ms: None)
+
+    def broken():
+        raise OSError("no BME688/BME680/BME280/BMP280 found")
+    monkeypatch.setattr(fw.main, "_read_sensor", broken)
+    with pytest.raises(OSError):
+        fw.real_read_sensor()
+    assert fw.pin_calls[-1] == (6, 1, 0)
+
+
+@pytest.mark.parametrize("pin", [None, 4, 22, 29, "6"])
+def test_sensor_stays_on_3v3_unless_a_spare_pin_is_set(fw, monkeypatch, pin):
+    sys.modules["config"].SENSOR_POWER_PIN = pin
+    monkeypatch.setattr(fw.main, "_read_sensor", lambda: {"temp_c": 1.0})
+    fw.real_read_sensor()
+    assert not [c for c in fw.pin_calls if c[1] == 1]               # nothing driven

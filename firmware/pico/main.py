@@ -147,7 +147,57 @@ def open_sensor(i2c, address=None):
     raise OSError("no BME688/BME680/BME280/BMP280 found")
 
 
+SENSOR_POWER_PINS = (6, 7, 8, 9)   # spare pins that can power the sensor board
+
+
+def sensor_power_pin():
+    """The GPIO powering the sensor board (its VIN wired there instead of to 3V3 OUT),
+    or None when it's always on. Only the spare pins are accepted, so a typo can't
+    drive the I2C, battery or maintenance pins."""
+    pin = cfg("SENSOR_POWER_PIN", None)
+    if pin is None:
+        return None
+    if pin not in SENSOR_POWER_PINS:
+        log("SENSOR_POWER_PIN %r ignored: use one of" % (pin,), SENSOR_POWER_PINS)
+        return None
+    return pin
+
+
+def sensor_power(on):
+    """Switch the sensor board on or off. Off also turns off its power LED and its
+    regulator, which otherwise run through every sleep. The I2C pins are let go first,
+    so the board isn't fed through its pull-ups while unpowered."""
+    pin = sensor_power_pin()
+    if pin is None:
+        return
+    if not on:
+        for p in (cfg("I2C_SDA", 4), cfg("I2C_SCL", 5)):
+            machine.Pin(p, machine.Pin.IN, pull=None)
+    out = None
+    drive = getattr(machine.Pin, "DRIVE_3", None)   # 12 mA: the gas heater draws ~10 mA
+    if on and drive is not None:
+        try:
+            out = machine.Pin(pin, machine.Pin.OUT, value=1, drive=drive)
+        except (TypeError, ValueError):
+            out = None
+    if out is None:
+        out = machine.Pin(pin, machine.Pin.OUT, value=1 if on else 0)
+    if on:
+        time.sleep_ms(cfg("SENSOR_POWER_MS", 20))  # regulator up, sensor out of reset (2 ms)
+    return out
+
+
 def read_sensor():
+    if sensor_power_pin() is None:
+        return _read_sensor()
+    sensor_power(True)
+    try:
+        return _read_sensor()
+    finally:
+        sensor_power(False)
+
+
+def _read_sensor():
     i2c = machine.I2C(cfg("I2C_ID", 0), sda=machine.Pin(cfg("I2C_SDA", 4)),
                       scl=machine.Pin(cfg("I2C_SCL", 5)), freq=100000)
     sensor = open_sensor(i2c)
