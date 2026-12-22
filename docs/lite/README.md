@@ -243,7 +243,7 @@ Keep the Pi Zero somewhere with good Wi-Fi. The Pico has to reach it, and you'll
    - `BATTERY`: `"aa2"` for two lithium AAs, `"alk3"` or `"nimh3"` for three (or six) alkaline or NiMH, `"alk2"` for two alkaline, or `"liion"` for solar
 3. Copy the firmware files, `version.txt` and `config.py` onto the Pico, with Thonny or mpremote:
    ```bash
-   cd lite-firmware-2.0.11          # or firmware/pico in the repo
+   cd lite-firmware-2.0.12          # or firmware/pico in the repo
    mpremote cp main.py webui.py ota.py boot.py bme688.py bme280.py mqtt_lite.py version.txt config.py :
    ```
 4. Press reset, then give the Pico the station's settings. On your computer:

@@ -2,7 +2,10 @@
 
 ## Unreleased
 
+## 2.0.12
+
 - Lite Pico: cheaper AA options. New battery types **3 × alkaline** (`alk3`, also 6 in two packs), **3 × NiMH** (`nimh3`, with a 3.0 V cutoff so the cells aren't run flat) and **2 × alkaline** (`alk2`, for places that stay above freezing), each with its own battery percentage and low-battery levels. Choose it under **Battery** on the Pico's page. The station's Pico settings accept low-battery voltages from 1.5 V. The Lite guide lists the options, shows how to wire six AAs as two packs, and warns against the 4-, 6- and 8-cell holders (6–12 V; VSYS takes 5.5 V at most).
+
 ## 2.0.11
 
 - Lite Pico: **switched sensor power** (`SENSOR_POWER_PIN`, "Sensor power" on the Pico's page). Wire the sensor's VIN to GP6–GP9 instead of 3V3 OUT and the Pico powers it only while reading, so the breakout's green power LED and regulator no longer drain the battery during sleep. Off by default; existing wiring keeps working. See "Switched sensor power" in the Lite guide.
