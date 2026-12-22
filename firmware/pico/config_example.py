@@ -40,7 +40,10 @@ SENSOR_ADDRESS = None     # None: try 0x77 then 0x76. Or set 0x77 / 0x76 to use 
 
 GAS = True                # BME688/BME680: read the gas sensor (heater runs 150 ms per reading)
 HEATER_MS = 300           # BME688/BME680: heater on for this many milliseconds per reading (150-300)
-BATTERY = "liion"         # "liion": solar build (18650 + charger); "aa2": 2 x lithium AA in series
+BATTERY = "liion"         # "liion": solar build (18650 + charger); "aa2": 2 x lithium AA in series;
+                          # "alk3" / "nimh3": 3 x alkaline / NiMH AA in series (also 6 as two
+                          # 3-cell packs in parallel); "alk2": 2 x alkaline (poor below freezing).
+                          # Never more than 3 in series: VSYS takes 5.5 V at most
 BATTERY_PIN = 29          # 29 = read VSYS (AA build, and solar option A: cell wired straight to VSYS).
                           # Solar option B (bq25185): 26, with two 100k resistors from the
                           # cell's + to GP26 to GND (see the guide)
@@ -52,7 +55,8 @@ SENSOR_POWER_PIN = None   # None: the sensor's VIN goes to 3V3 OUT (pin 36) and 
                           # between readings. The gas reading may be a little noisier.
 # Low-battery mode (solar build): below LOW_BATTERY_V, stop using Wi-Fi and log a
 # reading every LOW_BATTERY_SLEEP seconds; back to normal at RESUME_BATTERY_V.
-# Defaults: 3.30 / 3.50 V for "liion", off for "aa2". None turns it off.
+# Defaults: 3.30 / 3.50 V for "liion", off for "aa2", 2.30 / 2.50 for "alk2", 3.45 / 3.75 for
+# "alk3", 3.45 / 3.60 for "nimh3". None turns it off.
 # LOW_BATTERY_V = 3.30
 # RESUME_BATTERY_V = 3.50
 # LOW_BATTERY_SLEEP = 3600

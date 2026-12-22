@@ -99,7 +99,9 @@ CHOICES = {
     "SENSOR_POWER_PIN": ((None, "Always on: VIN to 3V3 OUT (pin 36)"), (6, "Switched: VIN to GP6 (pin 9)"),
                          (7, "Switched: VIN to GP7 (pin 10)"), (8, "Switched: VIN to GP8 (pin 11)"),
                          (9, "Switched: VIN to GP9 (pin 12)")),
-    "BATTERY": (("liion", "Li-ion cell (solar build)"), ("aa2", "2 x lithium AA")),
+    "BATTERY": (("liion", "Li-ion cell (solar build)"), ("aa2", "2 x lithium AA"),
+                ("alk3", "3 x alkaline AA (or 6 in two packs)"), ("alk2", "2 x alkaline AA (not below freezing)"),
+                ("nimh3", "3 x NiMH AA (or 6 in two packs)")),
     "BATTERY_PIN": ((29, "29: VSYS (AA build, solar option A)"), (26, "26: own divider (solar option B)"),
                     (27, "27: own divider"), (28, "28: own divider")),
 }

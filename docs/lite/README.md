@@ -19,7 +19,7 @@ That's the same as the full build, with wind left out. There is no second comput
 |---|---|---|
 | Outdoors | Pi 4, PoE HAT, ADS1115, anemometer, BME688 | Pico 2 W, BME688, batteries or solar |
 | Measures | Temperature, humidity, pressure, gas, **wind and gusts** | Temperature, humidity, pressure, gas |
-| Power outside | PoE (network cable) | 2 × AA lithium, or a solar panel and 18650 cell |
+| Power outside | PoE (network cable) | AA batteries (2 lithium, or 3 or 6 alkaline or NiMH), or a solar panel and 18650 cell |
 | Readings | Every 60 s | Every 5 min (adjustable) |
 | Indoors | Pi Zero 2 W + Rainbow HAT or another screen (optional) | Pi Zero 2 W + Rainbow HAT or another screen: the display **and** the station software |
 | Parts cost | See [parts and wiring](../full/hardware.md) | **about $54–66** |
@@ -47,13 +47,27 @@ Prices are approximate (US, late 2026). Choose **battery** or **solar**.
 | 2 screws, or 2 long zip ties | — | #8 / 4 mm screws into a wall, fence board or 6×6 post (the ears are 120 mm apart); zip ties (or hose clamps) round a 4×4 post |
 | Pole option: 4 hose clamps (6 for the solar build), plus 4 × #8 / M4 self-tapping screws, ½–¾ in, for the box mount | ~$8 | ½ in (12.7 mm) band, sized for your pole, for the pole versions of the pod and solar mount on a 25–50 mm round pole |
 
-### Battery version: about $66
+### Battery version: about $45–66
+
+Pick one row of batteries:
+
+| Batteries | Holder | Price | `BATTERY` | Notes |
+|---|---|---|---|---|
+| 2 × lithium AA (Energizer Ultimate Lithium, 8-pack ~$24) | 2 × AA | ~$26 | `"aa2"` | The best in the cold: works to −40 °C and holds its voltage until nearly empty |
+| 3 × alkaline AA | 3 × AA | ~$5 a set | `"alk3"` | The cheapest. Three, not two: alkalines sag in the cold, and the third cell keeps the voltage up on winter nights |
+| 6 × alkaline AA, two packs | 2 × (3 × AA) and a second 1N5817 | ~$10 a set | `"alk3"` | Twice the run time of three. Needs the bigger box (see below) |
+| 3 or 6 × NiMH AA (Eneloop or similar, low self-discharge) | 3 × AA (two for six) | ~$15 for 4, rechargeable | `"nimh3"` | The cheapest over time. Always three in series: two give too little voltage |
+| 2 × alkaline AA | 2 × AA | ~$3 a set | `"alk2"` | Only where it stays above freezing: below that, expect gaps on cold nights |
+
+Plus:
 
 | Part | Price | Notes |
 |---|---|---|
-| 2 × AA holder with leads | ~$2 | |
-| Energizer Ultimate Lithium AA, 8-pack | ~$24 | Lithium, not alkaline: works to −40 °C and holds voltage in the cold |
-| 1N5817 Schottky diode | <$1 | Optional. Protects the batteries if USB is plugged in with them fitted |
+| 1N5817 Schottky diode | <$1 | One per pack. Optional with one pack (it protects the cells if USB is plugged in with them fitted); needed for two packs |
+
+> **Never more than 3 AA in series.** The Pico's VSYS input takes 5.5 V at most. Holders for 4, 6 or 8 AA wire them all in series (6, 9 or 12 V) and will damage the Pico. For six cells use two 3-cell holders side by side, each through its own diode (see wiring). Four fresh NiMH cells (about 5.6 V) are too much too.
+
+**For six AAs, use a bigger box,** such as a 200 × 120 × 75 mm IP65 box with ears (~$15): the small one holds a 2- or 3-cell holder and the Pico, but not two packs. The lite-box-mount-pole fits only the small box.
 
 ### Solar version: about $63 (about $54 with option A)
 
@@ -81,6 +95,9 @@ These are estimates. Your Wi-Fi signal and interval change them, so watch the ba
 |---|---|
 | 2 × lithium AA, readings every 5 min | about 7 weeks (an 8-pack lasts about 7 months) |
 | 2 × lithium AA, every 10 min (`INTERVAL = 600`) | longer, but not double: the sleep current sets a floor |
+| 3 × alkaline AA, every 5 min | about 6 weeks in mild weather; a few weeks in deep cold, when alkalines give much less |
+| 6 × alkaline AA (two packs), every 5 min | about twice that |
+| 3 × NiMH AA (2000 mAh), every 5 min | about 4–5 weeks a charge |
 | Solar + 2000 mAh 18650 | indefinitely with a sunny spot; the full cell alone lasts about a month of total darkness |
 
 Most sensor breakouts have a green power LED that stays lit through every sleep, and it can use more than the sleeping Pico. To stop it, power the sensor from a pin ([switched sensor power](#switched-power)), or cut the LED jumper on the back of the board if it has one (labelled LED).
@@ -126,6 +143,10 @@ Readings a chip doesn't make are simply blank on the dashboard and display (and 
 |---|---|
 | AA holder + (through the 1N5817, stripe towards the Pico) | VSYS, pin 39 |
 | AA holder − | GND, pin 38 |
+
+This is the same for 2 and 3 cells; set `BATTERY` to match (`"aa2"`, `"alk3"`, `"nimh3"` or `"alk2"`), on the Pico's page or in `config.py`. It sets the battery percentage and the low-battery levels for that kind of cell, and with NiMH a cutoff at 3.0 V (1.0 V a cell), as running NiMH flat damages it.
+
+**Six AAs (two 3-cell packs).** Wire each pack's + through **its own** 1N5817 (stripe towards the Pico), join the two diodes' striped ends and run that to VSYS. Join both packs' − to GND. The diodes stop the fuller pack charging the other; use matched cells, all new or all freshly charged, in both packs. Set `BATTERY = "alk3"` or `"nimh3"` and `BATTERY_OFFSET = 0.25` for the diodes' drop.
 
 Without the diode, **take the batteries out before plugging in USB**: the USB supply would otherwise push current into the non-rechargeable cells. With the diode, set `BATTERY_OFFSET = 0.25` in config.py to make up for its voltage drop.
 
@@ -219,7 +240,7 @@ Keep the Pi Zero somewhere with good Wi-Fi. The Pico has to reach it, and you'll
 1. Hold **BOOTSEL**, plug the Pico 2 W into USB and copy the **MicroPython** firmware for the Pico 2 W (`RPI_PICO2_W`, version 1.24 or newer) from [micropython.org](https://micropython.org/download/RPI_PICO2_W/) onto the drive that appears.
 2. Get the firmware: `lite-firmware.zip` from the [Releases page](https://github.com/kromano1/pi-weather-station/releases/latest), or the [firmware/pico](../../firmware/pico) folder. Copy `config_example.py` to `config.py` and fill in only:
    - your Wi-Fi network and password: 2.4 GHz only (`WIFI_COUNTRY` is `"US"`; change it outside the US)
-   - `BATTERY = "aa2"` for two AAs, or `"liion"` for solar
+   - `BATTERY`: `"aa2"` for two lithium AAs, `"alk3"` or `"nimh3"` for three (or six) alkaline or NiMH, `"alk2"` for two alkaline, or `"liion"` for solar
 3. Copy the firmware files, `version.txt` and `config.py` onto the Pico, with Thonny or mpremote:
    ```bash
    cd lite-firmware-2.0.11          # or firmware/pico in the repo

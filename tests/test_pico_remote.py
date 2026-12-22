@@ -284,3 +284,49 @@ def test_boot_says_which_files_had_no_backup(updated, monkeypatch):
     Path("main.py").write_text("def broken(:\n")
     run_boot(updated, monkeypatch)
     assert "no backup of main.py" in json.loads(Path("ota-rolled-back.json").read_text())["why"]
+
+
+def _main_for(monkeypatch, battery):
+    monkeypatch.syspath_prepend(str(FIRMWARE))
+    machine = types.ModuleType("machine")
+    machine.Pin = machine.ADC = object
+    machine.reset_cause = lambda: 1
+    machine.PWRON_RESET, machine.DEEPSLEEP_RESET = 1, 4
+    monkeypatch.setitem(sys.modules, "machine", machine)
+    monkeypatch.setitem(sys.modules, "network", types.ModuleType("network"))
+    config = types.ModuleType("config")
+    config.MQTT_HOST, config.BATTERY = "station", battery
+    monkeypatch.setitem(sys.modules, "config", config)
+    monkeypatch.delitem(sys.modules, "main", raising=False)
+    return importlib.import_module("main")
+
+
+def test_battery_curves_rise_and_fit_vsys(monkeypatch):
+    main = _main_for(monkeypatch, "alk3")
+    assert set(main.BATTERY_TYPES) == {"liion", "aa2", "alk2", "alk3", "nimh3"}
+    for kind, pts in main.CURVES.items():
+        vs, ps = [v for v, _ in pts], [p for _, p in pts]
+        assert vs == sorted(vs) and ps == sorted(ps) and ps[0] == 0 and ps[-1] == 100, kind
+        assert 1.8 <= vs[0] and vs[-1] <= 5.5, kind      # the Pico's VSYS range
+
+
+@pytest.mark.parametrize("battery, fresh, flat_v, empty, low, cutoff", [
+    ("alk3", 4.75, 3.9, 2.8, 3.45, None),
+    ("alk2", 3.15, 2.6, 1.85, 2.30, None),
+    ("nimh3", 4.2, 3.65, 2.95, 3.45, 3.00),     # NiMH is flat near 1.2 V a cell
+])
+def test_new_battery_types(monkeypatch, battery, fresh, flat_v, empty, low, cutoff):
+    main = _main_for(monkeypatch, battery)
+    assert main.battery_percent(fresh, battery) == 100
+    assert 20 <= main.battery_percent(flat_v, battery) <= 80
+    assert main.battery_percent(empty, battery) == 0
+    assert main.LOW_BATTERY_V == low and main.RESUME_BATTERY_V > low
+    assert main.CUTOFF_V == cutoff
+    assert main.battery_ok_for_updates(fresh) and not main.battery_ok_for_updates(empty)
+
+
+def test_pico_page_offers_the_new_battery_types(webui):
+    opts = [c[0] for c in webui.CHOICES["BATTERY"]]
+    assert {"alk2", "alk3", "nimh3"} <= set(opts)
+    changes, errors = webui.remote_changes(types.SimpleNamespace(), {"BATTERY": "alk3", "LOW_BATTERY_V": 2.3})
+    assert changes == {"BATTERY": "alk3", "LOW_BATTERY_V": 2.3} and not errors
