@@ -28,7 +28,7 @@ The same installer goes on every Pi; you tell it what that Pi is for. Full steps
 3. **Download and check** the latest release from the [Releases page](https://github.com/kromano1/pi-weather-station/releases/latest):
 
    ```bash
-   V=2.0.10
+   V=2.0.11
    curl -LO https://github.com/kromano1/pi-weather-station/releases/download/v$V/pi-weather-station-$V.tar.gz
    curl -LO https://github.com/kromano1/pi-weather-station/releases/download/v$V/pi-weather-station-$V.tar.gz.sha256
    sha256sum -c pi-weather-station-$V.tar.gz.sha256 && tar xzf pi-weather-station-$V.tar.gz && cd pi-weather-station-$V
