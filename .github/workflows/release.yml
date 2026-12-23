@@ -1,35 +1,53 @@
 name: Release
-# Publishes a GitHub release with the software tarball, the STL zips for each build
-# and the Lite firmware zip. Either push a tag like v2.0.0 (matching VERSION), or
-# run it from the Actions tab ("Run workflow"): it then tags the latest commit
-# v<VERSION> itself.
+# Publishes a GitHub release with the software tarball, the STL zips for each build and the Lite
+# firmware zip. A push to main with a new VERSION is published by itself once CI has passed; a push
+# without one does nothing. Pushing a tag like v2.0.0 (matching VERSION) or "Run workflow" on the
+# Actions tab still works.
 on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
   push:
     tags: ["v*"]
   workflow_dispatch:
 permissions:
   contents: write
+concurrency:
+  group: release
 jobs:
   release:
+    if: github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
     runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+      - name: Is this version new?
+        id: new
+        run: |
+          v=$(cat VERSION)
+          if gh release view "v$v" >/dev/null 2>&1; then echo "v$v is already published"; else echo "yes=1" >> "$GITHUB_OUTPUT"; fi
       - uses: actions/setup-python@v5
+        if: steps.new.outputs.yes
         with:
           python-version: "3.11"
-      - run: pip install -r requirements/dev.txt && python -m pytest -q
+      - if: steps.new.outputs.yes
+        run: pip install -r requirements/dev.txt && python -m pytest -q
       - name: Check the tag matches VERSION
         if: github.event_name == 'push'
         run: test "v$(cat VERSION)" = "$GITHUB_REF_NAME"
-      - run: ./make-release.sh
+      - if: steps.new.outputs.yes
+        run: ./make-release.sh
       - name: Publish
-        env:
-          GH_TOKEN: ${{ github.token }}
+        if: steps.new.outputs.yes
         run: |
           v=$(cat VERSION)
           notes=$(awk -v v="$v" '$0 ~ "^## " v {f=1; next} /^## /{f=0} f' CHANGELOG.md)
-          gh release create "v$v" dist/* --target "$GITHUB_SHA" --title "v$v" --notes "$notes
+          gh release create "v$v" dist/* --target "$SHA" --title "v$v" --notes "$notes
 
           **Downloads:** the \`.tar.gz\` is the software (see Install in the README). The STL zips hold every print for one build, with a PRINT.txt of how many to print. \`lite-firmware\` is the files for the Pico 2 W. Each file has a \`.sha256\` checksum."
