@@ -48,6 +48,14 @@ RANGES = {
 }
 
 
+def bucket_sql(bucket: int) -> str:
+    """SQL for the start of a reading's bucket. Whole-day buckets are local days (in
+    standard time, so in summer they start at 1 am), not UTC ones: in the eastern US
+    those run from 7 pm to 7 pm, which put evening highs and lows on the wrong day."""
+    shift = -time.timezone if bucket >= 86400 else 0
+    return f"((ts + {shift}) / {bucket}) * {bucket} - {shift}"
+
+
 def connect(path: Path, readonly: bool = False) -> sqlite3.Connection:
     if readonly:
         conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=10)
@@ -109,7 +117,7 @@ def indoor_history(conn: sqlite3.Connection, range_name: str, now: int | None = 
     now = int(time.time()) if now is None else now
     try:
         rows = conn.execute(
-            f"SELECT (ts / {bucket}) * {bucket} AS t, AVG(temp_c) AS temp_c, AVG(pressure_hpa) AS pressure_hpa "
+            f"SELECT {bucket_sql(bucket)} AS t, AVG(temp_c) AS temp_c, AVG(pressure_hpa) AS pressure_hpa "
             "FROM indoor WHERE ts >= ? GROUP BY t ORDER BY t", (now - span,)).fetchall()
     except sqlite3.OperationalError:
         return {}
@@ -159,7 +167,7 @@ def history(conn: sqlite3.Connection, range_name: str, now: int | None = None) -
     now = int(time.time()) if now is None else now
     since = now - span
     rows = conn.execute(
-        f"SELECT (ts / {bucket}) * {bucket} AS t, "
+        f"SELECT {bucket_sql(bucket)} AS t, "
         "AVG(temp_c) AS temp_c, MIN(temp_c) AS temp_min, MAX(temp_c) AS temp_max, "
         "AVG(humidity) AS humidity, AVG(pressure_sl_hpa) AS pressure_sl_hpa, "
         "AVG(wind_ms) AS wind_ms, MAX(gust_ms) AS gust_ms, AVG(gas_ohms) AS gas_ohms, "
@@ -181,9 +189,21 @@ def history(conn: sqlite3.Connection, range_name: str, now: int | None = None) -
     return out
 
 
-def export_rows(conn: sqlite3.Connection, since: int):
+def export_rows(conn: sqlite3.Connection, since: int, until: int | None = None):
     # a column the station hasn't added yet (it migrates when it next starts) exports empty
     have = {r[1] for r in conn.execute("PRAGMA table_info(readings)")}
     cols = ", ".join(("ts",) + tuple(f if f in have else f"NULL AS {f}" for f in FIELDS))
-    return conn.execute(f"SELECT {cols} FROM readings WHERE ts >= ? ORDER BY ts",
-                        (since,))
+    return conn.execute(f"SELECT {cols} FROM readings WHERE ts >= ? AND ts < ? ORDER BY ts",
+                        (since, 2 ** 62 if until is None else until))
+
+
+def snapshot(conn: sqlite3.Connection, path: Path) -> None:
+    """Consistent copy of the database in one file, taken while the station keeps
+    writing. Goes straight to disk: held in memory, two years of readings would need
+    more than a small Pi has."""
+    dst = sqlite3.connect(path)
+    try:
+        conn.backup(dst)
+        dst.execute("PRAGMA journal_mode=DELETE")     # no -wal file beside it
+    finally:
+        dst.close()

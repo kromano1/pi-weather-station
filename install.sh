@@ -592,6 +592,7 @@ install_app() {
   step "Installing the application (Python packages)"
   info "Copying the software to $APP_DIR"
   install -d -m 0755 -o root -g root "$APP_DIR"
+  : > "$APP_DIR/.incomplete"      # removed by install_done: lets an update be tried again
   # 'weatherctl reconfigure' runs the kept copy in $APP_DIR/installer, which is about
   # to be replaced: copy it aside first so there's still something to install from.
   local stage=""
@@ -1035,7 +1036,11 @@ install_units() {
   # weather-update.service itself may be what's running this upgrade.
   install -m 0644 "$SRC_DIR/systemd/weather-update.service" "$SRC_DIR/systemd/weather-update.path" \
     /etc/systemd/system/
+  # The local certificate lasts 825 days; this renews it before it runs out.
+  install -m 0644 "$SRC_DIR/systemd/weather-cert.service" "$SRC_DIR/systemd/weather-cert.timer" \
+    /etc/systemd/system/
   systemctl daemon-reload
+  systemctl enable --now weather-cert.timer >/dev/null 2>&1 || true
   systemctl enable weather-update.path >/dev/null 2>&1
   systemctl restart weather-update.path
   for u in "${units[@]}"; do
@@ -1051,6 +1056,9 @@ install_units() {
     fi
   fi
 }
+
+# Everything is in place: weatherctl update may call this version installed.
+install_done() { rm -f "$APP_DIR/.incomplete"; }
 
 set_web_password() {
   [[ ${SET_WEB_PW:-n} == y ]] || return 0
@@ -1171,6 +1179,7 @@ upgrade() {
   fi
   open_pico_ota_port
   setup_kiosk
+  install_done
   local mins=$(( (SECONDS - INSTALL_START + 30) / 60 ))
   echo
   bold "Upgraded to $APP_VERSION in about $mins min."
@@ -1257,6 +1266,7 @@ main() {
   set_web_password
   install_units
   setup_kiosk
+  install_done
   summary
   # Optional extras after the install: a problem here mustn't report the install as failed.
   if [[ $SETUP_FORECAST == y ]] && ! "$SRC_DIR/exports.sh" forecast; then

@@ -66,6 +66,9 @@
     if (hpa == null) return "–";
     return hpa < 975 ? "Stormy" : hpa < 991 ? "Rain" : hpa < 1008 ? "Change" : hpa < 1025 ? "Fair" : "Very dry";
   }
+  function ago(s) {
+    return s < 5400 ? Math.max(1, Math.round(s / 60)) + " min" : s < 172800 ? Math.round(s / 3600) + " hours" : Math.round(s / 86400) + " days";
+  }
   function throttleNow(f) { return f != null && (f & 0xF) !== 0; }
   function throttleText(f) {
     if (f == null) return "Throttle status unknown";
@@ -202,7 +205,10 @@
       list.push(["hot", "flame", "Heat alert: " + fmt(t(L.temp_c), 1) + tUnit()]);
     if (alertCfg.gust != null && L.gust_ms != null && L.gust_ms >= alertCfg.gust)
       list.push(["wind", "wind", "High gusts: " + fmt(w(L.gust_ms), 1) + " " + wUnit()]);
-    if (age > staleAfter(L)) list.push(["stale", "clock", "No new reading for " + Math.round(age / 60) + " minutes. Check the station."]);
+    var N = state.latest && state.latest.node, quiet = "No new reading for " + ago(age) + ". ";
+    if (isLite(L) && N && N.sensor_silent)
+      list.push(["stale", "clock", quiet + "The Lite node is running, but its sensor isn't answering: check the sensor's wiring."]);
+    else if (age > staleAfter(L)) list.push(["stale", "clock", quiet + (isLite(L) ? "Check the Lite node's battery and Wi-Fi." : "Check the station.")]);
     if (throttleNow(L.throttled)) list.push(["throttle", "chip", "The station is throttling (" + throttleText(L.throttled).replace("Now: ", "") + ")"]);
     list.forEach(function (a) {
       var div = document.createElement("div");
@@ -232,7 +238,7 @@
     if (!data.latest) { stText.textContent = "No readings yet"; return; }
     var L = data.latest, T = data.today || {}, age = data.age_seconds;
     state.latest = data;
-    stText.textContent = "Updated " + (age < 90 ? age + " s" : Math.round(age / 60) + " min") + " ago";
+    stText.textContent = "Updated " + (age < 90 ? age + " s" : ago(age)) + " ago";
     st.classList.toggle("bad", age > staleAfter(L));
     st.classList.toggle("live", age <= staleAfter(L));
 
@@ -356,7 +362,7 @@
     var parts = [];
     if (N.rssi != null) parts.push("Wi-Fi " + N.rssi + " dBm" + (N.rssi < -80 ? " (weak)" : ""));
     if (N.firmware) parts.push("Firmware " + N.firmware + (N.update_pending ? " (update waiting)" : ""));
-    if (N.seen_seconds != null) parts.push("heard " + (N.seen_seconds < 90 ? "just now" : Math.round(N.seen_seconds / 60) + " min ago"));
+    if (N.seen_seconds != null) parts.push("heard " + (N.seen_seconds < 90 ? "just now" : ago(N.seen_seconds) + " ago"));
     el.textContent = parts.join(" · ");
     el.hidden = !parts.length;
   }
@@ -481,6 +487,8 @@
           filter: function (item) { return !item.dataset.hideLegend; },
           callbacks: {
             title: function (items) {
+              if (items.length && state.range === "1y")      // one point a day
+                return new Date(items[0].parsed.x * 1000).toLocaleDateString([], { month: "short", day: "numeric", year: "numeric" });
               return items.length ? new Date(items[0].parsed.x * 1000).toLocaleString([], { hour12: hour12(),
                 month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "";
             },
@@ -681,7 +689,9 @@
     var id = "ch-outlook", canvas = $(id);
     if (!canvas) return;
     if (state.charts[id]) { state.charts[id].destroy(); delete state.charts[id]; }
-    if (!hours || !hours.length) { setText("cs-outlook", "NWS forecast off"); return; }
+    var card = canvas.closest('[data-chart="outlook"]');      // nothing to draw: no empty card
+    if (card) card.classList.toggle("lite-hidden", !hours || !hours.length);
+    if (!hours || !hours.length) return;
     var c = palette();
     var labels = hours.map(function (h) {
       return new Date(h.t * 1000).toLocaleString([], { weekday: "short", hour: "numeric", hour12: hour12() });

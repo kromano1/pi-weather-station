@@ -112,6 +112,13 @@ cmd_backup() {
 
 cmd_renew_cert() {
   local quiet=${1-}
+  if [[ $quiet == --if-due ]]; then      # weekly, from weather-cert.timer
+    # Only a certificate this CA made, and only in its last 60 days.
+    [[ -f $TLS_DIR/ca.key && -f $TLS_DIR/server.crt ]] || return 0
+    openssl verify -no_check_time -CAfile "$TLS_DIR/ca.crt" "$TLS_DIR/server.crt" >/dev/null 2>&1 || return 0
+    openssl x509 -in "$TLS_DIR/server.crt" -noout -checkend $((60 * 86400)) >/dev/null && return 0
+    echo "The certificate has under 60 days left: renewing it."
+  fi
   [[ -f $TLS_DIR/ca.key ]] || die "No local CA (you're using your own certificate)."
   local host ips san tmp
   host=$(hostname -s)
@@ -178,7 +185,7 @@ cmd_uninstall() {
   read -r -p "Remove Pi Weather Station$([[ $purge == y ]] && echo ', including all data and settings')? [y/N]: " ans
   [[ ${ans,,} == y ]] || { echo "Cancelled."; exit 0; }
   for u in weather-publisher weather-lite weather-web weather-uploader weather-forecast weather-display weather-nas-export.timer \
-           weather-nas-export weather-update.path weather-update mnt-weathernas.automount mnt-weathernas.mount; do
+           weather-nas-export weather-update.path weather-update weather-cert.timer weather-cert mnt-weathernas.automount mnt-weathernas.mount; do
     systemctl disable --now "$u" 2>/dev/null || true
     if [[ $u == *.* ]]; then rm -f "/etc/systemd/system/$u"; else rm -f "/etc/systemd/system/$u.service"; fi
   done
@@ -256,7 +263,9 @@ cmd_update() {
       || update_fail "Couldn't reach GitHub to find the latest release."
   fi
   [[ $want =~ $RE_VERSION ]] || update_fail "That isn't a release version number."
-  if ! version_newer "$want" "$cur"; then
+  # .incomplete: an earlier install or upgrade stopped half way, so the same version may
+  # be installed again to finish it (the copied files already say it's the new version).
+  if ! version_newer "$want" "$cur" && ! [[ -e $APP_DIR/.incomplete && $want == "$cur" ]]; then
     update_status current "$want" "Already up to date ($cur)."
     update_log "Already up to date ($cur); nothing to do."
     return 0

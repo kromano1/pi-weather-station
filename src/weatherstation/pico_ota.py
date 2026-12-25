@@ -157,6 +157,16 @@ def upload_to_station(cfg, raw: bytes, timeout: float = 25.0, allow_config: bool
                 client.loop_stop()
 
 
+def _save(path: Path, data: bytes) -> None:
+    """Write a file so a power cut leaves the old one or the new one, never half of it."""
+    tmp = path.with_name(path.name + ".new")
+    with open(tmp, "wb") as f:
+        f.write(data)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, path)
+
+
 class PicoOTAStore:
     def __init__(self, firmware_dir: Path, state_dir: Path):
         self.firmware_dir = Path(firmware_dir)
@@ -265,17 +275,12 @@ class PicoOTAStore:
         bundle_dir = self.bundles / bundle_id
         bundle_dir.mkdir(exist_ok=True)
         for name, data in files.items():
-            tmp = bundle_dir / (name + ".new")
-            tmp.write_bytes(data)
-            os.replace(tmp, bundle_dir / name)
+            _save(bundle_dir / name, data)
         manifest = {"version": version, "files": hashes}
         if CONFIG_FILE in files:
             manifest["overwrite_config"] = True
-        (bundle_dir / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
-        pointer = self.root / "active.json"
-        tmp_pointer = self.root / "active.json.new"
-        tmp_pointer.write_text(json.dumps({"bundle": bundle_id}), encoding="utf-8")
-        os.replace(tmp_pointer, pointer)
+        _save(bundle_dir / "manifest.json", json.dumps(manifest).encode())
+        _save(self.root / "active.json", json.dumps({"bundle": bundle_id}).encode())
         return version
 
     # ---- settings for the Pico (fetched at its update check, applied to config.py) ----
@@ -290,10 +295,10 @@ class PicoOTAStore:
     def stage_settings(self, settings: dict) -> str:
         """Check and save settings for the Pico. Returns their id. Raises PicoOTAError."""
         clean = validate_settings(settings)
-        sid = hashlib.sha256(json.dumps(clean, sort_keys=True).encode()).hexdigest()[:16]
-        tmp = self.root / "settings.json.new"
-        tmp.write_text(json.dumps({"id": sid, "settings": clean}), encoding="utf-8")
-        os.replace(tmp, self.root / "settings.json")
+        # A new id each time: the Pico skips one it has applied, and the same values may be
+        # sent again after they were changed on the Pico's own page.
+        sid = hashlib.sha256(json.dumps([clean, time.time()], sort_keys=True).encode()).hexdigest()[:16]
+        _save(self.root / "settings.json", json.dumps({"id": sid, "settings": clean}).encode())
         return sid
 
     def manifest(self) -> dict | None:
@@ -316,7 +321,11 @@ class PicoOTAStore:
                 device = {}
         except (OSError, ValueError):
             device = {}
-        bundle = self._active_bundle()
+        try:
+            bundle = self._active_bundle()
+        except PicoOTAError as e:   # damaged (a power cut while saving): as if nothing is staged
+            log.warning("%s Stage the firmware again.", e)
+            bundle = None
         staged_version = bundle[1]["version"] if bundle else None
         return {
             "installed_version": device.get("version"),
@@ -325,6 +334,7 @@ class PicoOTAStore:
             "settings_id": device.get("settings_id"),
             "staged_settings": self.settings(),
             "rolled_back": device.get("rolled_back"),
+            "sensor_silent": device.get("sensor_silent") is True,
             "station_version": self.bundled_version(),
             "staged_version": staged_version,
             "update_pending": bool(staged_version and staged_version != device.get("version")),
@@ -408,6 +418,8 @@ def record_device_version(state_dir: Path, payload: bytes) -> str | None:
     rssi = _rssi(message.get("rssi"))
     if rssi is not None:
         record["rssi"] = rssi   # Wi-Fi signal, for the dashboard
+    if message.get("error") == "sensor" and "temp_c" not in message:
+        record["sensor_silent"] = True
     for key in ("settings_id", "rolled_back"):   # remote changes it has applied / undone
         value = message.get(key)
         if isinstance(value, str) and _VERSION_RE.fullmatch(value):
@@ -442,7 +454,13 @@ def sanitize_status(payload: bytes) -> dict | None:
 def make_handler(store: PicoOTAStore):
     class Handler(http.server.BaseHTTPRequestHandler):
         def do_GET(self):
-            path = self.path.split("?", 1)[0]
+            try:
+                self._get(self.path.split("?", 1)[0])
+            except (PicoOTAError, OSError) as e:
+                log.warning("couldn't serve %s: %s", self.path, e)
+                self._respond(500, b"")
+
+        def _get(self, path):
             if path == _BASE_PATH + "/manifest.json":
                 manifest = store.manifest()
                 if manifest is None:

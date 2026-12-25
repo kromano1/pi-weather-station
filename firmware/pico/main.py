@@ -45,6 +45,8 @@ _LOW_DEFAULTS = {"liion": (3.30, 3.50), "aa2": (None, None), "alk2": (2.30, 2.50
 _low_def = _LOW_DEFAULTS.get(cfg("BATTERY", "liion"), (None, None))
 LOW_BATTERY_V = cfg("LOW_BATTERY_V", _low_def[0])
 RESUME_BATTERY_V = cfg("RESUME_BATTERY_V", _low_def[1] if _low_def[1] else (LOW_BATTERY_V or 0) + 0.2)
+if LOW_BATTERY_V is not None:       # below the start level it would switch on and off every wake
+    RESUME_BATTERY_V = max(RESUME_BATTERY_V or 0, LOW_BATTERY_V + 0.05)
 LOW_BATTERY_SLEEP = min(3600, max(INTERVAL, int(cfg("LOW_BATTERY_SLEEP", 3600))))
 # Below CUTOFF_V everything stops (no sensor, Wi-Fi or page) to keep a Li-ion cell
 # from being run flat: the node only wakes to check the voltage. It resumes at
@@ -53,6 +55,8 @@ LOW_BATTERY_SLEEP = min(3600, max(INTERVAL, int(cfg("LOW_BATTERY_SLEEP", 3600)))
 # damaged that way, so they have none.
 _CUTOFF_DEFAULTS = {"liion": 3.00, "nimh3": 3.00, "lifepo4": 2.80}
 CUTOFF_V = cfg("CUTOFF_V", _CUTOFF_DEFAULTS.get(cfg("BATTERY", "liion")))
+if CUTOFF_V is not None:
+    RESUME_BATTERY_V = max(RESUME_BATTERY_V or 0, CUTOFF_V + 0.05)
 CUTOFF_SLEEP = 3600   # deep sleep on the Pico tops out at about 71 minutes
 DEBUG = cfg("DEBUG", False)
 WEBUI_ALWAYS_ON = cfg("WEBUI_ALWAYS_ON", False)
@@ -230,6 +234,11 @@ def _read_sensor():
     return {k: (round(v, 2) if isinstance(v, float) else v) for k, v in r.items() if v is not None}
 
 
+def to_keep(batch):
+    """The readings worth sending later: not the "sensor isn't answering" notes."""
+    return [r for r in batch if "temp_c" in r]
+
+
 def load_queue():
     try:
         with open(QUEUE_FILE) as f:
@@ -237,6 +246,19 @@ def load_queue():
         return q if isinstance(q, list) else []
     except (OSError, ValueError):
         return []
+
+
+def write_file(path, data):
+    """Save JSON so losing power half way leaves the old file, not half a new one."""
+    import os
+    tmp = path + ".new"
+    with open(tmp, "w") as f:
+        json.dump(data, f)
+    try:
+        os.rename(tmp, path)
+    except OSError:          # a filesystem that won't rename over an existing file
+        os.remove(path)
+        os.rename(tmp, path)
 
 
 def save_queue(q):
@@ -247,8 +269,7 @@ def save_queue(q):
         except OSError:
             pass
         return
-    with open(QUEUE_FILE, "w") as f:
-        json.dump(q[-MAX_QUEUE:], f)
+    write_file(QUEUE_FILE, q[-MAX_QUEUE:])
 
 
 def load_state():
@@ -262,8 +283,7 @@ def load_state():
 
 def save_state(state):
     try:
-        with open(STATE_FILE, "w") as f:
-            json.dump(state, f)
+        write_file(STATE_FILE, state)
     except OSError as e:
         log("state not saved:", e)
 
@@ -641,7 +661,14 @@ def update_report():
     return out
 
 
+class SendError(OSError):
+    """Sending stopped part way: .sent readings had been delivered."""
+    sent = 0
+
+
 def send(readings, rssi):
+    """Send them all; returns how many. If the connection fails part way, raises a
+    SendError that says how many got through, so only the rest are sent again."""
     c = connect_station()
     sent = 0
     version = firmware_version()
@@ -654,8 +681,15 @@ def send(readings, rssi):
                 r.update(extras)
             c.publish(config.MQTT_TOPIC, json.dumps(r))
             sent += 1
+    except Exception as e:
+        err = SendError(str(e) or "the connection to the station failed")
+        err.sent = sent
+        raise err       # noqa: B904 - MicroPython has no exception chaining
     finally:
-        c.disconnect()
+        try:
+            c.disconnect()
+        except Exception:      # everything was acknowledged: how the link closes doesn't matter
+            pass
     return sent
 
 
@@ -750,7 +784,9 @@ def run_once():
             reading["battery_pct"] = pct
     reading["age"] = 0
     STATUS["reading"] = reading
-    batch = queue + ([reading] if "temp_c" in reading else [])
+    # With no reading from the sensor, say so instead (and don't keep it for later): the
+    # station then shows a sensor problem, not a node that has gone quiet.
+    batch = queue + [reading]
 
     low = low_battery(v, state.get("low", False)) if not ON_USB else False
     STATUS["low_battery"] = low
@@ -758,7 +794,7 @@ def run_once():
         log("low-battery mode:", "on" if low else "off", v)
     if low:
         # One reading an hour, still sent, so the dashboard keeps showing the battery.
-        save_queue(batch)
+        save_queue(to_keep(batch))
         low_state = {"low": True, "slept": LOW_BATTERY_SLEEP}
         if "battery_elapsed_ms" in state:
             low_state["battery_elapsed_ms"] = state["battery_elapsed_ms"]
@@ -773,8 +809,6 @@ def run_once():
 
     interval = LOW_BATTERY_SLEEP if low else INTERVAL
     keep_awake = webui_awake()
-    if not batch and not keep_awake:
-        return interval, None
 
     wlan = None
     sent = 0
@@ -802,6 +836,7 @@ def run_once():
                 # Still check for a firmware update below (on USB power), so a node that
                 # can't send can be fixed by one. On battery, save the energy instead.
                 send_ok = False
+                sent = getattr(e, "sent", 0)
                 log("network/send failed:", e)
                 if STATUS["error"] is None:
                     STATUS["error"] = str(e)
@@ -837,8 +872,9 @@ def run_once():
             wlan = None
 
     if batch:
-        save_queue(batch[sent:])
-        log("sent:", sent, "queued:", len(batch) - sent)
+        rest = to_keep(batch[sent:])
+        save_queue(rest)
+        log("sent:", sent, "queued:", len(rest))
     if restart:   # new firmware or settings: restart now the queue is saved
         log("restarting to apply the update")
         time.sleep_ms(200)

@@ -1,0 +1,8 @@
+[Unit]
+Description=Weather station certificate renewal (only when it has under 60 days left)
+
+[Service]
+Type=oneshot
+# Does nothing with your own certificate, or while the current one has time left. It
+# writes root-only keys and restarts the broker and web page, so it runs as root.
+ExecStart=/usr/local/sbin/weatherctl renew-cert --if-due

@@ -33,6 +33,9 @@ LIMITS = {"temp_c": (-80, 70), "humidity": (0, 100), "pressure_sl_hpa": (800, 11
           "wind_ms": (0, 120), "gust_ms": (0, 120), "wind_dir_deg": (0, 360)}
 
 
+OBSERVATION_MAX_AGE = 3 * 3600     # NWS stations report hourly, sometimes late
+
+
 class BackupError(RuntimeError):
     pass
 
@@ -141,8 +144,13 @@ def _si(q, key: str):
     return _num(v, key)
 
 
-def parse_nws_observation(js: dict) -> dict:
+def parse_nws_observation(js: dict, now: float | None = None) -> dict:
+    from .exports.nws import _epoch
     p = js.get("properties") if isinstance(js.get("properties"), dict) else {}
+    taken = _epoch(p.get("timestamp"))
+    age = 0 if taken is None else (time.time() if now is None else now) - taken
+    if age > OBSERVATION_MAX_AGE:      # "latest" from a station that's down can be days old
+        raise BackupError(f"the nearest NWS station's last observation is {age / 3600:.0f} h old")
     reading = dict(EMPTY,
                    temp_c=_si(p.get("temperature"), "temp_c"),
                    humidity=_si(p.get("relativeHumidity"), "humidity"),

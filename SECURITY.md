@@ -17,7 +17,7 @@ The station is meant for a home or lab network. The design assumes:
 | Area | Measure |
 |---|---|
 | Transport | HTTPS only, TLS 1.2+; MQTT TLS on 8883; plain MQTT bound to 127.0.0.1 only |
-| Certificates | Local EC P-256 CA (10 years) and server certificate (825 days, renew with `weatherctl renew-cert`); private keys mode 0600, root-owned |
+| Certificates | Local EC P-256 CA (10 years) and server certificate (825 days, renewed automatically in its last 60 days, or with `weatherctl renew-cert`); private keys mode 0600, root-owned |
 | Authentication | Single admin account; scrypt hashes (Werkzeug); constant-time comparisons; no username enumeration via timing |
 | Brute force | 5 failures per address in 15 minutes trigger a 15-minute lockout |
 | Sessions | Signed `__Host-` cookie, Secure, HttpOnly, SameSite=Strict, 12 h lifetime; new session at login; password change invalidates all sessions |
@@ -37,7 +37,8 @@ The station is meant for a home or lab network. The design assumes:
 
 - No HSTS header: with a private CA, HSTS can lock you out if the certificate changes. Add it at a reverse proxy if you use a public certificate.
 - The login lockout is per process and resets when the web service restarts. Behind a reverse proxy, every client appears as the proxy's address, so one person's failed logins lock everyone out. Rate-limit at the proxy instead.
-- The local CA's private key stays on the Pi (root-only) so certificates can be renewed. Delete `/etc/weather/tls/ca.key` if you would rather renew manually.
+- The local CA's private key stays on the Pi (root-only) so certificates can be renewed (a weekly timer does it before they run out). Delete `/etc/weather/tls/ca.key` if you would rather manage certificates yourself.
+- The Lite node fetches firmware and settings from the station over plain HTTP (port 8080). It checks each file against the manifest, but the manifest comes the same way, so someone already on your network who can pose as the station could send it other firmware.
 - Python dependencies are pinned by version, not by hash.
 - Weather Underground, PWSweather and WOW take the station key as a URL parameter (their API design). It is only ever sent over HTTPS and never logged.
 - NFS has no user authentication of its own: restrict the export to the station's IP address on the NAS.

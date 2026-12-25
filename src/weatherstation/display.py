@@ -42,6 +42,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
+from . import sdnotify
 from .config import ConfigError, DisplayConfig
 from .display_connection import ConnectionStore
 from .vane import compass
@@ -59,6 +60,17 @@ log = logging.getLogger("weather-display")
 
 LITE_STALE_SECONDS = 900
 STATUS_FILE = "display_status.json"
+RUN_DIR = "/run/weather-display"   # in memory; weather-display.service makes it
+
+
+def status_file(state_dir: Path) -> Path:
+    """Where the settings page finds the display's status. It's rewritten every 10 s, so
+    it lives in memory (/run) rather than wearing out the SD card; without that folder
+    (not run by systemd) it's in the state folder."""
+    live = Path(os.environ.get("DISPLAY_RUN_DIR", RUN_DIR)) / STATUS_FILE
+    return live if live.parent.is_dir() else Path(state_dir) / STATUS_FILE
+
+
 BACKUP_EVERY = 600         # seconds between backup-source fetches
 BACKUP_RETRY = 120         # after a failed fetch
 INDOOR_EVERY = 60          # seconds between indoor (BMP280) readings
@@ -99,6 +111,26 @@ def sanitize(payload: bytes) -> dict | None:
     if out["temp_c"] is None:
         return None
     return out
+
+
+def taken_at(msg, now: float) -> float:
+    """When a message's reading was taken. On connecting, the broker hands over the last
+    one it kept, which can be hours old: that counts from its own time stamp, so an old
+    reading isn't shown as the weather now. Live messages count from now."""
+    if not getattr(msg, "retain", False):
+        return now
+    try:
+        ts = json.loads(msg.payload).get("ts")
+    except (ValueError, AttributeError):
+        return now
+    ok = isinstance(ts, (int, float)) and not isinstance(ts, bool) and 0 < ts < now
+    return float(ts) if ok else now
+
+
+def whole(v: float) -> str:
+    """A whole number as text, without "-0"."""
+    out = f"{v:.0f}"
+    return "0" if out == "-0" else out
 
 
 PRECIP_TYPES = ("snow", "mix", "rain", "ice", "storm")
@@ -200,7 +232,7 @@ def pages(d: dict, fahrenheit: bool, inside_c: float | None, fc: dict | None = N
     conv = ms_to_mph if fahrenheit else (lambda x: x)
     wind = conv(d["wind_ms"]) if d["wind_ms"] is not None else None
     gust = conv(d["gust_ms"]) if d["gust_ms"] is not None else None
-    out = [("TEMP", f"{t:.0f}{unit}"[-4:], False)]
+    out = [("TEMP", f"{whole(t)}{unit}"[-4:], False)]
     if d["humidity"] is not None:
         out.append(("HUM", f"{d['humidity']:.0f}H", False))
     lite = is_lite(d)
@@ -216,7 +248,7 @@ def pages(d: dict, fahrenheit: bool, inside_c: float | None, fc: dict | None = N
         out.append(("BATT", f"{pct:.0f}%"[-4:] if pct is not None else f"{d['battery_v']:.1f}V", False))
     if inside_c is not None:
         it = c_to_f(inside_c) if fahrenheit else inside_c
-        out.append(("IN T", f"{it:.0f}{unit}"[-4:], False))
+        out.append(("IN T", f"{whole(it)}{unit}"[-4:], False))
     word = forecast_word(fc)
     if word:
         out.append(("FCST", word, False))
@@ -460,19 +492,25 @@ class Feed:
             if fc is None:
                 log.warning("ignored invalid forecast message")
                 return
+            now = time.time()
+            when = taken_at(msg, now)
             with self.lock:
                 self.forecast = fc
-                self.fc_rx = time.time()
-            self._maybe_warn(fc)
+                self.fc_rx = when
+            if now - when <= STATION_FORECAST_AGE:
+                self._maybe_warn(fc)
             return
         d = sanitize(msg.payload)
         if d is None:
             log.warning("ignored invalid message on %s", msg.topic)
             return
+        now = time.time()
+        when = taken_at(msg, now)
         with self.lock:
             self.data = d
-            self.rx = time.time()
-        self._maybe_alert(d)
+            self.rx = max(self.rx, when)
+        if now - when <= LITE_STALE_SECONDS:
+            self._maybe_alert(d)
 
     def _maybe_alert(self, d: dict):
         s = self.settings
@@ -692,44 +730,70 @@ class Display(Feed):
                 rb.set_pixel(0, 255 if on else 0, 0, 0, brightness=max(bright, LED_LEVELS[1]))
         rb.show()
 
+    def hold(self, seconds: float, pattern: list | None = None, bright: float = 0, warning: bool = False):
+        """Leave the page up for `seconds`, blinking the warning LED meanwhile. (Drawn once
+        a page, it could stay on, or off, for minutes: the pages take whole seconds.)"""
+        for _ in range(max(1, round(seconds * 2))):
+            if warning and pattern is not None:
+                self.leds(pattern, bright, True)
+            time.sleep(0.5)
+
     def run(self):
-        rh = self.rh
-        self.show("WAIT")
+        """Show the pages for ever. The display can miss a write now and then (a bad
+        contact, electrical noise): carry on, and only give up if it keeps happening."""
+        errors = 0
         while True:
-            f = self.tick()
-            s, d, fc, stale = f["settings"], f["reading"], f["forecast"], f["stale"]
-            bright = LED_LEVELS[f["idx"]]
-            self.set_text_level(TEXT_LEVELS[f["idx"]])
-            if d is None or stale or bright == 0:
-                self.leds(None, bright, f["warning"])
-            if bright == 0:
-                rh.display.clear()
-                rh.display.show()
-                time.sleep(1)
-                continue
-            if d is None:
+            try:
                 self.show("WAIT")
-                time.sleep(1)
-                continue
-            if stale:
-                self.show("OLD")
-                time.sleep(2)
-            inside = self.indoor_temp() if "inside" in s.pages else None
-            backup_page = f["source"] == "backup" and not f["first"]
-            ps = pages(d, f["fahrenheit"], inside, fc, s.pages, backup_page, f["direction"])
+                while True:
+                    self.cycle()
+                    errors = 0
+            except OSError as e:
+                errors += 1
+                if errors >= 10:
+                    raise
+                log.warning("the HAT's display didn't answer (%s); trying again", e)
+                time.sleep(3)
+
+    def cycle(self):
+        """One page: work out what to show, show it, wait."""
+        rh = self.rh
+        sdnotify.alive()
+        f = self.tick()
+        s, d, fc, stale = f["settings"], f["reading"], f["forecast"], f["stale"]
+        bright = LED_LEVELS[f["idx"]]
+        self.set_text_level(TEXT_LEVELS[f["idx"]])
+        if d is None or stale or bright == 0:
+            self.leds(None, bright, f["warning"])
+        if bright == 0:
+            rh.display.clear()
+            rh.display.show()
+            time.sleep(1)
+            return
+        if d is None:
+            self.show("WAIT")
+            time.sleep(1)
+            return
+        if stale:
+            self.show("OLD")
+            time.sleep(2)
+        inside = self.indoor_temp() if "inside" in s.pages else None
+        backup_page = f["source"] == "backup" and not f["first"]
+        ps = pages(d, f["fahrenheit"], inside, fc, s.pages, backup_page, f["direction"])
+        with self.lock:
+            label, text, numeric = ps[self.page % len(ps)]
+        pattern = None
+        if not stale:   # the LEDs follow the page: speed, direction or temperature
+            pattern = led_pattern(label, d, f["fahrenheit"], inside, f["direction"], f["not_usual"])
+            self.leds(pattern, bright, f["warning"])
+        if not f["pinned"]:
+            self.show(label)
+            self.hold(1, pattern, bright, f["warning"])
+        self.show(text, numeric)
+        self.hold(s.page_seconds, pattern, bright, f["warning"])
+        if not f["pinned"]:
             with self.lock:
-                label, text, numeric = ps[self.page % len(ps)]
-            if not stale:   # the LEDs follow the page: speed, direction or temperature
-                self.leds(led_pattern(label, d, f["fahrenheit"], inside, f["direction"],
-                                      f["not_usual"]), bright, f["warning"])
-            if not f["pinned"]:
-                self.show(label)
-                time.sleep(1)
-            self.show(text, numeric)
-            time.sleep(s.page_seconds)
-            if not f["pinned"]:
-                with self.lock:
-                    self.page += 1
+                self.page += 1
 
     def close(self):
         """Blank the display and LEDs on the way out. Never raises: an error here
@@ -750,7 +814,7 @@ class Supervisor(threading.Thread):
     def __init__(self, disp: Feed, conn: ConnectionStore, state_dir: Path):
         super().__init__(name="supervisor", daemon=True)
         self.disp, self.conn = disp, conn
-        self.status_path = Path(state_dir) / STATUS_FILE
+        self.status_path = status_file(state_dir)
         self.client = None
         self.version = None
         self.link = {"host": "", "topic": "", "connected": False, "error": "", "since": None}
@@ -802,11 +866,12 @@ class Supervisor(threading.Thread):
         self.gen += 1
         gen = self.gen
 
-        def current(fn):
-            return lambda *a: fn(*a) if gen == self.gen else None
-
         try:
-            from .mqttutil import make_client
+            from .mqttutil import make_client, safe
+
+            def current(fn):
+                return safe(lambda *a: fn(*a) if gen == self.gen else None)
+
             client = make_client(cfg, "display")
             client.on_connect = current(self._on_connect)
             client.on_disconnect = current(self._on_disconnect)
@@ -844,6 +909,9 @@ class Supervisor(threading.Thread):
         except (fallback.BackupError, OSError, ValueError) as e:
             self.bk.update(error=str(e)[:160], next=now + BACKUP_RETRY)
             log.warning("backup source %s: %s", self.bk["provider"], e)
+        except Exception:      # a reply of an unexpected shape; without a wait it would ask every 3 s
+            self.bk.update(error="sent a reply that couldn't be read", next=now + BACKUP_RETRY)
+            log.exception("backup source %s", self.bk["provider"])
 
     # ---- indoor sensor (Rainbow HAT BMP280) ------------------------------------------
     def check_indoor(self, now: float):

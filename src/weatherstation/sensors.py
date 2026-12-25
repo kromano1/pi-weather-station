@@ -5,9 +5,13 @@ any hardware attached.
 """
 from __future__ import annotations
 
+import logging
 import math
 import threading
+import time
 from pathlib import Path
+
+log = logging.getLogger("weather-publisher")
 
 THROTTLE_SYSFS = Path("/sys/devices/platform/soc/soc:firmware/get_throttled")
 THERMAL = Path("/sys/class/thermal/thermal_zone0/temp")
@@ -93,35 +97,89 @@ class LinuxI2C:
         self._bus.close()
 
 
+class SensorError(OSError):
+    """A sensor isn't answering."""
+
+
+class Device:
+    """One I2C chip that may be missing, or stop and start answering. It's opened on
+    first use and opened again after an error (a chip that lost power needs its settings
+    written again). The log says when it stops and when it's back, not every try."""
+    RETRY = 30.0          # seconds between tries while it stays silent
+    REMIND = 3600.0       # say it again this often
+
+    def __init__(self, name: str, open_, clock=time.monotonic):
+        self.name, self.open, self.clock = name, open_, clock
+        self.dev = None
+        self.fails = 0
+        self.next = self.said = 0.0
+
+    def read(self, fn):
+        """fn(device). Raises SensorError if the chip isn't answering."""
+        now = self.clock()
+        if self.dev is None and self.fails > 1 and now < self.next:
+            raise SensorError(f"{self.name} not answering")
+        try:
+            if self.dev is None:
+                self.dev = self.open()
+            out = fn(self.dev)
+        except Exception as e:   # noqa: BLE001 - the drivers raise ValueError and RuntimeError too
+            self.dev = None
+            self.fails += 1
+            self.next = now + self.RETRY
+            if self.fails == 2 or (self.fails > 2 and now - self.said >= self.REMIND):
+                log.warning("%s not answering (%s); carrying on without it and trying again every %d s",
+                            self.name, e, self.RETRY)
+                self.said = now
+            raise SensorError(f"{self.name}: {e}") from e
+        if self.fails > 1:
+            log.info("%s answering again", self.name)
+        self.fails = 0
+        return out
+
+
 class Sensors:
-    """BME688 + ADS1115 on I2C bus 1."""
+    """BME688 + ADS1115 on I2C bus 1. Either can be missing: the other carries on."""
 
     def __init__(self, bme_address: int, ads_address: int, ads_channel: int, vane_channel: int = -1):
-        # Imported here so tests and the web app don't need the drivers.
+        self.i2c = None
+        self.addresses = (bme_address, ads_address)
+        self.channels = (ads_channel, vane_channel)
+        self.bme = Device("BME688", self._open_bme)
+        self.ads = Device("ADS1115 (wind)", self._open_ads)
+
+    def _bus(self) -> LinuxI2C:
+        if self.i2c is None:
+            self.i2c = LinuxI2C(1)
+        return self.i2c
+
+    # The drivers are imported here so tests and the web app don't need them.
+    def _open_bme(self):
         import adafruit_bme680
+        return adafruit_bme680.Adafruit_BME680_I2C(self._bus(), address=self.addresses[0])
+
+    def _open_ads(self):
+        """(anemometer input, wind vane input or None)"""
         from adafruit_ads1x15 import ads1115, ads1x15
         from adafruit_ads1x15.analog_in import AnalogIn
-
-        i2c = LinuxI2C(1)
-        self.bme = adafruit_bme680.Adafruit_BME680_I2C(i2c, address=bme_address)
-        self.ads = ads1115.ADS1115(i2c, address=ads_address)
+        ads = ads1115.ADS1115(self._bus(), address=self.addresses[1])
         # Gain 1 = +/-4.096 V, so anemometer gusts above 2.048 V aren't clipped.
-        self.ads.gain = 1
+        ads.gain = 1
         pins = (ads1x15.Pin.A0, ads1x15.Pin.A1, ads1x15.Pin.A2, ads1x15.Pin.A3)
-        self.wind = AnalogIn(self.ads, pins[ads_channel])
-        self.vane = AnalogIn(self.ads, pins[vane_channel]) if vane_channel >= 0 else None
+        wind, vane = self.channels
+        return AnalogIn(ads, pins[wind]), AnalogIn(ads, pins[vane]) if vane >= 0 else None
 
     def wind_voltage(self) -> float:
-        return self.wind.voltage
+        return self.ads.read(lambda inputs: inputs[0].voltage)
 
     def vane_voltage(self) -> float | None:
         """The wind vane's input, or None without one (see vane.py)."""
-        return self.vane.voltage if self.vane is not None else None
+        return self.ads.read(lambda inputs: inputs[1].voltage if inputs[1] is not None else None)
 
     def environment(self) -> dict:
-        return {
-            "temp_c": self.bme.temperature,
-            "humidity": self.bme.relative_humidity,
-            "pressure_hpa": self.bme.pressure,
-            "gas_ohms": self.bme.gas,
-        }
+        return self.bme.read(lambda bme: {
+            "temp_c": bme.temperature,
+            "humidity": bme.relative_humidity,
+            "pressure_hpa": bme.pressure,
+            "gas_ohms": bme.gas,
+        })

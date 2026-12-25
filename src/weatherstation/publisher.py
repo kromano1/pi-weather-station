@@ -16,7 +16,7 @@ import socket
 import time
 from pathlib import Path
 
-from . import db, forecast, indoor, vane
+from . import db, forecast, indoor, sdnotify, vane
 from .config import ConfigError, StationConfig
 from .sensors import Sensors, cpu_temp_c, sea_level_hpa, throttled_flags, volts_to_ms
 
@@ -128,13 +128,19 @@ def discovery_messages_for(cfg) -> list:
         return []
 
 
-def store_and_publish(conn, client, cfg, ts: int, rec: dict) -> None:
-    """Write one reading to SQLite and, with MQTT on, publish it and the forecast summary."""
+LATE = 60    # seconds: an older reading is stored, but not announced as the current one
+
+
+def store_and_publish(conn, client, cfg, ts: int, rec: dict, now: float | None = None) -> None:
+    """Write one reading to SQLite and, with MQTT on, publish it and the forecast summary.
+    Readings a Lite node saved up while it couldn't send are only stored: published, the
+    display and Home Assistant would show them as the weather now."""
+    now = time.time() if now is None else now
     try:
         db.insert(conn, ts, rec)
     except Exception:  # keep running if the disk hiccups
         log.exception("database write failed")
-    if client is None:
+    if client is None or now - ts >= LATE:
         return
     client.publish(cfg.mqtt.topic, json.dumps({"ts": ts, **rec}), qos=1, retain=True)
     try:
@@ -191,7 +197,7 @@ def main() -> None:
 
     client = None
     if cfg.mqtt.enabled:
-        from .mqttutil import make_client
+        from .mqttutil import make_client, safe
         client = make_client(cfg.mqtt, "station")
         status_topic = f"{cfg.mqtt.topic}/status"
         pico_status_topic = f"{cfg.mqtt.topic}/pico-ota/status"
@@ -221,6 +227,8 @@ def main() -> None:
         def on_message(_c, _userdata, msg):
             # MQTT runs in its own thread; the database belongs to the main loop.
             if msg.topic == lite_topic:
+                if msg.retain:     # an old copy kept by the broker, not a new reading
+                    return
                 try:
                     lite_inbox.put_nowait(bytes(msg.payload))
                 except queue.Full:
@@ -258,8 +266,8 @@ def main() -> None:
             if result.rc != 0:
                 log.warning("couldn't publish Pico firmware upload confirmation")
 
-        client.on_connect = on_connect
-        client.on_message = on_message
+        client.on_connect = safe(on_connect)
+        client.on_message = safe(on_message)
         client.connect_async(cfg.mqtt.host, cfg.mqtt.port, keepalive=60)
         client.loop_start()
     else:
@@ -287,6 +295,7 @@ def main() -> None:
                 dirs: list = []
                 end = time.monotonic() + cfg.interval
                 while running and time.monotonic() < end:
+                    sdnotify.alive()
                     try:
                         speeds.append(volts_to_ms(sensors.wind_voltage(), cfg.v_min,
                                                   cfg.v_max, cfg.wind_max_ms))
@@ -294,27 +303,27 @@ def main() -> None:
                             dirs.append(vane.direction(sensors.vane_voltage(), cfg.vane_type,
                                                        cfg.vane_supply_v, cfg.vane_pullup_ohms,
                                                        cfg.vane_offset_deg))
-                    except OSError as e:
-                        log.warning("ADS1115 read failed: %s", e)
-                        if len(dirs) > len(speeds):
-                            dirs.pop()
+                    except OSError:     # logged by Sensors when it starts and ends
+                        if has_vane:
+                            del speeds[len(dirs):]     # keep the two lists in step
                     time.sleep(cfg.wind_sample)
                 if not running:
                     return
                 try:
                     env = sensors.environment()
-                except OSError as e:
-                    log.warning("BME688 read failed: %s", e)
+                except OSError:
                     env = {}
                 yield int(time.time()), build_record(inside.fill_pressure(env), speeds, cfg.altitude_m,
                                                      dirs=dirs if has_vane else None)
     else:
-        from .lite import parse_reading
+        from .lite import parse_reading, sensor_silent
         from .pico_ota import PicoOTAError, record_device_version
 
         def readings():
             """Yield (ts, record) for each reading the Lite node sends."""
+            silent = False
             while running:
+                sdnotify.alive()
                 try:
                     request_id, bundle, allow_config = pico_upload_inbox.get_nowait()
                 except queue.Empty:
@@ -345,20 +354,32 @@ def main() -> None:
                 else:
                     if version is not None:
                         publish_pico_status(client)
+                if sensor_silent(payload):
+                    if not silent:
+                        log.warning("the Lite node is running but its sensor isn't answering: check its wiring")
+                    silent = True
+                    continue
                 parsed = parse_reading(payload, int(time.time()))
+                if parsed is not None and silent:
+                    log.info("the Lite node's sensor is answering again")
+                    silent = False
                 if parsed is None:
                     log.warning("ignored a malformed Lite reading (%d bytes)", len(payload))
                     continue
                 ts, env = parsed
                 yield ts, build_record(inside.fill_pressure(env, ts), [], cfg.altitude_m, host_health=False)
 
-    last_prune = 0.0
+    last_prune = None        # at the first reading, then daily (a Pi restarted every day must prune too)
     for ts, rec in readings():
         store_and_publish(conn, client, cfg, ts, rec)
-        if time.monotonic() - last_prune > 86400:
-            removed = db.prune(conn, cfg.retention_days)
-            if removed:
-                log.info("pruned %d old readings", removed)
+        if last_prune is None or time.monotonic() - last_prune > 86400:
+            try:
+                removed = db.prune(conn, cfg.retention_days)
+            except Exception:   # a busy or full disk: try again tomorrow
+                log.exception("couldn't remove old readings")
+            else:
+                if removed:
+                    log.info("pruned %d old readings", removed)
             last_prune = time.monotonic()
 
     if client is not None:

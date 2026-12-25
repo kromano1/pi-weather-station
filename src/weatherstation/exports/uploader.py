@@ -13,7 +13,6 @@ import time
 from pathlib import Path
 
 from .. import db
-from ..config import ConfigError
 from .common import StatusFile, env, load_secrets
 from .targets import ALL_TARGETS, Target
 
@@ -29,7 +28,7 @@ def build_targets(secrets: dict[str, str]) -> tuple[list[Target], dict[str, str]
             continue
         try:
             targets.append(cls(secrets))
-        except ConfigError as e:
+        except ValueError as e:      # ConfigError, or a number that isn't one
             errors[cls.name] = f"{cls.label}: {e}"
     return targets, errors
 

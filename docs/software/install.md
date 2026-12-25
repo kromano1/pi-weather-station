@@ -159,7 +159,7 @@ sudo weatherctl passwd [user]     Set the dashboard login
 sudo weatherctl backup [file]     Safe copy of the database while running
 sudo weatherctl forecast          Set the location for the NWS forecast and warnings
 sudo weatherctl exports           Set up NAS and weather-network exports (status | test)
-sudo weatherctl renew-cert        New server certificate from the local CA
+sudo weatherctl renew-cert        New server certificate from the local CA (automatic in its last 60 days)
 sudo weatherctl show-ca           Print the CA certificate to trust
 sudo weatherctl lite | lite-ca    Settings and certificate for a Lite node's Pico
 sudo weatherctl reconfigure       Re-run the questions (data kept)

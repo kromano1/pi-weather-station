@@ -1,12 +1,30 @@
 """MQTT client setup shared by the publisher and the display."""
 from __future__ import annotations
 
+import functools
+import logging
 import socket
 import ssl
 
 import paho.mqtt.client as mqtt
 
 from .config import MqttConfig
+
+
+log = logging.getLogger("weather-mqtt")
+
+
+def safe(fn):
+    """A callback that logs its errors. Left to escape, an error in a callback ends
+    paho's network thread: the program looks alive but never hears from the broker again."""
+    @functools.wraps(fn)
+    def wrapped(*args, **kwargs):
+        try:
+            return fn(*args, **kwargs)
+        except Exception:
+            log.exception("error handling an MQTT event")
+            return None
+    return wrapped
 
 
 def make_client(cfg: MqttConfig, role: str) -> mqtt.Client:
@@ -21,4 +39,5 @@ def make_client(cfg: MqttConfig, role: str) -> mqtt.Client:
         ctx.minimum_version = ssl.TLSVersion.TLSv1_2
         client.tls_set_context(ctx)
     client.reconnect_delay_set(min_delay=2, max_delay=120)
+    client.suppress_exceptions = True      # callbacks not wrapped in safe()
     return client

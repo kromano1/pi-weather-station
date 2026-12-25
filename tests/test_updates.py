@@ -1,5 +1,6 @@
 """Software updates from GitHub, started on the Account page."""
 import json
+import time
 
 import pytest
 
@@ -52,7 +53,7 @@ def test_status_and_log_from_the_root_service(tmp_path):
     u = Updater(tmp_path, sd, installed="2.0.2")
     assert u.status() is None and u.log_tail() == "" and not u.busy()
     (sd / "status.json").write_text(json.dumps({"state": "running", "version": "2.0.3",
-                                                "message": "Downloading", "time": 5}))
+                                                "message": "Downloading", "time": int(time.time())}))
     (sd / "update.log").write_text("\n".join(f"line {i}" for i in range(40)))
     assert u.status()["state"] == "running" and u.busy()
     assert u.log_tail().splitlines() == [f"line {i}" for i in range(25, 40)]

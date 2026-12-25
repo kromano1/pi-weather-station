@@ -155,7 +155,7 @@ def check(host, port=8080, base_path="/pico-ota", reboot=True):
 
     files = manifest.get("files", {})
     allow_config = manifest.get("overwrite_config") is True
-    staged = []
+    staged, started = [], []
     try:
         for name, expected_sha in files.items():
             if name == "boot.py":
@@ -169,6 +169,7 @@ def check(host, port=8080, base_path="/pico-ota", reboot=True):
                     or "/" in name or not name.endswith(".py"):
                 continue
             tmp = name + ".new"
+            started.append(tmp)
             _http_get(host, port, base_path + "/" + name, dest_file=tmp)
             gc.collect()
             if sha256_file(tmp) != expected_sha.lower():
@@ -178,6 +179,13 @@ def check(host, port=8080, base_path="/pico-ota", reboot=True):
         if not staged:
             return False
 
+        # The .bak files of the update before this one go first: if the power fails while
+        # the new files are put in place, boot.py must not put those back.
+        for _, name in staged:
+            try:
+                os.remove(name + ".bak")
+            except OSError:
+                pass
         # boot.py puts the .bak files back if the new firmware doesn't work.
         with open(PENDING, "w") as f:
             json.dump({"version": ver, "old_version": current_version(),
@@ -188,7 +196,7 @@ def check(host, port=8080, base_path="/pico-ota", reboot=True):
         with open(VERSION_FILE, "w") as f:
             f.write(ver)
     except Exception:
-        for tmp, _ in staged:
+        for tmp in started:      # the half-downloaded one too
             try:
                 os.remove(tmp)
             except OSError:

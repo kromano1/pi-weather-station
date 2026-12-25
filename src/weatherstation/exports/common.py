@@ -1,6 +1,7 @@
 """Shared helpers: secrets, unit conversions, HTTP and the status file."""
 from __future__ import annotations
 
+import http.client
 import json
 import math
 import os
@@ -110,6 +111,8 @@ def http_fetch(method: str, url: str, *, params: dict | None = None, body: bytes
         return e.code, (e.read(2048) if e.fp else b"")
     except urllib.error.URLError as e:
         raise OSError(f"connection failed: {e.reason}") from None
+    except http.client.HTTPException as e:      # cut off half way, or not HTTP
+        raise OSError(f"bad reply ({type(e).__name__})") from None
 
 
 def http_request(method: str, url: str, **kwargs) -> tuple[int, str]:

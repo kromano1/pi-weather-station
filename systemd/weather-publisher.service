@@ -15,6 +15,9 @@ LoadCredential=mqtt_password:/etc/weather/mqtt_password
 ExecStart=/opt/weather/venv/bin/weather-publisher
 Restart=on-failure
 RestartSec=10
+# The main loop says it's alive every 20 s; if it gets stuck, systemd restarts it.
+WatchdogSec=300
+NotifyAccess=main
 StateDirectory=weather
 StateDirectoryMode=0750
 WorkingDirectory=/var/lib/weather

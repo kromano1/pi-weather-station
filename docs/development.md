@@ -14,10 +14,11 @@ ADS1115 ┴─> weather-publisher (every 60 s) ──┤
 |---|---|---|
 | `weather-publisher` | Station | Samples wind every second; every interval stores average/gust and BME688 readings, publishes JSON |
 | `weather-web` | Station, display | Dashboard and JSON API (`/api/latest`, `/api/history?range=24h`, `/api/export.csv`); on a display-only Pi, just the Display settings page |
-| `weather-display` | Display | Subscribes to the topic and drives the screen: the Rainbow HAT (`display.py`), or e-paper, OLED or LCD (`panels.py`); for a touchscreen/HDMI it only feeds the `/kiosk` page. Writes `display_status.json` for the settings page and kiosk |
+| `weather-display` | Display | Subscribes to the topic and drives the screen: the Rainbow HAT (`display.py`), or e-paper, OLED or LCD (`panels.py`); for a touchscreen/HDMI it only feeds the `/kiosk` page. Writes `/run/weather-display/display_status.json` (in memory) for the settings page and kiosk |
 | `weather-uploader` | Station | Sends readings to the enabled weather networks and home-lab tools |
 | `weather-forecast` | Station | Fetches the NWS forecast and alerts every few minutes (when turned on) |
 | `weather-nas-export.timer` | Station (optional) | Hourly CSV and backup copy to the NAS |
+| `weather-cert.timer` | Station, display | Weekly: renews the local certificate in its last 60 days |
 | `mosquitto` | Station (optional) | MQTT broker with TLS, password auth and ACLs |
 
 Message format (`weather/outdoor`, retained; `weather/outdoor/status` is `online`/`offline`):
@@ -27,6 +28,8 @@ Message format (`weather/outdoor`, retained; `weather/outdoor/status` is `online
  "pressure_sl_hpa": 1015.4, "gas_ohms": 84213.0, "wind_ms": 3.1, "gust_ms": 7.8,
  "cpu_temp_c": 41.2, "throttled": 0}
 ```
+
+`weather-publisher` and `weather-display` report to systemd every 20 seconds (`sdnotify.py`); if their main loop gets stuck for 5 minutes, systemd restarts them. A sensor that stops answering doesn't stop the publisher: its fields are empty and it's tried again every 30 seconds.
 
 Anemometer calibration (Adafruit #1733 defaults) can be changed in `weather.conf`: `ANEMO_V_MIN=0.4`, `ANEMO_V_MAX=2.0`, `ANEMO_WIND_MAX=32.4`.
 

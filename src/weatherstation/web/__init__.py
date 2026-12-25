@@ -22,6 +22,7 @@ import logging
 import os
 import secrets
 import sqlite3
+import tempfile
 import time
 from dataclasses import replace
 from datetime import datetime, timedelta
@@ -46,7 +47,7 @@ from ..auth import AuthStore, LoginLimiter, load_or_create_secret, validate_pass
 from ..config import WebConfig, read_credential
 from ..display_connection import ConnectionStore
 from ..exports.common import StatusFile
-from ..exports.nas import backup_bytes
+from ..display import status_file
 
 log = logging.getLogger("weather-web")
 
@@ -61,6 +62,7 @@ METRICS = {
     "pressure_sl_hpa": ("weather_pressure_sea_level_hpa", "Pressure reduced to sea level."),
     "wind_ms": ("weather_wind_speed_mps", "Average wind speed over the interval."),
     "gust_ms": ("weather_wind_gust_mps", "Highest wind sample in the interval."),
+    "wind_dir_deg": ("weather_wind_direction_degrees", "Direction the wind comes from (with a wind vane)."),
     "gas_ohms": ("weather_gas_resistance_ohms", "BME688 gas resistance (higher is cleaner air)."),
     "cpu_temp_c": ("weather_cpu_temperature_celsius", "Raspberry Pi CPU temperature."),
     "throttled": ("weather_throttled_flags", "Raspberry Pi get_throttled flags."),
@@ -140,7 +142,8 @@ def create_app(cfg: WebConfig | None = None, testing: bool = False) -> Flask:
 
     def check_csrf() -> None:
         sent = request.form.get("csrf", "")
-        if not sent or not hmac.compare_digest(sent, session.get("csrf", "")):
+        # as bytes: compare_digest refuses text that isn't ASCII
+        if not sent or not hmac.compare_digest(sent.encode(), session.get("csrf", "").encode()):
             abort(400, "Invalid or missing form token. Reload the page and try again.")
 
     def logged_in() -> bool:
@@ -234,7 +237,7 @@ def create_app(cfg: WebConfig | None = None, testing: bool = False) -> Flask:
 
     # ---- Rainbow HAT display settings ---------------------------------------
     def display_status() -> dict:
-        st = StatusFile.read(cfg.state_dir / "display_status.json")
+        st = StatusFile.read(status_file(cfg.state_dir))
         ts = st.get("ts")
         st["running"] = isinstance(ts, (int, float)) and time.time() - ts < 60
         for key in ("station", "backup"):
@@ -687,7 +690,7 @@ def create_app(cfg: WebConfig | None = None, testing: bool = False) -> Flask:
         latest = update_check.get("latest")
         return render_template("account.html", user=session["user"], installed=__version__,
                                latest=latest, checked=update_check.get("checked"),
-                               newer=bool(latest and updates.is_newer(latest["version"], __version__)),
+                               newer=bool(latest and updater.offers(latest["version"])),
                                upd=updater.status(), upd_log=updater.log_tail(),
                                upd_pending=updater.pending(), upd_busy=updater.busy(),
                                # No Display page on this station: the Pico setup card is here.
@@ -709,7 +712,7 @@ def create_app(cfg: WebConfig | None = None, testing: bool = False) -> Flask:
             flash(f"Couldn't check for updates: {e}.", "error")
             return redirect(url_for("account") + "#updates")
         update_check.update(latest=latest, checked=int(time.time()))
-        if updates.is_newer(latest["version"], __version__):
+        if updater.offers(latest["version"]):
             flash(f"Version {latest['version']} is available.", "ok")
         else:
             flash(f"You're up to date ({__version__} is the latest release).", "ok")
@@ -775,7 +778,8 @@ def create_app(cfg: WebConfig | None = None, testing: bool = False) -> Flask:
             seen = st.get("last_seen")
             node = {"firmware": st.get("installed_version"), "rssi": st.get("rssi"),
                     "seen_seconds": now - seen if isinstance(seen, int) else None,
-                    "update_pending": st.get("update_pending", False)}
+                    "update_pending": st.get("update_pending", False),
+                    "sensor_silent": st.get("sensor_silent", False)}
         return jsonify(latest=cur, today=db.summary_since(conn, midnight),
                        pressure_trend_3h=trend, age_seconds=now - cur["ts"], indoor=inside, node=node)
 
@@ -801,18 +805,43 @@ def create_app(cfg: WebConfig | None = None, testing: bool = False) -> Flask:
     def api_history():
         return jsonify(db.history(get_db(), _range_arg()))
 
+    def export_chunks(since: int, start: str, line, end: str, sep: str = ""):
+        """An export, sent as it's read: a year of one-minute readings as one JSON text
+        would take over 600 MB of memory, more than a small Pi has. The query runs before
+        this returns, so a missing database still gives an error page."""
+        conn = db.connect(cfg.db_path, readonly=True)
+        try:
+            rows = db.export_rows(conn, since)
+        except sqlite3.Error:
+            conn.close()
+            raise
+
+        def chunks():
+            try:
+                yield start
+                first = True
+                while batch := rows.fetchmany(500):
+                    text = sep.join(line(row) for row in batch)
+                    yield text if first else sep + text
+                    first = False
+                yield end
+            finally:
+                conn.close()
+        return chunks()
+
+    def csv_line(values) -> str:
+        buf = io.StringIO()
+        csv.writer(buf).writerow(values)
+        return buf.getvalue()
+
     @app.get("/api/export.csv")
     @login_required
     def api_export():
         r = _range_arg()
         since = int(time.time()) - db.RANGES[r][0]
-        buf = io.StringIO()
-        w = csv.writer(buf)
-        w.writerow(("ts", "iso_time") + db.FIELDS)
-        for row in db.export_rows(get_db(), since):
-            w.writerow((row["ts"], datetime.fromtimestamp(row["ts"]).isoformat())
-                       + tuple(row[f] for f in db.FIELDS))
-        return Response(buf.getvalue(), mimetype="text/csv",
+        body = export_chunks(since, csv_line(("ts", "iso_time") + db.FIELDS), lambda row: csv_line(
+            (row["ts"], datetime.fromtimestamp(row["ts"]).isoformat()) + tuple(row[f] for f in db.FIELDS)), "")
+        return Response(body, mimetype="text/csv",
                         headers={"Content-Disposition": f'attachment; filename="weather-{r}.csv"'})
 
     @app.get("/api/export.json")
@@ -820,19 +849,30 @@ def create_app(cfg: WebConfig | None = None, testing: bool = False) -> Flask:
     def api_export_json():
         r = _range_arg()
         since = int(time.time()) - db.RANGES[r][0]
-        rows = [dict(row) for row in db.export_rows(get_db(), since)]
-        body = json.dumps({"station": cfg.station_name, "range": r, "readings": rows},
-                          separators=(",", ":"))
+        head = json.dumps({"station": cfg.station_name, "range": r}, separators=(",", ":"))[:-1]
+        body = export_chunks(since, head + ',"readings":[',
+                             lambda row: json.dumps(dict(row), separators=(",", ":")), "]}", sep=",")
         return Response(body, mimetype="application/json",
                         headers={"Content-Disposition": f'attachment; filename="weather-{r}.json"'})
 
     @app.get("/api/backup.db")
     @login_required
     def api_backup():
-        data = backup_bytes(get_db())
+        fd, tmp = tempfile.mkstemp(dir=cfg.state_dir, prefix=".backup-", suffix=".db")
+        os.close(fd)
+        try:
+            db.snapshot(get_db(), Path(tmp))
+            f = open(tmp, "rb")
+        finally:
+            os.unlink(tmp)      # the open file stays readable until it has been sent
+
+        def chunks():
+            with f:
+                while data := f.read(256 * 1024):
+                    yield data
         name = f"weather-{datetime.now():%Y%m%d-%H%M}.db"
         log.info("database backup downloaded by %s", session["user"])
-        return Response(data, mimetype="application/vnd.sqlite3",
+        return Response(chunks(), mimetype="application/vnd.sqlite3",
                         headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
     @app.get("/metrics")

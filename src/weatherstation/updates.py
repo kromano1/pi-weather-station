@@ -15,6 +15,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import time
 from pathlib import Path
 
 from . import __version__
@@ -28,11 +29,20 @@ VERSION_RE = re.compile(r"^[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}\Z")   # \Z: no tra
 REQUEST_FILE = "update-request"
 STATES = ("running", "done", "failed", "current")
 NOTES_MAX = 4000
+MAX_RUN = 3 * 3600 + 600     # weather-update.service is stopped after 3 hours
 LOG_LINES = 15
 
 
 def parse_version(v: str) -> tuple[int, ...] | None:
     return tuple(int(x) for x in v.split(".")) if VERSION_RE.match(v or "") else None
+
+
+def boot_time() -> float | None:
+    """When this Pi started (Unix time), or None."""
+    try:
+        return time.time() - float(Path("/proc/uptime").read_text().split()[0])
+    except (OSError, ValueError, IndexError):
+        return None
 
 
 def is_newer(candidate: str, installed: str) -> bool:
@@ -61,7 +71,9 @@ def latest_release(fetch=http_fetch) -> dict:
 
 
 class Updater:
-    def __init__(self, state_dir: Path, status_dir: Path | None = None, installed: str = __version__):
+    def __init__(self, state_dir: Path, status_dir: Path | None = None, installed: str = __version__,
+                 app_dir: Path = Path("/opt/weather")):
+        self.marker = Path(app_dir) / ".incomplete"
         self.state_dir = Path(state_dir)
         self.status_dir = Path(status_dir or os.environ.get("UPDATE_STATUS_DIR", "/var/lib/weather-update"))
         self.installed = installed
@@ -69,6 +81,11 @@ class Updater:
     @property
     def request_path(self) -> Path:
         return self.state_dir / REQUEST_FILE
+
+    def offers(self, version: str) -> bool:
+        """Whether this release can be installed: a newer one, or the same one again when
+        its install stopped half way (install.sh leaves a marker until it's done)."""
+        return is_newer(version, self.installed) or (version == self.installed and self.marker.exists())
 
     def pending(self) -> bool:
         """Requested, but the root service hasn't picked it up yet."""
@@ -83,7 +100,20 @@ class Updater:
             return None
         out = {k: str(raw.get(k, ""))[:300] for k in ("state", "version", "message", "installed")}
         out["time"] = raw.get("time") if isinstance(raw.get("time"), int) else None
+        if out["state"] == "running" and self._interrupted(out["time"]):
+            out.update(state="failed", message="The update was interrupted (a power cut or restart). "
+                                               "Install it again to finish it.")
         return out
+
+    @staticmethod
+    def _interrupted(started: int | None) -> bool:
+        """A "running" left behind by an update that was cut off: it started before this
+        Pi did, or longer ago than an update may take. Without this, no other update
+        could ever be started."""
+        if started is None:
+            return True
+        booted = boot_time()
+        return time.time() - started > MAX_RUN or (booted is not None and started < booted - 60)
 
     def log_tail(self) -> str:
         try:
@@ -103,7 +133,7 @@ class Updater:
         """Ask the root service to install this release. Raises ValueError."""
         if not VERSION_RE.match(version or ""):
             raise ValueError("not a version number")
-        if not is_newer(version, self.installed):
+        if not self.offers(version):
             raise ValueError("not newer than the installed version")
         if self.busy():
             raise ValueError("an update is already in progress")

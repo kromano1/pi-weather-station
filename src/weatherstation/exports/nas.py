@@ -18,6 +18,7 @@ import json
 import logging
 import os
 import re
+import shutil
 import socket
 import sqlite3
 import tempfile
@@ -62,21 +63,32 @@ def day_csv(conn: sqlite3.Connection, day: date) -> tuple[bytes, int]:
     w = csv.writer(buf)
     w.writerow(("ts", "iso_time") + db.FIELDS)
     rows = 0
-    for row in conn.execute(f"SELECT ts, {', '.join(db.FIELDS)} FROM readings "
-                            "WHERE ts >= ? AND ts < ? ORDER BY ts", (start, end)):
+    for row in db.export_rows(conn, start, end):
         w.writerow((row[0], datetime.fromtimestamp(row[0]).isoformat()) + tuple(row[1:]))
         rows += 1
     return buf.getvalue().encode(), rows
 
 
-def backup_bytes(conn: sqlite3.Connection) -> bytes:
-    """Consistent snapshot of the database, taken while the station keeps writing."""
-    mem = sqlite3.connect(":memory:")
-    try:
-        conn.backup(mem)
-        return mem.serialize()
-    finally:
-        mem.close()
+def write_backup(conn: sqlite3.Connection, path: Path, work_dir: Path) -> None:
+    """Snapshot the database to a local file, then copy it to `path` on the share.
+    (Not straight to the share: SQLite needs file locking a NAS may not have.)"""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=work_dir, prefix=".nas-backup.") as d:
+        snap = Path(d) / "weather.db"
+        db.snapshot(conn, snap)
+        fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".part")
+        try:
+            with os.fdopen(fd, "wb") as out, open(snap, "rb") as src:
+                shutil.copyfileobj(src, out, 1024 * 1024)
+                out.flush()
+                os.fsync(out.fileno())
+            os.replace(tmp, path)
+        except BaseException:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+            raise
 
 
 def check_target(root: Path) -> None:
@@ -113,7 +125,7 @@ def run(db_path: Path, root: Path, subdir: str, state: dict, keep_backups: int,
                     day += timedelta(days=1)
         if do_backup and state.get("backup_done") != today.isoformat():
             name = f"weather-{today:%Y%m%d}.db"
-            atomic_write(base / "backups" / name, backup_bytes(conn))
+            write_backup(conn, base / "backups" / name, Path(db_path).parent)
             state["backup_done"] = today.isoformat()
             summary["backup"] = name
             backups = sorted((base / "backups").glob("weather-*.db"))

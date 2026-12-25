@@ -20,8 +20,9 @@ import time
 from datetime import datetime
 
 from .vane import compass
+from . import sdnotify
 from .display import (LED_LEVELS, Feed, c_to_f, forecast_word, is_lite, ms_to_mph,
-                      temp_colour)
+                      temp_colour, whole)
 
 log = logging.getLogger("weather-display")
 
@@ -59,7 +60,7 @@ def view(f: dict, provider: str = "") -> dict:
         return v
     tf = c_to_f(d["temp_c"])
     v["temp_f"] = tf
-    v["temp"] = f"{tf if imperial else d['temp_c']:.0f}"
+    v["temp"] = whole(tf if imperial else d["temp_c"])
     if d["humidity"] is not None:
         v["humidity"] = f"{d['humidity']:.0f}"
     def speed(ms):    # mph whole; m/s (as the Rainbow HAT and settings use) to 0.1 below 10
@@ -529,6 +530,7 @@ class PanelDisplay(Feed):
 
     def run(self):
         while True:
+            sdnotify.alive()
             try:
                 wait = self.step()
             except OSError as e:          # a bus hiccup: try again shortly
@@ -542,13 +544,20 @@ class PanelDisplay(Feed):
 
 
 class HeadlessFeed(Feed):
-    """No screen to drive: keeps the readings and status going."""
+    """No screen to drive: keeps the readings and status going. If that's because the
+    screen didn't start, stop after RETRY_SCREEN so systemd starts the program again and
+    it gets another chance (a loose cable, or the bus not ready at power-up)."""
     screen_error = ""
+    RETRY_SCREEN = 900
 
     def run(self):
-        while True:
+        end = time.monotonic() + self.RETRY_SCREEN
+        while not self.screen_error or time.monotonic() < end:
+            sdnotify.alive()
             self.tick()
             time.sleep(2)
+        log.info("restarting to try the screen again")
+        raise SystemExit(1)
 
 
 class KioskFeed(HeadlessFeed):

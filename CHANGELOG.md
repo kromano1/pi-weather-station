@@ -10,6 +10,39 @@
 - Lite wiring diagrams: solar option A now shows the **1N5817 diode** the guide asks for (without it, USB can overcharge the cell: a fire risk), and the setting is `BATTERY`, not `BATTERY_TYPE`. The guide explains pin 39 (where to solder) and GP29 (the setting).
 - Lite Pico: new battery type **LiFePO4 cell** (`lifepo4`), for one 3.2 V cell with its own LiFePO4 charger, with its own low-battery and cutoff levels.
 
+Reliability:
+
+- **A dead sensor no longer stops the station.** If the BME688 stopped answering, or was missing at start-up, the publisher quit and restarted for ever and wind was lost too. Each sensor now fails and recovers on its own, is tried again every 30 seconds, and the log says so once.
+- **An error while handling an MQTT message** (a buzzer that doesn't answer, for example) could end the connection for good while the program looked alive. It's now logged and the connection carries on.
+- **A power cut during an update** left the updater "in progress" for ever, and an upgrade that failed half way answered "already up to date". Both can now be installed again from the page. A power cut while staging Pico firmware could also make the dashboard fail to load; no longer.
+- **Certificates renew themselves** in their last 60 days (weekly check). They used to expire after 825 days, which would have cut off the Pico, the indoor display and the web page. Your own certificates are left alone.
+- The publisher and the display are restarted by systemd if they hang.
+- Backup source: waits 2 minutes after a reply it can't read instead of asking every 3 seconds, and no longer shows an NWS observation more than 3 hours old as current.
+
+Indoor display:
+
+- After a restart, an old reading kept by the broker was shown as the weather now, and an old warning could sound the alarm. They're now marked **OLD** and stay silent.
+- The red NWS warning LED now blinks once a second. With some page times it stayed on, or off, for minutes.
+- A few missed writes to the Rainbow HAT no longer restart the program, and a screen that doesn't start is tried again every 15 minutes.
+- Its status file is kept in memory instead of being written to the SD card every 10 seconds. "-0°" is gone.
+
+Dashboard and exports:
+
+- The one-year chart uses local days; it used UTC ones, which put evening highs and lows on the next day.
+- CSV, JSON and database downloads are sent as they're read: a year of readings as JSON took over 600 MB of memory and now takes about 70 MB. The NAS backup is made the same way.
+- The Next 48 hours chart is hidden while the NWS forecast is off. Wind direction added to the Prometheus metrics.
+
+Lite node (Pico firmware):
+
+- When its sensor isn't answering, the Pico now says so, and the dashboard shows "its sensor isn't answering" instead of a node that has gone quiet.
+- If the connection drops part way through sending, only the readings that didn't get through are sent again. Readings it saved up are stored at their own times but no longer shown as the current weather for a moment.
+- A power cut while it's saving can't lose the waiting readings, or mix two versions during a firmware update.
+- The low-battery level can't be set above the resume level (it switched on and off every wake).
+
+Docs:
+
+- **Wind vane wiring corrected:** the 10 kΩ resistor goes from A1 to 3.3 V and the vane to GND. The guide had them the other way round, which gives wrong directions.
+
 ## 2.0.12
 
 - Lite Pico: cheaper AA options. New battery types **3 × alkaline** (`alk3`, also 6 in two packs), **3 × NiMH** (`nimh3`, with a 3.0 V cutoff so the cells aren't run flat) and **2 × alkaline** (`alk2`, for places that stay above freezing), each with its own battery percentage and low-battery levels. Choose it under **Battery** on the Pico's page. The station's Pico settings accept low-battery voltages from 1.5 V. The Lite guide lists the options, shows how to wire six AAs as two packs, and warns against the 4-, 6- and 8-cell holders (6–12 V; VSYS takes 5.5 V at most).

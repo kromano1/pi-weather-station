@@ -1,0 +1,10 @@
+[Unit]
+Description=Check the weather station's certificate every week
+
+[Timer]
+OnCalendar=weekly
+RandomizedDelaySec=6h
+Persistent=true
+
+[Install]
+WantedBy=timers.target

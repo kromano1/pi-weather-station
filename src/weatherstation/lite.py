@@ -30,6 +30,17 @@ LIMITS = {
 }
 
 
+def sensor_silent(payload: bytes) -> bool:
+    """Whether this is a node saying it's running but its sensor isn't answering."""
+    if len(payload) > MAX_PAYLOAD:
+        return False
+    try:
+        msg = json.loads(payload)
+    except (ValueError, UnicodeDecodeError):
+        return False
+    return isinstance(msg, dict) and msg.get("error") == "sensor" and "temp_c" not in msg
+
+
 def parse_reading(payload: bytes, now: int) -> tuple[int, dict] | None:
     """Validate one message from the node. Returns (timestamp, env) or None."""
     if len(payload) > MAX_PAYLOAD:
