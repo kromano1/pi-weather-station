@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 2.0.14
+
 - **Quiet hours can be set to the minute**, such as 22:30 to 7:15, in the installer and on the Display page. Times already set as a whole hour stay as they are.
 
 ## 2.0.13
