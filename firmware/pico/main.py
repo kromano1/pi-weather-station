@@ -41,7 +41,7 @@ INTERVAL = min(3600, max(60, int(cfg("INTERVAL", 300))))   # deep sleep tops out
 # hold their voltage until nearly empty, so they have none; alkaline and NiMH sag
 # steadily and get one at about 15 %.
 _LOW_DEFAULTS = {"liion": (3.30, 3.50), "aa2": (None, None), "alk2": (2.30, 2.50),
-                 "alk3": (3.45, 3.75), "nimh3": (3.45, 3.60)}
+                 "alk3": (3.45, 3.75), "nimh3": (3.45, 3.60), "lifepo4": (3.05, 3.20)}
 _low_def = _LOW_DEFAULTS.get(cfg("BATTERY", "liion"), (None, None))
 LOW_BATTERY_V = cfg("LOW_BATTERY_V", _low_def[0])
 RESUME_BATTERY_V = cfg("RESUME_BATTERY_V", _low_def[1] if _low_def[1] else (LOW_BATTERY_V or 0) + 0.2)
@@ -51,7 +51,7 @@ LOW_BATTERY_SLEEP = min(3600, max(INTERVAL, int(cfg("LOW_BATTERY_SLEEP", 3600)))
 # RESUME_BATTERY_V. NiMH cells are harmed by running flat too (the weakest one gets
 # reversed), so three get a cutoff at 1.0 V each. Lithium and alkaline AAs can't be
 # damaged that way, so they have none.
-_CUTOFF_DEFAULTS = {"liion": 3.00, "nimh3": 3.00}
+_CUTOFF_DEFAULTS = {"liion": 3.00, "nimh3": 3.00, "lifepo4": 2.80}
 CUTOFF_V = cfg("CUTOFF_V", _CUTOFF_DEFAULTS.get(cfg("BATTERY", "liion")))
 CUTOFF_SLEEP = 3600   # deep sleep on the Pico tops out at about 71 minutes
 DEBUG = cfg("DEBUG", False)
@@ -125,6 +125,9 @@ CURVES = {
     "alk3": ((2.85, 0), (3.15, 5), (3.45, 15), (3.75, 30), (4.05, 55), (4.35, 80), (4.65, 100)),
     # NiMH is flat around 1.2-1.25 V a cell, then drops fast below 1.1 V
     "nimh3": ((3.00, 0), (3.30, 5), (3.45, 15), (3.60, 40), (3.70, 70), (3.80, 90), (4.05, 100)),
+    # One LiFePO4 cell: almost flat at 3.2-3.3 V, so the middle is only a rough guide
+    "lifepo4": ((2.80, 0), (3.00, 8), (3.15, 15), (3.20, 25), (3.25, 40), (3.28, 60), (3.31, 80), (3.34, 95),
+                (3.40, 100)),
 }
 BATTERY_TYPES = tuple(CURVES)
 

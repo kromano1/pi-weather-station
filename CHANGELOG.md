@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Lite wiring diagrams: solar option A now shows the **1N5817 diode** the guide asks for (without it, USB can overcharge the cell: a fire risk), and the setting is `BATTERY`, not `BATTERY_TYPE`. The guide explains pin 39 (where to solder) and GP29 (the setting).
+- Lite Pico: new battery type **LiFePO4 cell** (`lifepo4`), for one 3.2 V cell with its own LiFePO4 charger, with its own low-battery and cutoff levels.
+
 ## 2.0.12
 
 - Lite Pico: cheaper AA options. New battery types **3 × alkaline** (`alk3`, also 6 in two packs), **3 × NiMH** (`nimh3`, with a 3.0 V cutoff so the cells aren't run flat) and **2 × alkaline** (`alk2`, for places that stay above freezing), each with its own battery percentage and low-battery levels. Choose it under **Battery** on the Pico's page. The station's Pico settings accept low-battery voltages from 1.5 V. The Lite guide lists the options, shows how to wire six AAs as two packs, and warns against the 4-, 6- and 8-cell holders (6–12 V; VSYS takes 5.5 V at most).

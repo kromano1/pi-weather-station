@@ -85,7 +85,7 @@ The Harbor Freight panel's wattage isn't published; it's roughly 1–2 W. That i
 
 **Cheaper donor: Harbor Freight 40-lumen spotlight (57704), $8.99.** Its manual lists a 3.7 V 1400 mAh lithium cell, but not its size, so check it before buying a holder. Its panel is built into the light head, so it has to be cut out of the housing. Its panel and battery are both smaller than the 57681's, which leaves less margin through a dark winter. The 57681 is worth the extra $6: it has the bigger panel, already a separate piece; the bigger cell, a standard 18650 that's easy to replace; and more room for a New England December.
 
-**Any cell will do if it's 3.7 V Li-ion or LiPo** (4.2 V when full). Don't use LiFePO4, which is sold in the same sizes: it's a 3.2 V chemistry and this charger would overcharge it.
+**Any cell will do if it's 3.7 V Li-ion or LiPo** (4.2 V when full). Don't put a LiFePO4 cell, which is sold in the same sizes, in either solar option: it's a 3.2 V chemistry and these chargers would overcharge it. If you have your own **LiFePO4 charger**, the Pico can run from one such cell: wire it to VSYS through the 1N5817 and set `BATTERY = "lifepo4"` and `BATTERY_OFFSET = 0.25`. It then drops to one reading an hour below 3.05 V, stops below 2.80 V and resumes at 3.20 V.
 
 ### How long it runs
 
@@ -109,6 +109,8 @@ Most sensor breakouts have a green power LED that stays lit through every sleep,
 ![Lite wiring: battery](../images/wiring-lite-battery.png)
 
 ![Lite wiring: solar](../images/wiring-lite-solar.png)
+
+**Pin numbers.** "Pin 39" is the physical pin on the edge of the board: that's where you solder. "GP29" (`BATTERY_PIN = 29` in the settings) is the chip's own number for an input. GP29 is already connected to VSYS (pin 39) inside the Pico to measure the battery, so no wire goes to it: solder the battery to pin 39 and leave the setting at 29. Physical pin 29 is a different pin (GP22).
 
 **Sensor (both versions).** The BME688 sits in the shield. Its cable drops through the hole in the lite-base, through the open pod, and into the box through a cable gland.
 
@@ -150,7 +152,7 @@ This is the same for 2 and 3 cells; set `BATTERY` to match (`"aa2"`, `"alk3"`, `
 
 Without the diode, **take the batteries out before plugging in USB**: the USB supply would otherwise push current into the non-rechargeable cells. With the diode, set `BATTERY_OFFSET = 0.25` in config.py to make up for its voltage drop.
 
-**Solar version.** There are two ways to wire it. The first keeps the light's own charger board and needs no extra parts; the second replaces it with the bq25185.
+**Solar version.** There are two ways to wire it. The first keeps the light's own charger board and needs only a diode; the second replaces it with the bq25185.
 
 **Solar, option A: keep the light's charger (simplest).** The light's board already charges the 18650 from the panel. What it can't do is power the Pico: its output only switches on at dusk, for the lamp. So leave the board charging the cell, and take the Pico's power straight from the battery holder instead.
 

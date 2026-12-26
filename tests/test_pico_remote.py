@@ -303,7 +303,7 @@ def _main_for(monkeypatch, battery):
 
 def test_battery_curves_rise_and_fit_vsys(monkeypatch):
     main = _main_for(monkeypatch, "alk3")
-    assert set(main.BATTERY_TYPES) == {"liion", "aa2", "alk2", "alk3", "nimh3"}
+    assert set(main.BATTERY_TYPES) == {"liion", "aa2", "alk2", "alk3", "nimh3", "lifepo4"}
     for kind, pts in main.CURVES.items():
         vs, ps = [v for v, _ in pts], [p for _, p in pts]
         assert vs == sorted(vs) and ps == sorted(ps) and ps[0] == 0 and ps[-1] == 100, kind
@@ -314,6 +314,7 @@ def test_battery_curves_rise_and_fit_vsys(monkeypatch):
     ("alk3", 4.75, 3.9, 2.8, 3.45, None),
     ("alk2", 3.15, 2.6, 1.85, 2.30, None),
     ("nimh3", 4.2, 3.65, 2.95, 3.45, 3.00),     # NiMH is flat near 1.2 V a cell
+    ("lifepo4", 3.45, 3.25, 2.75, 3.05, 2.80),
 ])
 def test_new_battery_types(monkeypatch, battery, fresh, flat_v, empty, low, cutoff):
     main = _main_for(monkeypatch, battery)
@@ -327,6 +328,6 @@ def test_new_battery_types(monkeypatch, battery, fresh, flat_v, empty, low, cuto
 
 def test_pico_page_offers_the_new_battery_types(webui):
     opts = [c[0] for c in webui.CHOICES["BATTERY"]]
-    assert {"alk2", "alk3", "nimh3"} <= set(opts)
+    assert {"alk2", "alk3", "nimh3", "lifepo4"} <= set(opts)
     changes, errors = webui.remote_changes(types.SimpleNamespace(), {"BATTERY": "alk3", "LOW_BATTERY_V": 2.3})
     assert changes == {"BATTERY": "alk3", "LOW_BATTERY_V": 2.3} and not errors
