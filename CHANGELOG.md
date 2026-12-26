@@ -5,6 +5,8 @@
 - Lite Pico: **Keep Web UI on while battery-powered** (and DEBUG) did nothing at the default 10 minutes, because its timeout ran alongside the 10 minutes the page is always up after a start. The timeout is now added to them.
 - Lite Pico: **big battery saving.** Every wake from deep sleep counted as a fresh start, so Wi-Fi and the page came on for another 10 minutes each time. MicroPython on the Pico can't report a deep-sleep wake, so the node now marks it itself. If your battery life was far below the estimates, this was why.
 - Lite Pico: time on USB no longer uses up the battery timers, so the page no longer goes down shortly after USB is unplugged.
+- Lite wiring diagrams: solar option A now shows the **1N5817 diode** the guide asks for (without it, USB can overcharge the cell: a fire risk), and the setting is `BATTERY`, not `BATTERY_TYPE`. The guide explains pin 39 (where to solder) and GP29 (the setting).
+- Lite Pico: new battery type **LiFePO4 cell** (`lifepo4`), for one 3.2 V cell with its own LiFePO4 charger, with its own low-battery and cutoff levels.
 
 ## 2.0.12
 

@@ -80,7 +80,7 @@ SECTIONS = (
         ("BATTERY_OFFSET", "float", "Voltage offset (V)", 0.0, "To match a multimeter"),
         ("LOW_BATTERY_V", "auto", "Low-battery mode below (V)", None, "Blank: the default for the battery; off: never"),
         ("RESUME_BATTERY_V", "auto", "Back to normal at (V)", None, "Blank: the default"),
-        ("CUTOFF_V", "auto", "Stop everything below (V)", None, "Protects the cell: no readings or Wi-Fi until it's back to normal. Blank: 3.00 for Li-ion, off for AA"),
+        ("CUTOFF_V", "auto", "Stop everything below (V)", None, "Protects the cell: no readings or Wi-Fi until it's back to normal. Blank: 3.00 for Li-ion and NiMH, 2.80 for LiFePO4, off for other AAs"),
         ("LOW_BATTERY_SLEEP", "int", "Seconds between readings in low-battery mode", 3600, ""),
     )),
     ("Updates & Access", (
@@ -101,7 +101,7 @@ CHOICES = {
                          (9, "Switched: VIN to GP9 (pin 12)")),
     "BATTERY": (("liion", "Li-ion cell (solar build)"), ("aa2", "2 x lithium AA"),
                 ("alk3", "3 x alkaline AA (or 6 in two packs)"), ("alk2", "2 x alkaline AA (not below freezing)"),
-                ("nimh3", "3 x NiMH AA (or 6 in two packs)")),
+                ("nimh3", "3 x NiMH AA (or 6 in two packs)"), ("lifepo4", "LiFePO4 cell, 3.2 V (needs its own charger)")),
     "BATTERY_PIN": ((29, "29: VSYS (AA build, solar option A)"), (26, "26: own divider (solar option B)"),
                     (27, "27: own divider"), (28, "28: own divider")),
 }
