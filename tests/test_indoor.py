@@ -181,4 +181,10 @@ def test_settings_page_saves_the_correction_in_the_display_units(tmp_path):
     assert s.indoor_offset_c == -5.0 and s.indoor_send is False       # box unticked
     r = c.post("/display", data={"csrf": csrf_from(page), "indoor_shown": "1", "indoor_units": "imperial",
                                  "indoor_send": "on", "indoor_offset_c": "99"})
-    assert r.status_code == 400 and SettingsStore(tmp_path).load().indoor_offset_c == -5.0
+    assert r.status_code == 302 and SettingsStore(tmp_path).load().indoor_offset_c == 55.0   # no limit
+    field = page.split('name="indoor_offset_c"')[1].split(">")[0]
+    assert "min=" not in field and "max=" not in field
+    for bad in ("nan", "inf", "-inf", "1e999", "warm", ""):
+        r = c.post("/display", data={"csrf": csrf_from(page), "indoor_shown": "1", "indoor_units": "imperial",
+                                     "indoor_offset_c": bad})
+        assert r.status_code == 400 and SettingsStore(tmp_path).load().indoor_offset_c == 55.0, bad

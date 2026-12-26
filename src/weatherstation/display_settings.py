@@ -105,7 +105,7 @@ _RULES = {
     "longitude": ("optional", -180.0, 180.0),
     "place": ("text", 60),
     "indoor_send": (bool,),
-    "indoor_offset_c": (float, -15.0, 15.0),
+    "indoor_offset_c": (float, float("-inf"), float("inf")),   # any finite number
 }
 
 

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **The web page's default port is now 443** for new installs, so its address needs no port number (`https://weather.local`). Existing installs keep the port they have; change it with `sudo weatherctl reconfigure`.
+- Indoor display: the temperature correction has no limit any more; it stopped at ±27 °F (±15 °C).
 - Lite Pico: **Keep Web UI on while battery-powered** (and DEBUG) did nothing at the default 10 minutes, because its timeout ran alongside the 10 minutes the page is always up after a start. The timeout is now added to them.
 - Lite Pico: **big battery saving.** Every wake from deep sleep counted as a fresh start, so Wi-Fi and the page came on for another 10 minutes each time. MicroPython on the Pico can't report a deep-sleep wake, so the node now marks it itself. If your battery life was far below the estimates, this was why.
 - Lite Pico: time on USB no longer uses up the battery timers, so the page no longer goes down shortly after USB is unplugged.

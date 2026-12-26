@@ -19,7 +19,7 @@
 {%- endmacro %}
 {% macro number(name, value, label, lo, hi, step=1) -%}
 <label class="field{% if name in errors %} invalid{% endif %}">{{ label }}
-  <input name="{{ name }}" type="number" value="{{ value }}" min="{{ lo }}" max="{{ hi }}" step="{{ step }}" inputmode="decimal" required>
+  <input name="{{ name }}" type="number" value="{{ value }}" {% if lo is not none %}min="{{ lo }}" {% endif %}{% if hi is not none %}max="{{ hi }}" {% endif %}step="{{ step }}" inputmode="decimal" required>
 </label>
 {%- endmacro %}
 {% set LEVELS = {'1': 'Lowest', '2': 'Low', '3': 'Medium', '4': 'High'} %}
@@ -146,9 +146,9 @@
     <input type="hidden" name="indoor_units" value="{{ s.units }}">
     <label class="check"><input type="checkbox" name="indoor_send" {% if s.indoor_send %}checked{% endif %}><span>Send the HAT's indoor temperature and pressure to the station, to log them</span></label>
     <div class="three">
-      {{ number('indoor_offset_c', indoor_offset, 'Temperature correction (' ~ ('°F' if s.units == 'imperial' else '°C') ~ ')', -27, 27, 'any') }}
+      {{ number('indoor_offset_c', indoor_offset, 'Temperature correction (' ~ ('°F' if s.units == 'imperial' else '°C') ~ ')', none, none, 'any') }}
     </div>
-    <p class="muted">The BMP280 on the HAT sits just above the Pi Zero, so it reads warm, more so under the clear cover. Put a thermometer next to it, compare after an hour, and enter the difference: for example −5 if it reads 5° high. It's read once a minute; the station keeps the readings for the dashboard and Home Assistant, and uses the pressure if its own barometer stops answering.</p>
+    <p class="muted">The BMP280 on the HAT sits just above the Pi Zero, so it reads warm, more so under the clear cover. Put a thermometer next to it, compare after an hour, and enter the difference: for example −5 if it reads 5° high (with the minus sign: without it, the reading goes up). It's read once a minute; the station keeps the readings for the dashboard and Home Assistant, and uses the pressure if its own barometer stops answering.</p>
   </section>
   {% endif %}
 
