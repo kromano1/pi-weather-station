@@ -10,11 +10,9 @@
   </div>
 </fieldset>
 {%- endmacro %}
-{% macro hour(name, current, label) -%}
+{% macro clock(name, current, label) -%}
 <label class="field{% if name in errors %} invalid{% endif %}">{{ label }}
-  <select name="{{ name }}">
-    {% for h in hours %}<option value="{{ loop.index0 }}" {% if loop.index0 == current %}selected{% endif %}>{{ h }}</option>{% endfor %}
-  </select>
+  <input name="{{ name }}" type="time" value="{{ current }}" required>
 </label>
 {%- endmacro %}
 {% macro number(name, value, label, lo, hi, step=1) -%}
@@ -60,8 +58,8 @@
     <h2>{{ icon('moon') }} Night schedule</h2>
     {% if dtype == 'rainbowhat' %}<p class="muted">Quiet hours also silence the buzzer (only an Extreme NWS warning sounds).</p>{% endif %}
     <div class="three">
-      {{ hour('quiet_start', s.quiet_start, 'Quiet hours start') }}
-      {{ hour('quiet_end', s.quiet_end, 'Quiet hours end') }}
+      {{ clock('quiet_start', s.quiet_start, 'Quiet hours start') }}
+      {{ clock('quiet_end', s.quiet_end, 'Quiet hours end') }}
     </div>
     {{ pills('night_mode', ['off', 'dim', 'normal'], s.night_mode, 'During quiet hours, the display is',
              {'off': 'Off', 'dim': 'Dimmed', 'normal': 'On as normal'}) }}
@@ -69,7 +67,7 @@
       {{ number('dim_before', s.dim_before, 'Dim this many minutes before (0 = don\'t)', 0, 240) }}
       {{ number('wake_seconds', s.wake_seconds, (BUTTON.get(dtype, 'A button') ~ ' wakes it for (seconds)'), 10, 600) }}
     </div>
-    <p class="muted">Set the start and end to the same hour for no quiet hours.</p>
+    <p class="muted">Set the start and end to the same time for no quiet hours.</p>
   </section>
 
   <section class="card">
@@ -101,16 +99,16 @@
     </div>
     <div class="three">
       <label class="field{% if 'latitude' in errors %} invalid{% endif %}">Latitude
-        <input name="latitude" type="number" value="{{ s.latitude if s.latitude is not none else '' }}" min="-90" max="90" step="any" inputmode="decimal" placeholder="42.5048">
+        <input name="latitude" type="number" value="{{ s.latitude if s.latitude is not none else '' }}" min="-90" max="90" step="any" inputmode="decimal" placeholder="39.7817">
       </label>
       <label class="field{% if 'longitude' in errors %} invalid{% endif %}">Longitude
-        <input name="longitude" type="number" value="{{ s.longitude if s.longitude is not none else '' }}" min="-180" max="180" step="any" inputmode="decimal" placeholder="-71.0723">
+        <input name="longitude" type="number" value="{{ s.longitude if s.longitude is not none else '' }}" min="-180" max="180" step="any" inputmode="decimal" placeholder="-89.6501">
       </label>
-      {{ text('place', s.place, 'Location name (for this page)', errors, 'Wakefield, MA') }}
+      {{ text('place', s.place, 'Location name (for this page)', errors, 'Springfield, IL') }}
     </div>
     <div class="lookup">
       <label class="field">Don't know the coordinates? Look up your town
-        <input name="q" type="text" value="{{ query }}" maxlength="60" placeholder="Wakefield" autocomplete="off">
+        <input name="q" type="text" value="{{ query }}" maxlength="60" placeholder="Springfield" autocomplete="off">
       </label>
       <button type="submit" class="ghost" id="lookup-btn" formaction="{{ url_for('display_lookup') }}" formnovalidate>{{ icon('globe') }}<span>Look up</span></button>
     </div>

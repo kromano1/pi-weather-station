@@ -19,7 +19,7 @@ READING = {"temp_c": 3.3, "humidity": 71.0, "pressure_sl_hpa": 1012.5, "wind_ms"
 
 
 def frame(**kw):
-    f = {"settings": DisplaySettings(place="Wakefield, MA"), "level": "normal", "idx": 3,
+    f = {"settings": DisplaySettings(place="Springfield, IL"), "level": "normal", "idx": 3,
          "fahrenheit": True, "pinned": False, "reading": dict(READING),
          "forecast": {"next12": {"pop": 70, "type": "snow"}, "alerts": []},
          "stale": False, "source": "station", "first": False, "not_usual": False,
@@ -32,7 +32,7 @@ def test_view_converts_units_and_formats():
     v = panels.view(frame())
     assert v["ready"] and v["temp"] == "38" and v["unit"] == "F" and v["humidity"] == "71"
     assert v["wind_unit"] == "mph" and v["pressure_unit"] == "inHg" and v["pressure"] == "29.90"
-    assert v["forecast"] and "70" in str(v["pop"]) and v["place"] == "Wakefield, MA" 
+    assert v["forecast"] and "70" in str(v["pop"]) and v["place"] == "Springfield, IL" 
     assert v["battery"] is None                          # battery is only shown for the Lite node
     m = panels.view(frame(fahrenheit=False))
     assert m["temp"] == "3" and m["unit"] == "C" and m["pressure_unit"] == "hPa" and m["wind_unit"] == "m/s"

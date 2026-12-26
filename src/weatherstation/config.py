@@ -34,6 +34,23 @@ def _int(name: str, default: int, lo: int, hi: int) -> int:
     return val
 
 
+def clock(value) -> str:
+    """A time of day as "HH:MM", from "22:30", "7:05", or a whole hour (22 or "22").
+    ValueError if it isn't one."""
+    m = re.fullmatch(r"([01]?[0-9]|2[0-3])(?::([0-5][0-9]))?", str(value).strip(), re.ASCII)
+    if not m or isinstance(value, bool):
+        raise ValueError(f"not a time of day: {value!r}")
+    return f"{int(m[1]):02d}:{m[2] or '00'}"
+
+
+def _clock(name: str, default: str) -> str:
+    raw = _str(name, default)
+    try:
+        return clock(raw)
+    except ValueError:
+        raise ConfigError(f"{name} must be a 24-hour time such as 7 or 22:30, got {raw!r}") from None
+
+
 def _float(name: str, default: float, lo: float, hi: float) -> float:
     raw = _str(name, str(default))
     try:
@@ -168,8 +185,8 @@ class DisplayConfig:
     units: str
     gust_alert_mph: float
     frost_alert_f: float
-    quiet_start: int
-    quiet_end: int
+    quiet_start: str                  # "HH:MM"
+    quiet_end: str
     stale_seconds: int
     display_type: str = "rainbowhat"
     oled_driver: str = "ssd1306"
@@ -197,8 +214,8 @@ class DisplayConfig:
             units=units,
             gust_alert_mph=_float("GUST_ALERT_MPH", 40.0, 1.0, 200.0),
             frost_alert_f=_float("FROST_ALERT_F", 32.0, -60.0, 60.0),
-            quiet_start=_int("QUIET_START", 22, 0, 23),
-            quiet_end=_int("QUIET_END", 7, 0, 23),
+            quiet_start=_clock("QUIET_START", "22:00"),
+            quiet_end=_clock("QUIET_END", "07:00"),
             stale_seconds=_int("STALE_SECONDS", 300, 60, 86400),
             display_type=dtype,
             oled_driver=driver,

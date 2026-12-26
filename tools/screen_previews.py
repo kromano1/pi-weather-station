@@ -139,6 +139,7 @@ def main() -> None:
         pg.click("button[type=submit]")
         pg.wait_for_load_state()
         pg.goto("https://127.0.0.1:8771/display")
+        pg.evaluate("document.querySelectorAll('.savebar').forEach(e => { e.style.position = 'static'; })")
         pg.wait_for_timeout(800)
         pg.screenshot(path=str(OUT / "display-settings.png"), full_page=True)
         b.close()

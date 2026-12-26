@@ -108,13 +108,13 @@ def test_direction_comes_from_the_vane_else_a_fresh_backup_reading():
 
 
 def test_backup_is_fetched_for_the_direction_only_when_the_station_has_no_vane():
-    s = DisplaySettings(fallback="open-meteo", latitude=42.5, longitude=-71.0)
+    s = DisplaySettings(fallback="open-meteo", latitude=39.8, longitude=-89.6)
     assert display.needs_direction(s, dict(STATION))
     assert not display.needs_direction(s, dict(STATION, wind_dir_deg=10.0))
     lite = dict(STATION, wind_ms=None, gust_ms=None, cpu_temp_c=None)
     assert not display.needs_direction(s, lite)                 # no anemometer either
     assert not display.needs_direction(DisplaySettings(fallback="off", latitude=1, longitude=1), STATION)
-    no_dir = DisplaySettings(fallback="open-meteo", latitude=42.5, longitude=-71.0,
+    no_dir = DisplaySettings(fallback="open-meteo", latitude=39.8, longitude=-89.6,
                              pages=tuple(p for p in PAGES if p != "dir"))
     assert not display.needs_direction(no_dir, STATION)
 

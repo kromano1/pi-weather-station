@@ -2,14 +2,16 @@
 import io
 import json
 import random
+import subprocess
 import zipfile
 from datetime import datetime
+from pathlib import Path
 
 import pytest
 from conftest import PASSWORD, csrf_from, https_client, login
 
 from weatherstation.auth import AuthStore
-from weatherstation.config import WebConfig
+from weatherstation.config import ConfigError, DisplayConfig, WebConfig
 from weatherstation.display import current_level
 from weatherstation.display_settings import (DisplaySettings, SettingsStore, defaults_from_env,
                                              level_index, scheduled_level, validate)
@@ -24,7 +26,7 @@ def at(hh, mm=0):
 def test_defaults_come_from_the_existing_quiet_hours():
     s = defaults_from_env({"QUIET_START": "21", "QUIET_END": "6", "UNITS": "metric",
                            "FROST_ALERT_F": "30", "GUST_ALERT_MPH": "bad"})
-    assert (s.quiet_start, s.quiet_end, s.units, s.frost_alert_f) == (21, 6, "metric", 30.0)
+    assert (s.quiet_start, s.quiet_end, s.units, s.frost_alert_f) == ("21:00", "06:00", "metric", 30.0)
     assert s.gust_alert_mph == 40.0          # invalid value: default kept
     assert s.night_mode == "off" and s.dim_before == 60
 
@@ -79,6 +81,52 @@ def test_no_quiet_hours_means_always_normal():
     assert {scheduled_level(s, at(h)) for h in range(24)} == {"normal"}
 
 
+def test_quiet_hours_to_the_minute():
+    s = DisplaySettings(quiet_start="22:45", quiet_end="10:30", dim_before=30)
+    for hh, mm, level in ((22, 14, "normal"), (22, 15, "dim"), (22, 44, "dim"), (22, 45, "off"),
+                          (0, 0, "off"), (10, 29, "off"), (10, 30, "normal")):
+        assert scheduled_level(s, at(hh, mm)) == level, (hh, mm)
+    same_hour = DisplaySettings(quiet_start="13:10", quiet_end="13:40", dim_before=0)
+    assert [scheduled_level(same_hour, at(13, m)) for m in (9, 10, 39, 40)] == ["normal", "off", "off", "normal"]
+    all_but_a_moment = DisplaySettings(quiet_start="13:40", quiet_end="13:10")
+    assert scheduled_level(all_but_a_moment, at(13, 20)) == "dim" and scheduled_level(all_but_a_moment, at(13, 9)) == "off"
+
+
+@pytest.mark.parametrize("value, kept", [
+    (22, "22:00"), ("7", "07:00"), ("07", "07:00"), ("10:30", "10:30"), ("0:05", "00:05"), (" 23:59 ", "23:59"),
+    ("24:00", None), ("24", None), ("7:5", None), ("7:60", None), ("", None), ("10:30 pm", None), (True, None),
+    (7.5, None), (None, None), ("-1", None), ("\u0667", None)])
+def test_clock_values(value, kept):
+    clean, errors = validate({"quiet_end": value})
+    assert (clean, errors) == (({"quiet_end": kept}, []) if kept else ({}, ["quiet_end"]))
+
+
+def test_settings_saved_as_whole_hours_still_work(tmp_path):
+    (tmp_path / "display_settings.json").write_text('{"quiet_start": 21, "quiet_end": 6, "night_mode": "dim"}')
+    s = SettingsStore(tmp_path).load()
+    assert (s.quiet_start, s.quiet_end, s.night_mode) == ("21:00", "06:00", "dim")
+
+
+def test_minutes_from_the_installer_reach_the_display(monkeypatch):
+    monkeypatch.setenv("QUIET_START", "22")
+    monkeypatch.setenv("QUIET_END", "10:30")
+    cfg = DisplayConfig.from_env()           # the display won't start if this raises
+    assert (cfg.quiet_start, cfg.quiet_end) == ("22:00", "10:30") and defaults_from_env().quiet_end == "10:30"
+    monkeypatch.setenv("QUIET_END", "10:75")
+    with pytest.raises(ConfigError, match="QUIET_END"):
+        DisplayConfig.from_env()
+
+
+@pytest.mark.parametrize("typed, ok", [
+    ("7", 1), ("07", 1), ("0", 1), ("23", 1), ("10:30", 1), ("7:05", 1), ("23:59", 1), ("00:00", 1),
+    ("24", 0), ("24:00", 0), ("10:3", 0), ("10:60", 0), ("10.30", 0), ("7am", 0), (":30", 0), ("123", 0)])
+def test_installer_accepts_the_same_times(typed, ok):
+    text = (Path(__file__).parent.parent / "install.sh").read_text()
+    rule = next(line for line in text.splitlines() if line.startswith("RE_CLOCK="))
+    r = subprocess.run(["bash", "-c", rule + '\n[[ $1 =~ $RE_CLOCK ]]', "-", typed])
+    assert (r.returncode == 0) == bool(ok)
+
+
 def test_button_c_wake_beats_the_schedule_and_dim_never_brighter_than_day():
     s = DisplaySettings(quiet_start=22, quiet_end=7, brightness=2, dim_brightness=4)
     assert current_level(s, at(23), manual=0, wake_until=100, t=50) == "normal"
@@ -113,7 +161,15 @@ def test_display_page_needs_login_and_saves(tmp_path):
     r = form(c, night_mode="dim", quiet_start="21", buzzer=None)
     assert r.status_code == 302
     s = SettingsStore(tmp_path).load()
-    assert (s.night_mode, s.quiet_start, s.buzzer) == ("dim", 21, False)
+    assert (s.night_mode, s.quiet_start, s.buzzer) == ("dim", "21:00", False)
+
+
+def test_display_page_sets_minutes(tmp_path):
+    c = display_app(tmp_path, "local")
+    login(c)
+    assert form(c, quiet_start="22:30", quiet_end="10:05").status_code == 302
+    page = c.get("/display").get_data(as_text=True)
+    assert 'name="quiet_start" type="time" value="22:30"' in page and 'value="10:05"' in page
 
 
 def test_display_page_rejects_bad_input_and_forged_csrf(tmp_path):

@@ -179,7 +179,7 @@ def test_readings_a_lite_node_saved_up_are_stored_but_not_announced(tmp_path):
 
 
 def test_backup_source_waits_after_a_reply_it_cannot_read(monkeypatch, tmp_path):
-    s = DisplaySettings(fallback="open-meteo", latitude=42.0, longitude=-71.0, backup_first=True)
+    s = DisplaySettings(fallback="open-meteo", latitude=39.8, longitude=-89.6, backup_first=True)
     d = HeadlessFeed(types.SimpleNamespace(display_type="kiosk"), Store(s))
     sup = display.Supervisor(d, None, tmp_path)
     asked = []

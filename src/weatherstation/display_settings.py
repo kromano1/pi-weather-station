@@ -29,6 +29,8 @@ from dataclasses import asdict, dataclass, replace
 from datetime import datetime
 from pathlib import Path
 
+from .config import clock
+
 log = logging.getLogger("weather-display")
 
 FILENAME = "display_settings.json"
@@ -58,8 +60,8 @@ class DisplaySettings:
     units: str = "imperial"           # imperial / metric
     brightness: int = 3               # 1-4, daytime level (index into TEXT_LEVELS)
     dim_brightness: int = 1           # 1-4, used for "dim"
-    quiet_start: int = 22             # hour 0-23
-    quiet_end: int = 7                # hour 0-23 (same as start = no quiet hours)
+    quiet_start: str = "22:00"        # time of day; files from before 2.0.14 have a whole hour
+    quiet_end: str = "07:00"          # (same as start = no quiet hours)
     night_mode: str = "off"           # during quiet hours: off / dim / normal
     dim_before: int = 60              # minutes dimmed before quiet hours (0-240)
     wake_seconds: int = 60            # button C wakes it for this long (10-600)
@@ -86,8 +88,8 @@ _RULES = {
     "units": ("imperial", "metric"),
     "brightness": (int, 1, 4),
     "dim_brightness": (int, 1, 4),
-    "quiet_start": (int, 0, 23),
-    "quiet_end": (int, 0, 23),
+    "quiet_start": ("clock",),
+    "quiet_end": ("clock",),
     "night_mode": NIGHT_MODES,
     "dim_before": (int, 0, 240),
     "wake_seconds": (int, 10, 600),
@@ -137,6 +139,8 @@ def validate(raw: dict) -> tuple[dict, list[str]]:
                 clean[name] = clean_text(v, rule[1])
             elif rule[0] == "optional" and (v is None or (isinstance(v, str) and not v.strip())):
                 clean[name] = None
+            elif rule == ("clock",):
+                clean[name] = clock(v)
             elif rule == (bool,):
                 if isinstance(v, str):
                     v = v.lower() in ("1", "true", "on", "yes")
@@ -241,21 +245,29 @@ class SettingsStore:
         return self.load()
 
 
-def in_quiet_hours(hour: int, start: int, end: int) -> bool:
+def minutes(t) -> int:
+    """Minutes since midnight for a datetime, "HH:MM" or a whole hour."""
+    if isinstance(t, datetime):
+        return t.hour * 60 + t.minute
+    h, m = clock(t).split(":")
+    return int(h) * 60 + int(m)
+
+
+def in_quiet_hours(now, start, end) -> bool:
+    now, start, end = minutes(now), minutes(start), minutes(end)
     if start == end:
         return False
     if start > end:
-        return hour >= start or hour < end
-    return start <= hour < end
+        return now >= start or now < end
+    return start <= now < end
 
 
 def scheduled_level(s: DisplaySettings, now: datetime) -> str:
     """'normal', 'dim' or 'off' for this moment, from the night schedule."""
-    if in_quiet_hours(now.hour, s.quiet_start, s.quiet_end):
+    if in_quiet_hours(now, s.quiet_start, s.quiet_end):
         return s.night_mode
-    if s.dim_before and s.quiet_start != s.quiet_end:
-        minutes_now = now.hour * 60 + now.minute
-        until = (s.quiet_start * 60 - minutes_now) % (24 * 60)
+    if s.dim_before and minutes(s.quiet_start) != minutes(s.quiet_end):
+        until = (minutes(s.quiet_start) - minutes(now)) % (24 * 60)
         if 0 < until <= s.dim_before:
             return "dim"
     return "normal"

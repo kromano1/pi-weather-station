@@ -76,7 +76,7 @@ Brightness has five levels: off, lowest, low, medium and high. The LEDs have 32 
 The Pi with the screen has a **Display** page: on its own web address for a display-only Pi Zero (`https://<pi>.local`, its own login), or as an extra tab on the dashboard for a Lite station that runs on the same Pi. Changes apply within a few seconds.
 
 - **Brightness:** daytime and dimmed levels. Dimming lowers the characters as well as the LEDs.
-- **Night schedule:** starts from the quiet hours you set in the installer. During quiet hours the display turns off (or dims, or stays on), and it dims for an hour before (0 to skip). Quiet hours also silence the buzzer except for Extreme NWS warnings.
+- **Night schedule:** starts from the quiet hours you set in the installer; set them to the minute here. Once you save this page, its times are the ones used. During quiet hours the display turns off (or dims, or stays on), and it dims for an hour before (0 to skip). Quiet hours also silence the buzzer except for Extreme NWS warnings.
 - **Button C:** in the daytime it steps through normal, dim and off; at night it wakes the display for a minute.
 - **Status:** what the display is showing right now (station readings, backup readings or nothing yet), whether it's connected to the station, when the last reading came in, and how the backup source is doing.
 - **Readings:** units, seconds per reading, which readings to cycle through (temperature, humidity, wind, gusts, wind direction, pressure, Lite battery, indoor temperature, forecast word, chance of precipitation; a page added in an update starts switched on), and how long without data before it shows `OLD`.

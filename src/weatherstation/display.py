@@ -514,7 +514,7 @@ class Feed:
 
     def _maybe_alert(self, d: dict):
         s = self.settings
-        if not s.buzzer or in_quiet_hours(datetime.now().hour, s.quiet_start, s.quiet_end):
+        if not s.buzzer or in_quiet_hours(datetime.now(), s.quiet_start, s.quiet_end):
             return
         with self.lock:
             if time.time() - self.last_alert < 1800:
@@ -539,7 +539,7 @@ class Feed:
             return
         log.info("new weather warning: %s", ", ".join(a["event"] for a in new))
         s = self.settings
-        quiet = in_quiet_hours(datetime.now().hour, s.quiet_start, s.quiet_end)
+        quiet = in_quiet_hours(datetime.now(), s.quiet_start, s.quiet_end)
         extreme = any(a["severity"] == "Extreme" for a in new)
         if (not s.buzzer and not extreme) or (quiet and not extreme):
             return

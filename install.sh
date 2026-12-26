@@ -111,7 +111,7 @@ RE_USER='^[A-Za-z0-9._-]{1,32}$'
 RE_NAME='^[A-Za-z0-9 ._()-]{1,60}$'
 RE_NUM='^-?[0-9]+(\.[0-9]+)?$'
 RE_INT='^[0-9]+$'
-RE_HOUR='^([0-9]|1[0-9]|2[0-3])$'
+RE_CLOCK='^([01]?[0-9]|2[0-3])(:[0-5][0-9])?$'
 RE_CIDR='^([0-9]{1,3}\.){3}[0-9]{1,3}/([0-9]|[12][0-9]|3[0-2])(,([0-9]{1,3}\.){3}[0-9]{1,3}/([0-9]|[12][0-9]|3[0-2]))*$'
 
 # Existing settings become the defaults when re-running.
@@ -431,8 +431,8 @@ ask_display_alerts() {
   if [[ ${DISPLAY_TYPE:-rainbowhat} != rainbowhat ]]; then   # no buzzer: quiet hours only
     GUST_ALERT_MPH=$(old GUST_ALERT_MPH 40); FROST_ALERT_F=$(old FROST_ALERT_F 32)
     bold "Night schedule"
-    ask QUIET_START "Quiet hours start (0-23)" "$(old QUIET_START 22)" "$RE_HOUR"
-    ask QUIET_END "Quiet hours end (0-23)" "$(old QUIET_END 7)" "$RE_HOUR"
+    ask QUIET_START "Quiet hours start (24-hour time, such as 22 or 22:30)" "$(old QUIET_START 22)" "$RE_CLOCK" "Use a time from 0:00 to 23:59."
+    ask QUIET_END "Quiet hours end (such as 7 or 7:30)" "$(old QUIET_END 7)" "$RE_CLOCK" "Use a time from 0:00 to 23:59."
     return
   fi
   bold "Display alerts"
@@ -442,8 +442,8 @@ ask_display_alerts() {
     ask GUST_ALERT_MPH "Beep when gusts reach (mph)" "$(old GUST_ALERT_MPH 40)" "$RE_NUM"
   fi
   ask FROST_ALERT_F "Beep at or below (°F)" "$(old FROST_ALERT_F 32)" "$RE_NUM"
-  ask QUIET_START "Quiet hours start (0-23)" "$(old QUIET_START 22)" "$RE_HOUR"
-  ask QUIET_END "Quiet hours end (0-23)" "$(old QUIET_END 7)" "$RE_HOUR"
+  ask QUIET_START "Quiet hours start (24-hour time, such as 22 or 22:30)" "$(old QUIET_START 22)" "$RE_CLOCK" "Use a time from 0:00 to 23:59."
+  ask QUIET_END "Quiet hours end (such as 7 or 7:30)" "$(old QUIET_END 7)" "$RE_CLOCK" "Use a time from 0:00 to 23:59."
 }
 
 ask_display() {

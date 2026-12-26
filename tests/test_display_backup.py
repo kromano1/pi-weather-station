@@ -20,11 +20,11 @@ STATION = {"temp_c": 5.0, "humidity": 80.0, "pressure_sl_hpa": 1012.0, "wind_ms"
 
 # ---- settings -------------------------------------------------------------------
 def test_new_settings_validate():
-    clean, errors = validate({"pages": ["wind", "temp", "bogus"], "fallback": "nws", "latitude": "42.50481",
-                              "longitude": "", "place": " Wakefield,\n MA ", "stale_minutes": "3"})
+    clean, errors = validate({"pages": ["wind", "temp", "bogus"], "fallback": "nws", "latitude": "39.80481",
+                              "longitude": "", "place": " Springfield,\n IL ", "stale_minutes": "3"})
     assert not errors
-    assert clean == {"pages": ("temp", "wind"), "fallback": "nws", "latitude": 42.5048, "longitude": None,
-                     "place": "Wakefield, MA", "stale_minutes": 3}
+    assert clean == {"pages": ("temp", "wind"), "fallback": "nws", "latitude": 39.8048, "longitude": None,
+                     "place": "Springfield, IL", "stale_minutes": 3}
     for bad in ({"pages": []}, {"pages": "temp"}, {"latitude": "91"}, {"longitude": "nan"},
                 {"fallback": "accuweather"}, {"place": "x" * 61}, {"fallback_after": "0"}):
         assert validate(bad)[1], bad
@@ -39,7 +39,7 @@ def test_pages_follow_the_chosen_readings_and_mark_backup_data():
 
 
 def test_source_switches_to_backup_only_after_the_wait_and_back_when_the_station_returns():
-    s = DisplaySettings(fallback="open-meteo", fallback_after=10, latitude=42.5, longitude=-71.0)
+    s = DisplaySettings(fallback="open-meteo", fallback_after=10, latitude=39.8, longitude=-89.6)
     t0 = 1_000_000.0
     assert display.choose_source(s, t0 + 60, 0, t0, 0) == "wait"
     assert not display.needs_backup(s, t0 + 599, 0, t0) and display.needs_backup(s, t0 + 601, 0, t0)
@@ -47,7 +47,7 @@ def test_source_switches_to_backup_only_after_the_wait_and_back_when_the_station
     assert display.choose_source(s, t0 + 800, t0 + 100, t0, t0 + 750) == "backup"
     assert display.choose_source(s, t0 + 900, t0 + 890, t0, t0 + 750) == "station"  # station is back
     assert display.choose_source(s, t0 + 9000, t0 + 100, t0, t0 + 750) == "station"  # backup too old
-    off = DisplaySettings(fallback="off", latitude=42.5, longitude=-71.0)
+    off = DisplaySettings(fallback="off", latitude=39.8, longitude=-89.6)
     assert not display.needs_backup(off, t0 + 10_000, 0, t0)
     nowhere = DisplaySettings(fallback="open-meteo")
     assert not display.needs_backup(nowhere, t0 + 10_000, 0, t0)
@@ -82,7 +82,7 @@ def make_display(s):
 
 
 def test_display_snapshot_uses_backup_and_its_forecast_when_the_station_is_quiet():
-    s = DisplaySettings(fallback="open-meteo", fallback_after=10, latitude=42.5, longitude=-71.0)
+    s = DisplaySettings(fallback="open-meteo", fallback_after=10, latitude=39.8, longitude=-89.6)
     d = make_display(s)
     fc = {"local": None, "next12": {"pop": 70, "type": "snow"}, "alerts": []}
     d.set_backup(dict(fallback.EMPTY, temp_c=-2.0), fc)
@@ -143,13 +143,13 @@ def test_nws_observation_units_are_converted():
 
 def test_geocode_results_are_cleaned():
     js = {"results": [
-        {"name": "Wakefield", "latitude": 42.50648, "longitude": -71.07283, "admin1": "Massachusetts",
+        {"name": "Springfield", "latitude": 39.78172, "longitude": -89.65014, "admin1": "Illinois",
          "country_code": "US"},
         {"name": "Bad", "latitude": 123, "longitude": 0},
-        {"name": "Wake\u0007field", "latitude": 53.68, "longitude": -1.49, "country_code": "GB"}]}
+        {"name": "Spring\u0007field", "latitude": 53.68, "longitude": -1.49, "country_code": "GB"}]}
     out = fallback.parse_geocode(js)
-    assert out[0] == {"label": "Wakefield, Massachusetts, US", "lat": 42.5065, "lon": -71.0728, "country": "US"}
-    assert len(out) == 2 and out[1]["label"] == "Wakefield, GB"
+    assert out[0] == {"label": "Springfield, Illinois, US", "lat": 39.7817, "lon": -89.6501, "country": "US"}
+    assert len(out) == 2 and out[1]["label"] == "Springfield, GB"
 
 
 # ---- the connection store -----------------------------------------------------------
@@ -224,8 +224,8 @@ def test_connection_rejects_bad_input_and_saves_nothing(tmp_path, ca_pem):
 
 # ---- the supervisor -----------------------------------------------------------------
 def test_supervisor_fetches_the_backup_and_writes_status(tmp_path, monkeypatch):
-    s = DisplaySettings(fallback="open-meteo", fallback_after=1, latitude=42.5, longitude=-71.0,
-                        place="Wakefield, MA")
+    s = DisplaySettings(fallback="open-meteo", fallback_after=1, latitude=39.8, longitude=-89.6,
+                        place="Springfield, IL")
     d = make_display(s)
     calls = []
 
@@ -240,16 +240,16 @@ def test_supervisor_fetches_the_backup_and_writes_status(tmp_path, monkeypatch):
     now = time.time()
     sup.check_backup(now)
     sup.check_backup(now + 5)          # not again until BACKUP_EVERY has passed
-    assert calls == [("open-meteo", 42.5, -71.0)] and d.backup["temp_c"] == -1.4
+    assert calls == [("open-meteo", 39.8, -89.6)] and d.backup["temp_c"] == -1.4
     d.snapshot(s, now)
     sup.write_status(now)
     st = json.loads((tmp_path / "display_status.json").read_text())
     assert st["source"] == "backup" and st["backup"]["provider"] == "Open-Meteo"
-    assert st["backup"]["place"] == "Wakefield, MA" and st["station"]["error"] == "no station set"
+    assert st["backup"]["place"] == "Springfield, IL" and st["station"]["error"] == "no station set"
 
 
 def test_supervisor_records_backup_errors(tmp_path, monkeypatch):
-    s = DisplaySettings(fallback="nws", fallback_after=1, latitude=42.5, longitude=-71.0)
+    s = DisplaySettings(fallback="nws", fallback_after=1, latitude=39.8, longitude=-89.6)
     d = make_display(s)
 
     def boom(*a):
@@ -281,11 +281,11 @@ def test_page_saves_readings_backup_source_and_location(tmp_path):
     assert "Backup weather source" in page and "Station connection" in page and "Display program not running" in page
     r = c.post("/display", data={"csrf": token(c), "pages_shown": "1", "pages": ["temp", "precip"],
                                  "fallback": "nws", "fallback_after": "20", "stale_minutes": "8",
-                                 "latitude": "42.5065", "longitude": "-71.0728", "place": "Wakefield, MA"})
+                                 "latitude": "39.7817", "longitude": "-89.6501", "place": "Springfield, IL"})
     assert r.status_code == 302
     s = SettingsStore(tmp_path).load()
     assert (s.pages, s.fallback, s.fallback_after, s.stale_minutes) == (("temp", "precip"), "nws", 20, 8)
-    assert (s.latitude, s.longitude, s.place) == (42.5065, -71.0728, "Wakefield, MA")
+    assert (s.latitude, s.longitude, s.place) == (39.7817, -89.6501, "Springfield, IL")
     # Half a location, or no readings at all, is refused.
     assert c.post("/display", data={"csrf": token(c), "latitude": "42", "longitude": ""}).status_code == 400
     assert c.post("/display", data={"csrf": token(c), "pages_shown": "1"}).status_code == 400
@@ -294,19 +294,19 @@ def test_page_saves_readings_backup_source_and_location(tmp_path):
 
 def test_place_lookup_and_choosing_a_result(tmp_path, monkeypatch):
     c = page_app(tmp_path, "local")
-    monkeypatch.setattr(fallback, "geocode", lambda q: [{"label": "Wakefield, Massachusetts, US",
-                                                         "lat": 42.5065, "lon": -71.0728, "country": "US"}])
-    page = c.post("/display/lookup", data={"csrf": token(c), "q": "Wakefield"}).get_data(as_text=True)
-    assert "Wakefield, Massachusetts, US" in page and "Use this" in page
+    monkeypatch.setattr(fallback, "geocode", lambda q: [{"label": "Springfield, Illinois, US",
+                                                         "lat": 39.7817, "lon": -89.6501, "country": "US"}])
+    page = c.post("/display/lookup", data={"csrf": token(c), "q": "Springfield"}).get_data(as_text=True)
+    assert "Springfield, Illinois, US" in page and "Use this" in page
     r = c.post("/display/location", data={"csrf": token(c), "brightness": "4",
-                                          "pick": "42.5065|-71.0728|Wakefield, Massachusetts, US"})
+                                          "pick": "39.7817|-89.6501|Springfield, Illinois, US"})
     s = SettingsStore(tmp_path).load()
-    assert r.status_code == 302 and (s.latitude, s.place) == (42.5065, "Wakefield, Massachusetts, US")
+    assert r.status_code == 302 and (s.latitude, s.place) == (39.7817, "Springfield, Illinois, US")
     assert s.brightness == 4                     # the rest of the form is saved with it
     assert c.post("/display/location", data={"csrf": token(c), "pick": "999|0|x"}).status_code == 400
-    assert SettingsStore(tmp_path).load().latitude == 42.5065
+    assert SettingsStore(tmp_path).load().latitude == 39.7817
     # Looking up shows what was typed on the form, even though it isn't saved yet.
-    page = c.post("/display/lookup", data={"csrf": token(c), "q": "Wakefield", "pages_shown": "1",
+    page = c.post("/display/lookup", data={"csrf": token(c), "q": "Springfield", "pages_shown": "1",
                                            "pages": ["temp"], "fallback": "nws"}).get_data(as_text=True)
     assert 'value="temp" checked' in page and 'value="humidity" checked' not in page
     assert 'name="fallback" value="nws" checked' in page
@@ -315,7 +315,7 @@ def test_place_lookup_and_choosing_a_result(tmp_path, monkeypatch):
         raise OSError("no route")
 
     monkeypatch.setattr(fallback, "geocode", offline)
-    page = c.post("/display/lookup", data={"csrf": token(c), "q": "Wakefield"}).get_data(as_text=True)
+    page = c.post("/display/lookup", data={"csrf": token(c), "q": "Springfield"}).get_data(as_text=True)
     assert "couldn&#39;t be reached" in page or "couldn't be reached" in page
 
 
@@ -357,7 +357,7 @@ def test_connection_form_only_on_a_display_only_pi(tmp_path):
 
 
 def test_backup_first_shows_online_readings_and_falls_back_to_the_station():
-    s = DisplaySettings(fallback="open-meteo", backup_first=True, latitude=42.5, longitude=-71.0)
+    s = DisplaySettings(fallback="open-meteo", backup_first=True, latitude=39.8, longitude=-89.6)
     t0 = 1_000_000.0
     assert display.needs_backup(s, t0 + 1, t0, t0)                        # fetched all the time
     assert display.choose_source(s, t0 + 60, t0 + 50, t0, t0 + 30) == "backup"

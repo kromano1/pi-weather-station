@@ -276,7 +276,6 @@ def create_app(cfg: WebConfig | None = None, testing: bool = False) -> Flask:
         return render_template("display.html", s=s, errors=set(form_errors), now_level=level,
                                gust=f"{gust:g}", frost=f"{frost:g}", indoor_offset=f"{offset:g}",
                                levels=display_settings.LEVEL_NAMES,
-                               hours=[f"{h:02d}:00" for h in range(24)],
                                page_names=display_settings.PAGES,
                                only=cfg.display_mode == "only", st=st,
                                conn=cstore.settings() if cstore else {},
