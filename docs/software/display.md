@@ -73,7 +73,7 @@ Brightness has five levels: off, lowest, low, medium and high. The LEDs have 32 
 
 ![Display settings page](../images/display-settings.png)
 
-The Pi with the screen has a **Display** page: on its own web address for a display-only Pi Zero (`https://<pi>.local:8443`, its own login), or as an extra tab on the dashboard for a Lite station that runs on the same Pi. Changes apply within a few seconds.
+The Pi with the screen has a **Display** page: on its own web address for a display-only Pi Zero (`https://<pi>.local`, its own login), or as an extra tab on the dashboard for a Lite station that runs on the same Pi. Changes apply within a few seconds.
 
 - **Brightness:** daytime and dimmed levels. Dimming lowers the characters as well as the LEDs.
 - **Night schedule:** starts from the quiet hours you set in the installer. During quiet hours the display turns off (or dims, or stays on), and it dims for an hour before (0 to skip). Quiet hours also silence the buzzer except for Extreme NWS warnings.

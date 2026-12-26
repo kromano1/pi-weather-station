@@ -292,11 +292,16 @@ ask_station() {
   fi
 }
 
+# The web page's address on this host; 443 is HTTPS's own port, so it's left out.
+web_url() {
+  if [[ $WEB_PORT == 443 ]]; then printf 'https://%s' "$1"; else printf 'https://%s:%s' "$1" "$WEB_PORT"; fi
+}
+
 # The HTTPS web page: the dashboard on a station, the settings page on a display Pi.
 ask_web() {
   local title=$1 what=$2
   bold "$title"
-  ask WEB_PORT "HTTPS port" "$(old WEB_PORT 8443)" "$RE_PORT"
+  ask WEB_PORT "HTTPS port" "$(old WEB_PORT 443)" "$RE_PORT"
   ask_yn WEB_ALL "Listen on all network interfaces? (n = this Pi only, for use behind a reverse proxy)" \
     "$([[ $(old WEB_BIND 0.0.0.0) == 127.0.0.1 ]] && echo n || echo y)"
   WEB_BIND=$([[ $WEB_ALL == y ]] && echo 0.0.0.0 || echo 127.0.0.1)
@@ -932,14 +937,13 @@ setup_kiosk() {
   [[ -n $home && -d $home ]] || { warn "No home folder for $KIOSK_USER: skipping the kiosk set-up."; return 0; }
   if ! command -v labwc >/dev/null && ! command -v wayfire >/dev/null; then
     warn "No desktop found (labwc or wayfire). The touchscreen/HDMI page needs Raspberry Pi"
-    warn "OS with desktop. The page is ready at https://localhost:$WEB_PORT/kiosk; open it full"
+    warn "OS with desktop. The page is ready at $(web_url localhost)/kiosk; open it full"
     warn "screen in any browser, or install the desktop and run: sudo ./install.sh --upgrade"
     return 0
   fi
   command -v chromium >/dev/null || command -v chromium-browser >/dev/null \
     || { warn "Chromium isn't installed: skipping the kiosk set-up."; return 0; }
-  local url="https://localhost/kiosk"
-  [[ $WEB_PORT == 443 ]] || url="https://localhost:$WEB_PORT/kiosk"
+  local url; url="$(web_url localhost)/kiosk"
   # trust this Pi's CA for that user (Chromium on Linux reads ~/.pki/nssdb)
   if [[ -s $TLS_DIR/ca.crt ]]; then
     if sudo -u "$KIOSK_USER" -H bash -c '
@@ -1089,7 +1093,7 @@ summary() {
   bold "Done. Pi Weather Station $APP_VERSION ($ROLE$([[ ${LOCAL_DISPLAY:-0} == 1 ]] && echo ' + display')) is installed."
   if [[ $ROLE == station ]]; then
     local ip; ip=$(hostname -I 2>/dev/null | awk '{print $1}')
-    info "Dashboard:  https://$(hostname -s).local:$WEB_PORT  or  https://${ip:-<pi-ip>}:$WEB_PORT"
+    info "Dashboard:  $(web_url "$(hostname -s).local")  or  $(web_url "${ip:-<pi-ip>}")"
     if [[ -f $TLS_DIR/ca.crt && $TLS_MODE != own ]]; then
       info "To avoid browser warnings, import this CA into your computer's trust store:"
       info "  $TLS_DIR/ca.crt   (fingerprint below)"
@@ -1115,7 +1119,7 @@ summary() {
   fi
   if [[ $ROLE == display ]]; then
     local dip; dip=$(hostname -I 2>/dev/null | awk '{print $1}')
-    info "Display settings:  https://$(hostname -s).local:$WEB_PORT  or  https://${dip:-<pi-ip>}:$WEB_PORT"
+    info "Display settings:  $(web_url "$(hostname -s).local")  or  $(web_url "${dip:-<pi-ip>}")"
     if [[ -f $TLS_DIR/ca.crt && $TLS_MODE != own ]]; then
       info "To avoid browser warnings, import $TLS_DIR/ca.crt (this Pi's own CA) into your trust store."
     fi

@@ -79,7 +79,7 @@ It first asks **"What is this Pi?"**: pick the number from the table at the top.
 | Station name, altitude | A name for the dashboard; your height above sea level in metres (for the pressure reading) |
 | Seconds between readings, days of history | The defaults (60 s, 730 days) are fine |
 | How should readings be published? | **1** Install a secured MQTT broker on this Pi, if you'll have the indoor display. **3** if not |
-| Dashboard: port, listen on all interfaces, login | Keep port 8443; **yes** to all interfaces; choose a username and a password (12+ characters) |
+| Dashboard: port, listen on all interfaces, login | Keep port 443; **yes** to all interfaces; choose a username and a password (12+ characters) |
 | Certificate source | **1** Create a private certificate authority on this Pi |
 | Turn on the firewall? Cap the CPU? | **Yes** to both is recommended (the CPU cap keeps the Pi 4 cool in its box) |
 
@@ -109,7 +109,7 @@ Then run the installer on the Pi Zero and choose **2**:
 |---|---|
 | Indoor screen | It looks for the screen and suggests it. Which screen is on this Pi: Rainbow HAT, touchscreen or HDMI monitor, Inky e-paper, 128x64 OLED (then its chip and I2C address), Display HAT Mini or Waveshare 2.13inch Touch e-Paper HAT. See [Indoor display](display.md#which-screen) |
 | Gust and frost alerts, quiet hours | When it should beep (Rainbow HAT only), and the hours it stays quiet and dark |
-| Display settings page | Keep port 8443 and **yes** to all interfaces; choose a login for the page that sets brightness and the night schedule |
+| Display settings page | Keep port 443 and **yes** to all interfaces; choose a login for the page that sets brightness and the night schedule |
 | MQTT broker | Host `weather.local`, TLS **yes**, port **8883**, CA file `/home/pi/station-ca.crt` (the full path), username `display`, and the password from the station |
 
 ### Lite station (Pi Zero + a screen), choice 3
@@ -120,7 +120,7 @@ Then flash the Pico: see **[Lite station guide, step 4](../lite/README.md#4-flas
 
 ## Step 5: Open the dashboard
 
-On your computer, go to **`https://weather.local:8443`** (use your hostname), or the address the installer printed, and sign in.
+On your computer, go to **`https://weather.local`** (use your hostname), or the address the installer printed, and sign in.
 
 At first the browser warns that the connection isn't private. That's expected: the station made its own certificate. To get rid of the warning:
 
@@ -184,7 +184,7 @@ iw wlan0 get power_save      # Power save: off
 |---|---|
 | `ssh: Could not resolve hostname` | Use the Pi's IP address from your router |
 | The checksum doesn't say OK | Download the file again; don't run a file that fails the check |
-| Dashboard won't load | `sudo weatherctl status` on the station; the dashboard is `https://` on port 8443, not `http://` |
+| Dashboard won't load | `sudo weatherctl status` on the station; the dashboard is `https://`, not `http://`. Stations set up before 2.0.13 usually use port 8443: add `:8443` to the address, or change the port with `sudo weatherctl reconfigure` |
 | No readings on the dashboard | `sudo weatherctl logs publisher`; check the sensor wiring (`i2cdetect -y 1` should show 0x77 and 0x48) |
 | Display shows nothing | On the Pi Zero, `sudo weatherctl logs display`: usually the broker address, password or CA file |
 | A Pi Zero drops off the network (no ping or SSH) but is still running | Wi-Fi power saving. The installer turns it off; on a Pi installed before that, run `iw wlan0 get power_save` and see the note below |

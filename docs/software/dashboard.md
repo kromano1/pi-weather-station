@@ -2,7 +2,7 @@
 
 <sub>[Docs](../README.md) › Software › Dashboard</sub>
 
-Open `https://<station>.local:8443` and sign in.
+Open `https://<station>.local` and sign in (add `:8443`, or your own port, if the station was set up with one).
 
 ![Dashboard](../images/dashboard.png)
 

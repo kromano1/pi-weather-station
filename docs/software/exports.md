@@ -91,7 +91,7 @@ Sent fields: temperature, humidity, dew point, sea-level pressure, wind speed an
   scheme: https
   authorization: { credentials: "<token from the menu>" }
   tls_config: { ca_file: /etc/prometheus/weather-ca.crt }   # copy of /etc/weather/tls/ca.crt
-  static_configs: [{ targets: ["weatherpi.local:8443"] }]
+  static_configs: [{ targets: ["weatherpi.local:443"] }]
 ```
 
 Metrics: `weather_temperature_celsius`, `weather_humidity_percent`, `weather_pressure_station_hpa`, `weather_pressure_sea_level_hpa`, `weather_wind_speed_mps`, `weather_wind_gust_mps`, `weather_gas_resistance_ohms`, `weather_cpu_temperature_celsius`, `weather_throttled_flags`, `weather_last_reading_timestamp_seconds`.

@@ -42,7 +42,7 @@ The same installer goes on every Pi; you tell it what that Pi is for. Full steps
    | Full | indoor Pi Zero + a screen (optional) | 2 Indoor display |
    | Lite | indoor Pi Zero + a screen | 3 Lite station, all on this Pi |
 
-5. **Open the dashboard** at `https://weather.local:8443` and sign in.
+5. **Open the dashboard** at `https://weather.local` and sign in.
 
 ## What it does
 
