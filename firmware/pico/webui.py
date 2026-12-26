@@ -585,7 +585,7 @@ def upload_html(token, notice=None, notice_kind="good"):
     out.append('<input id=file type=file accept=".py,.json" required>')
     out.append('<input type=hidden id=fname name=filename>')
     out.append('<input type=hidden id=fdata name=content>')
-    out.append('<p class=n><b>pico-setup.json</b> from the station\'s Display page (Pico setup) fills in the '
+    out.append('<p class=n><b>pico-setup.json</b> from the station\'s Settings, Pico tab, fills in the '
                'station settings and the certificate in one go. Also: ca.py, main.py, webui.py, ota.py, '
                'bme688.py, bme280.py, mqtt_lite.py. The previous file is kept as .bak.</p>')
     out.append('</fieldset><section class=row><button class=p id=ubtn disabled>Upload &amp; Save</button></section></form>')

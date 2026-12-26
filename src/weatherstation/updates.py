@@ -2,7 +2,8 @@
 
 The web service runs unprivileged, so it never installs anything itself:
 
-1. "Check for updates" asks the GitHub API for the latest release (version + notes).
+1. "Check for updates" asks the GitHub API for the latest release (version + notes); the
+   page also does this by itself once a day (UPDATE_CHECK=0 in weather.conf turns that off).
 2. "Install" writes just that version number to STATE_DIR/update-request.
 3. weather-update.path notices the file and starts weather-update.service (root), which
    runs `weatherctl update --from-web`: it reads and removes the request, downloads the
@@ -13,8 +14,10 @@ The web service runs unprivileged, so it never installs anything itself:
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
+import threading
 import time
 from pathlib import Path
 
@@ -22,15 +25,20 @@ from . import __version__
 from .auth import _write_private
 from .exports.common import http_fetch
 
+log = logging.getLogger("weather-updates")
+
 REPO = "kromano1/pi-weather-station"
 API_LATEST = f"https://api.github.com/repos/{REPO}/releases/latest"
 RELEASES = f"https://github.com/{REPO}/releases"
 VERSION_RE = re.compile(r"^[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}\Z")   # \Z: no trailing newline
 REQUEST_FILE = "update-request"
-STATES = ("running", "done", "failed", "current")
+STATES = ("running", "done", "problem", "failed", "current")   # problem: installed, but a service isn't running
 NOTES_MAX = 4000
 MAX_RUN = 3 * 3600 + 600     # weather-update.service is stopped after 3 hours
-LOG_LINES = 15
+LOG_LINES = 300
+CHECK_EVERY = 24 * 3600
+RETRY_AFTER = 3600           # when GitHub couldn't be reached
+_CONTROL = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]|[^\n\t\x20-\x7e\xa0-\U0010ffff]")   # colours, progress bars
 
 
 def parse_version(v: str) -> tuple[int, ...] | None:
@@ -68,6 +76,56 @@ def latest_release(fetch=http_fetch) -> dict:
         raise OSError("the latest release has no version number")
     notes = str(data.get("body") or "").strip()[:NOTES_MAX]
     return {"version": version, "notes": notes, "url": f"{RELEASES}/tag/v{version}"}
+
+
+class Checker:
+    """The newest release GitHub has, kept in STATE_DIR so a restart doesn't forget it."""
+
+    def __init__(self, state_dir: Path, auto: bool = True):
+        self.path = Path(state_dir) / "update-check.json"
+        self.auto = auto
+        self._busy = threading.Lock()
+        self._next = 0.0            # not before this time (time.monotonic), whatever happens
+        self.latest, self.checked = None, None
+        try:
+            raw = json.loads(self.path.read_text(encoding="utf-8"))
+            if VERSION_RE.match(str(raw["version"])) and isinstance(raw["checked"], int):
+                self.latest = {"version": raw["version"], "notes": str(raw.get("notes", ""))[:NOTES_MAX],
+                               "url": f"{RELEASES}/tag/v{raw['version']}"}
+                self.checked = raw["checked"]
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
+
+    def check(self) -> dict:
+        """Ask GitHub now. Raises OSError."""
+        latest = latest_release()
+        self.latest, self.checked = latest, int(time.time())
+        try:
+            _write_private(self.path, json.dumps({"version": latest["version"], "notes": latest["notes"],
+                                                  "checked": self.checked}).encode())
+        except OSError as e:
+            log.warning("couldn't save the update check: %s", e)
+        return latest
+
+    def daily(self) -> None:
+        """Called on every page request: checks in the background when a day has passed."""
+        if not self.auto or time.monotonic() < self._next:
+            return
+        age = time.time() - (self.checked or 0)
+        if 0 <= age < CHECK_EVERY:
+            self._next = time.monotonic() + min(CHECK_EVERY - age, RETRY_AFTER)
+            return
+        if self._busy.acquire(blocking=False):
+            self._next = time.monotonic() + RETRY_AFTER
+            threading.Thread(target=self._background, name="update-check", daemon=True).start()
+
+    def _background(self) -> None:
+        try:
+            log.info("latest release on GitHub: %s", self.check()["version"])
+        except OSError as e:
+            log.info("couldn't check for updates: %s", e)
+        finally:
+            self._busy.release()
 
 
 class Updater:
@@ -115,15 +173,19 @@ class Updater:
         booted = boot_time()
         return time.time() - started > MAX_RUN or (booted is not None and started < booted - 60)
 
-    def log_tail(self) -> str:
+    def full_log(self, limit: int = 2_000_000) -> str:
+        """The last update's log as plain text: no colour codes or progress-bar characters."""
         try:
             with open(self.status_dir / "update.log", "rb") as f:
                 f.seek(0, os.SEEK_END)
-                f.seek(max(0, f.tell() - 8000))
+                f.seek(max(0, f.tell() - limit))
                 text = f.read().decode("utf-8", "replace")
         except OSError:
             return ""
-        return "\n".join(text.splitlines()[-LOG_LINES:])
+        return _CONTROL.sub("", text.replace("\r\n", "\n").replace("\r", "\n"))
+
+    def log_tail(self) -> str:
+        return "\n".join(self.full_log(60_000).splitlines()[-LOG_LINES:])
 
     def busy(self) -> bool:
         st = self.status()

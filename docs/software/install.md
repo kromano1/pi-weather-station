@@ -116,7 +116,7 @@ Then run the installer on the Pi Zero and choose **2**:
 
 This Pi receives the readings from the Pico 2 W outdoors. It also runs the dashboard and drives the indoor screen. Answer the station questions as above (if it asks where the sensors are, choose **2** On a Lite node). The broker is installed automatically, and you also get the screen and alert questions.
 
-Then flash the Pico: see **[Lite station guide, step 4](../lite/README.md#4-flash-the-pico)**. It gets the station's settings from a setup file you download on the dashboard (**Display → Pico setup**) and upload on the Pico's own page; nothing to copy by hand.
+Then flash the Pico: see **[Lite station guide, step 4](../lite/README.md#4-flash-the-pico)**. It gets the station's settings from a setup file you download on the dashboard (**Settings → Pico**) and upload on the Pico's own page; nothing to copy by hand.
 
 ## Step 5: Open the dashboard
 
@@ -135,7 +135,7 @@ Optional extras, on the station:
 
 ## Updating
 
-**From the web page:** open **Account → Software updates**, press **Check for updates**, then **Install**. It downloads the release from GitHub, checks its SHA-256 checksum and runs the upgrade below; the page shows progress and refreshes by itself (it's unreachable for a minute while the services restart). `sudo weatherctl update` does the same from the command line. This works from the first version that has it onward; an older install needs one update by hand first.
+**From the web page** (stations and display Pis): open **Settings → Updates** and press **Install**. The page checks GitHub once a day and marks **Settings** with a dot when there's a new version; **Check for updates** looks right away. When it's done, the page says whether the update was successful, after checking that the services are running, and shows the log. (To turn the daily check off, set `UPDATE_CHECK=0` in `/etc/weather/weather.conf` and run `sudo weatherctl restart`.) It downloads the release from GitHub, checks its SHA-256 checksum and runs the upgrade below; the page shows progress and refreshes by itself (it's unreachable for a minute while the services restart). `sudo weatherctl update` does the same from the command line. This works from the first version that has it onward; an older install needs one update by hand first.
 
 **By hand:** get the new version, then upgrade without any questions:
 

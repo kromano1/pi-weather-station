@@ -384,7 +384,7 @@ def ctl(tmp_path):
     for d in (root / "etc", root / "state", root / "app/installer", root / "upd", bin_):
         d.mkdir(parents=True)
     text = (ROOT / "weatherctl").read_text()
-    for a, b in (("/etc/weather/tls", root / "etc"), ("/etc/mosquitto", root / "mosquitto"),
+    for a, b in (("/etc/weather/tls", root / "etc"), ("CONF=/etc/weather/weather.conf", f"CONF={root / 'weather.conf'}"), ("/etc/mosquitto", root / "mosquitto"),
                  ("STATE_DIR=/var/lib/weather\n", f"STATE_DIR={root / 'state'}\n"),
                  ("APP_DIR=/opt/weather\n", f"APP_DIR={root / 'app'}\n"),
                  ("UPDATE_DIR=/var/lib/weather-update ", f"UPDATE_DIR={root / 'upd'} "),
@@ -405,7 +405,7 @@ def ctl(tmp_path):
 
     def run(*args):
         return subprocess.run(["bash", str(script), *args], capture_output=True, text=True,
-                              env={**os.environ, "PATH": f"{bin_}:{os.environ['PATH']}"})
+                              env={**os.environ, "UPDATE_SETTLE": "0", "PATH": f"{bin_}:{os.environ['PATH']}"})
     return types.SimpleNamespace(run=run, root=root, tmp=tmp_path, calls=calls)
 
 
@@ -466,6 +466,30 @@ touch {app}/.incomplete; echo 1.0.1 > {app}/installer/VERSION
     r = ctl.run("update", "1.0.1")
     assert r.returncode == 0 and state() == "done", r.stdout + r.stderr
     assert ctl.run("update", "1.0.1").returncode == 0 and state() == "current"      # and now it's really done
+
+
+@pytest.mark.parametrize("display, result", [
+    ("active", "done"), ("inactive", "done"), ("activating", "problem"), ("failed", "problem")])
+def test_an_update_checks_that_the_services_run(ctl, display, result):
+    """install.sh ending without an error isn't enough: a display that keeps crashing is
+    reported, not called a success."""
+    app, rel, name = ctl.root / "app", ctl.tmp / "release", "pi-weather-station-1.0.1"
+    (app / "installer/VERSION").write_text("1.0.0\n")
+    (ctl.root / "weather.conf").write_text("ROLE=display\n")
+    (ctl.tmp / name).mkdir()
+    (ctl.tmp / name / "VERSION").write_text("1.0.1\n")
+    (ctl.tmp / name / "install.sh").write_text(f"echo 1.0.1 > {app}/installer/VERSION; echo installing\n")
+    rel.mkdir()
+    with tarfile.open(rel / f"{name}.tar.gz", "w:gz") as t:
+        t.add(ctl.tmp / name, arcname=name)
+    digest = subprocess.run(["sha256sum", f"{name}.tar.gz"], cwd=rel, capture_output=True, text=True).stdout
+    (rel / f"{name}.tar.gz.sha256").write_text(digest)
+    (ctl.tmp / "bin/systemctl").write_text(f'#!/bin/sh\n[ "$1" = is-active ] && echo {display}\n[ {display} = active ]\n')
+    assert ctl.run("update", "1.0.1").returncode == 0
+    status, text = json.loads((ctl.root / "upd/status.json").read_text()), (ctl.root / "upd/update.log").read_text()
+    assert status["state"] == result and "installing" in text and f"weather-display: {display}" in text
+    assert ("SUCCESS: updated to 1.0.1" in text) == (result == "done")
+    assert ("weather-display isn't running properly" in status["message"]) == (result == "problem")
 
 
 def test_the_installer_marks_an_unfinished_install():

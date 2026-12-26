@@ -12,7 +12,7 @@ sudo weatherctl logs uploader     follow the upload log
 sudo weatherctl logs nas          follow the NAS export log
 ```
 
-The dashboard's **Exports** page shows the same status, plus CSV, JSON and full-database downloads.
+The dashboard's **Settings → Exports** tab shows the same status, plus CSV, JSON and full-database downloads.
 
 ![Exports](../images/exports.png)
 

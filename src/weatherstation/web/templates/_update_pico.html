@@ -1,0 +1,33 @@
+{# Result and log of the last Pico firmware update; refreshed by updates.js. #}
+{% from "_icons.html" import icon %}
+{% set u = pico_ota['update'] if pico_ota else none %}
+<div>
+{% if not pico_ota %}
+<p class="muted">Waiting for the firmware status from the station. Check the station connection on the <a href="{{ url_for('display_page') }}">Display</a> tab.</p>
+{% else %}
+<dl class="kv">
+  <div><dt>On the Pico</dt><dd>{{ pico_ota.installed_version or 'Not reported yet' }}</dd></div>
+  <div><dt>On the station</dt><dd>{{ pico_ota.station_version or 'Not available' }}</dd></div>
+  <div><dt>Staged for the Pico</dt><dd>{{ pico_ota.staged_version or 'None' }}</dd></div>
+  <div><dt>Last seen</dt><dd>{{ pico_ota.last_seen_at or 'Never' }}</dd></div>
+</dl>
+{% if u and u.state == 'done' %}
+<p class="result good" role="status">{{ icon('check') }}<span><strong>The Pico's update to {{ u.version }} was successful</strong> ({{ u.time|ago }}).</span></p>
+{% elif u and u.state == 'failed' %}
+<p class="result bad" role="status">{{ icon('x') }}<span><strong>The Pico's update to {{ u.version }} failed</strong> ({{ u.time|ago }}). It put its previous firmware back by itself and keeps working. Send it a newer version.</span></p>
+{% elif u and u.state == 'refused' %}
+<p class="result warn" role="status">{{ icon('alert') }}<span><strong>Nothing to install.</strong> The Pico only installs versions newer than the one it has.</span></p>
+{% elif u and u.state == 'downloading' %}
+<p class="result busy" role="status">{{ icon('clock') }}<span><strong>The Pico is installing {{ u.version }}.</strong> The result shows here when it reports back, usually within one reading.</span></p>
+{% elif (u and u.state == 'waiting') or (pico_ota.update_pending and pico_ota.rolled_back != pico_ota.staged_version) %}
+<p class="result busy" role="status">{{ icon('clock') }}<span><strong>Firmware {{ pico_ota.staged_version }} is waiting for the Pico.</strong> It downloads it after its next reading, on USB power or with 20 % battery or more.</span></p>
+{% elif pico_ota.rolled_back and pico_ota.rolled_back != pico_ota.installed_version %}
+<p class="result bad" role="status">{{ icon('x') }}<span>Firmware {{ pico_ota.rolled_back }} didn't work on the Pico, so it put its previous firmware back by itself. Send it a newer version.</span></p>
+{% endif %}
+{% if u and u.log %}
+<h3 class="log-head">Update log</h3>
+<pre class="update-log" tabindex="0">{% for t, line in u.log %}{{ t|clock }} {{ line }}
+{% endfor %}</pre>
+{% endif %}
+{% endif %}
+</div>

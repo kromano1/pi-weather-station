@@ -16,24 +16,24 @@
   <a class="brand" href="{{ url_for('dashboard') }}">{{ icon('logo', 'brand-icon') }}<span>{{ station_name }}</span></a>
   {% if session.get('user') %}
   <nav aria-label="Main">
-    {% set here = request.endpoint %}
     {% if display_mode != 'only' %}
-    <a href="{{ url_for('dashboard') }}" {% if here == 'dashboard' %}aria-current="page"{% endif %}>{{ icon('grid') }}<span>Dashboard</span></a>
-    <a href="{{ url_for('customize') }}" {% if here == 'customize' %}aria-current="page"{% endif %}>{{ icon('sliders') }}<span>Customize</span></a>
-    <a href="{{ url_for('exports') }}" {% if here == 'exports' %}aria-current="page"{% endif %}>{{ icon('share') }}<span>Exports</span></a>
+    <a href="{{ url_for('dashboard') }}" {% if request.endpoint == 'dashboard' %}aria-current="page"{% endif %}>{{ icon('grid') }}<span>Dashboard</span></a>
     {% endif %}
-    {% if display_mode != 'off' %}
-    <a href="{{ url_for('display_page') }}" {% if here in ('display_page', 'display_save') %}aria-current="page"{% endif %}>{{ icon('moon') }}<span>Display</span></a>
-    {% endif %}
-    <a href="{{ url_for('account') }}" {% if here == 'account' %}aria-current="page"{% endif %}>{{ icon('user') }}<span>Account</span></a>
+    <a href="{{ url_for('settings') }}" {% if settings_tab %}aria-current="page"{% endif %}>{{ icon('gear') }}<span>Settings</span>{% if update_available %}<i class="dot" title="Update available"></i><span class="sr">(update available)</span>{% endif %}</a>
     <form method="post" action="{{ url_for('logout') }}" class="inline">
       <input type="hidden" name="csrf" value="{{ csrf_token() }}">
-      <button type="submit" class="navbtn" title="Sign out">{{ icon('logout') }}<span>Sign out</span></button>
+      <button type="submit" class="navbtn" title="Sign out">{{ icon('logout') }}<span class="wide">Sign out</span></button>
     </form>
   </nav>
   {% endif %}
 </header>
 <main>
+{% if session.get('user') and settings_tab %}
+<nav class="tabs" aria-label="Settings">
+  {% for endpoint, label, ic in settings_tabs %}<a href="{{ url_for(endpoint) }}" {% if endpoint == settings_tab %}aria-current="page"{% endif %}>{{ icon(ic) }}<span>{{ label }}</span>{% if endpoint == 'updates_page' and update_available %}<i class="dot" title="Update available"></i><span class="sr">(update available)</span>{% endif %}</a>
+  {% endfor %}
+</nav>
+{% endif %}
 {% with msgs = get_flashed_messages(with_categories=true) %}
   {% for cat, msg in msgs %}<p class="flash {{ cat }}" role="status">{{ icon('check' if cat == 'ok' else 'alert') }}<span>{{ msg }}</span></p>{% endfor %}
 {% endwith %}

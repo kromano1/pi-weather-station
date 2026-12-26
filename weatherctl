@@ -249,6 +249,27 @@ update_fail() { update_status failed "${2-}" "$1"; update_log "FAILED: $1"; exit
 # version_newer A B: is A a later version than B?
 version_newer() { [[ $1 != "$2" && $(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -n 1) == "$1" ]]; }
 
+# After an upgrade: is the new version in place, and do the services stay up? One that
+# keeps crashing shows as "activating" (waiting to be started again).
+update_check_services() {
+  local want=$1 u state bad=()
+  [[ $(cmd_version) == "$want" ]] || update_fail "The installer finished, but the installed version is $(cmd_version)." "$want"
+  sleep "${UPDATE_SETTLE:-20}"
+  for u in $(units); do
+    state=$(systemctl is-active "$u" 2>/dev/null || true)
+    update_log "$u: ${state:-unknown}"
+    # "inactive" is normal for the uploader and forecast when they aren't set up
+    case $state in failed|activating) bad+=("$u") ;; esac
+  done
+  if (( ${#bad[@]} )); then
+    update_status problem "$want" "Version $want is installed, but ${bad[*]} isn't running properly. See: sudo weatherctl logs"
+    update_log "PROBLEM: installed $want, but not running properly: ${bad[*]}"
+  else
+    update_status "done" "$want" "Updated to $want."
+    update_log "SUCCESS: updated to $want."
+  fi
+}
+
 cmd_update() {
   local want=${1:-latest} cur tmp name base
   install -d -m 0755 -o root -g root "$UPDATE_DIR"
@@ -297,8 +318,8 @@ cmd_update() {
   update_log "Checksum OK. Running install.sh --upgrade"
   if bash "$tmp/$name/install.sh" --upgrade >> "$UPDATE_DIR/update.log" 2>&1; then
     rm -rf "$tmp"
-    update_status "done" "$want" "Updated to $want."
-    update_log "Updated to $want."
+    update_status running "$want" "Installed; checking that everything is running..."
+    update_check_services "$want"
   else
     rm -rf "$tmp"
     update_fail "The upgrade stopped with an error (see the log below, or /var/log/weather-install.log)." "$want"

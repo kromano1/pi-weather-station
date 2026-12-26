@@ -249,7 +249,7 @@ Keep the Pi Zero somewhere with good Wi-Fi. The Pico has to reach it, and you'll
    mpremote cp main.py webui.py ota.py boot.py bme688.py bme280.py mqtt_lite.py version.txt config.py :
    ```
 4. Press reset, then give the Pico the station's settings. On your computer:
-   1. Open the Pi Zero's dashboard, **Display → Pico setup**, and press **Download pico-setup.json**.
+   1. Open the Pi Zero's dashboard, **Settings → Pico**, and press **Download pico-setup.json**.
    2. Open the Pico's page: its IP address from your router (the Pico has no `.local` name), user `admin` and your `WEB_PASSWORD`. If it can't join your Wi-Fi it starts its own hotspot, named after the Pico: join it and open `http://192.168.4.1`.
    3. Press **Upload**, choose `pico-setup.json`, then **Restart**. That fills in the station's address, login, topic and certificate (`ca.py`). Delete the downloaded file afterwards: it holds the Pico's password.
 
@@ -262,11 +262,11 @@ Keep the Pi Zero somewhere with good Wi-Fi. The Pico has to reach it, and you'll
 
 ### Once it's mounted outside: everything from the station
 
-After this first setup you never need to plug the Pico into a computer again. On the station's dashboard, **Display** (or **Account** on a full station with a Lite node) has:
+After this first setup you never need to plug the Pico into a computer again. On the station's dashboard, **Settings** has it all, on the **Updates** and **Pico** tabs:
 
-- **Pico firmware:** stage the station's release, or upload a `lite-firmware-<version>.zip`. The Pico downloads it at its next reading, on USB power or with its battery at 20 % or more (either battery type), checks every file's SHA-256 and restarts on the new version. A separate display-only Pi can upload the same ZIP from its own **Display → Pico firmware**.
-- **Pico settings:** the reading interval, temperature and battery offsets, the gas sensor, the low-battery interval, and switches to keep the Pico's own page on while it's on battery. The Pico picks them up at the same check and restarts to use them; the card says once it has them. Wi-Fi, the station address and passwords can't be changed from here, so a typo can never cut the Pico off.
-- **Pico setup:** a new `pico-setup.json` if the station's address or the Pico's password ever changes. Upload it on the Pico's page: switch on *Keep the Pico's page on* under Pico settings first if it's on battery.
+- **Pico firmware** (Updates tab): send the station's release, or upload a `lite-firmware-<version>.zip`. The Pico downloads it at its next reading, on USB power or with its battery at 20 % or more (either battery type), checks every file's SHA-256 and restarts on the new version. A separate display-only Pi can upload the same ZIP from its own **Settings → Updates**. The card shows each step in a log and says whether the update was successful once the Pico reports in on the new version.
+- **Pico settings** (Pico tab): the reading interval, temperature and battery offsets, the gas sensor, the low-battery interval, and switches to keep the Pico's own page on while it's on battery. The Pico picks them up at the same check and restarts to use them; the card says once it has them. Wi-Fi, the station address and passwords can't be changed from here, so a typo can never cut the Pico off.
+- **Pico setup** (Pico tab): a new `pico-setup.json` if the station's address or the Pico's password ever changes. Upload it on the Pico's page: switch on *Keep the Pico's page on* under Pico settings first if it's on battery.
 
 **If an update goes wrong** the Pico fixes itself: `boot.py` (copied once in step 3, or delivered by the first update) checks new firmware at start-up, and if it won't load, or can't finish a wake in three starts, it puts the previous files back and tells the station, which shows that on the firmware card. A version that was rolled back isn't tried again.
 

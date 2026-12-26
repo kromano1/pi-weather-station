@@ -223,22 +223,23 @@ def lite_no_display(tmp_path, monkeypatch):
     return c
 
 
-def test_account_page_manages_the_pico_without_a_display(lite_no_display, tmp_path):
-    page = lite_no_display.get("/account").get_data(as_text=True)
-    assert "Pico firmware" in page and "Pico settings" in page and "Send to the Pico" in page
+def test_settings_manage_the_pico_without_a_display(lite_no_display, tmp_path):
+    assert "Pico firmware" in lite_no_display.get("/settings/updates").get_data(as_text=True)
+    page = lite_no_display.get("/settings/pico").get_data(as_text=True)
+    assert "Pico settings" in page and "Send to the Pico" in page
     token = csrf_from(page)
     r = lite_no_display.post("/display/pico-settings", data={"csrf": token, "INTERVAL": "600", "GAS": "0",
                                                              "TEMP_OFFSET": ""})
-    assert r.status_code == 302 and r.headers["Location"].endswith("/account#pico-settings")
+    assert r.status_code == 302 and r.headers["Location"].endswith("/settings/pico#pico-settings")
     staged = PicoOTAStore(tmp_path / "fw", tmp_path).settings()
     assert staged["settings"] == {"INTERVAL": 600, "GAS": False}
-    page = lite_no_display.get("/account").get_data(as_text=True)
+    page = lite_no_display.get("/settings/pico").get_data(as_text=True)
     assert "Waiting for the Pico to pick these up" in page and 'value="600"' in page
     r = lite_no_display.post("/display/pico-settings", data={"csrf": token, "INTERVAL": "5"},
                              follow_redirects=True)
     assert "between 60 and 3600" in r.get_data(as_text=True)
     r = lite_no_display.post("/display/pico-ota/local", data={"csrf": token})
-    assert r.headers["Location"].endswith("/account#pico-firmware")
+    assert r.headers["Location"].endswith("/settings/updates#pico-firmware")
 
 
 def test_dashboard_reports_the_picos_signal_and_firmware(tmp_path, monkeypatch):

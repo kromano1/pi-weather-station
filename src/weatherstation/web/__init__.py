@@ -95,7 +95,7 @@ def create_app(cfg: WebConfig | None = None, testing: bool = False) -> Flask:
     cstore = ConnectionStore(cfg.state_dir) if cfg.display_mode == "only" else None
     pico_ota_store = None
     lite_station = os.environ.get("SENSOR_SOURCE", "local").strip() == "lite" and cfg.display_mode != "only"
-    if lite_station:   # with or without a Display page (Pico firmware lives on Account then)
+    if lite_station:   # with or without a Display page
         from ..pico_ota import SETTINGS as PICO_SETTINGS
         app.jinja_env.globals["pico_settings"] = PICO_SETTINGS
         from ..pico_ota import PicoOTAStore
@@ -105,7 +105,8 @@ def create_app(cfg: WebConfig | None = None, testing: bool = False) -> Flask:
     DISPLAY_ONLY_PAGES = {"login", "login_post", "logout", "dashboard", "display_page", "display_save",
                           "display_reset", "display_lookup", "display_status_part", "display_location", "display_connection",
                           "display_connection_reset", "display_pico_ota_upload", "display_pico_ota_confirm",
-                          "kiosk", "kiosk_data", "account", "change_password", "updates_check", "updates_install",
+                          "kiosk", "kiosk_data", "account", "change_password", "settings", "updates_page",
+                          "updates_status", "updates_log", "updates_check", "updates_install",
                           "healthz", "static"}
     metrics_token = read_credential("metrics_token") if os.environ.get("METRICS_ENABLED") == "1" else ""
     if metrics_token and len(metrics_token) < 16:
@@ -122,10 +123,43 @@ def create_app(cfg: WebConfig | None = None, testing: bool = False) -> Flask:
     app.jinja_env.globals["version"] = __version__
     app.jinja_env.globals["display_mode"] = cfg.display_mode
 
+    # Settings: one item in the menu, with these pages as its tabs.
+    SETTINGS_TABS = [("display_page", "Display", "moon")] if dstore is not None else []
+    if cfg.display_mode != "only":
+        SETTINGS_TABS.append(("customize", "Customize", "sliders"))
+        if lite_station:
+            SETTINGS_TABS.append(("pico_page", "Pico", "chip"))
+        SETTINGS_TABS.append(("exports", "Exports", "share"))
+    SETTINGS_TABS += [("updates_page", "Updates", "download"), ("account", "Account", "user")]
+    # Pages shown again by a form that wasn't saved belong to their tab too.
+    TAB_OF = {name: name for name, _label, _icon in SETTINGS_TABS}
+    TAB_OF.update({name: "display_page" for name in (
+        "display_save", "display_lookup", "display_location", "display_connection")})
+
+    updater = updates.Updater(cfg.state_dir)
+    checker = updates.Checker(cfg.state_dir, auto=not testing and os.environ.get("UPDATE_CHECK", "1").strip() != "0")
+
+    def update_available() -> bool:
+        return bool(checker.latest and updater.offers(checker.latest["version"]))
+
     @app.context_processor
     def inject_ui():
         ui = prefs.load()
-        return {"ui": ui, "station_name": ui["title"] or cfg.station_name}
+        return {"ui": ui, "station_name": ui["title"] or cfg.station_name,
+                "settings_tabs": SETTINGS_TABS, "settings_tab": TAB_OF.get(request.endpoint or ""),
+                "update_available": update_available()}
+
+    @app.before_request
+    def daily_update_check():
+        checker.daily()
+
+    @app.template_filter("clock")
+    def clock_text(ts):
+        """A log line's time, as in the software update log."""
+        try:
+            return datetime.fromtimestamp(ts).strftime("%Y-%m-%d %H:%M:%S")
+        except (OSError, OverflowError, ValueError, TypeError):
+            return "?"
 
     @app.template_filter("ago")
     def ago(ts):
@@ -260,8 +294,8 @@ def create_app(cfg: WebConfig | None = None, testing: bool = False) -> Flask:
         return pico_ota
 
     def pico_back():
-        """Where the Pico setup and firmware forms live on this station."""
-        return url_for("display_page") if dstore is not None else url_for("account") + "#pico-firmware"
+        """The Pico firmware card."""
+        return url_for("updates_page") + "#pico-firmware"
 
     def display_view(s, form_errors=(), conn_errors=(), results=None, query="", lookup_error="",
                      status=200):
@@ -272,7 +306,6 @@ def create_app(cfg: WebConfig | None = None, testing: bool = False) -> Flask:
         gust = round(s.gust_alert_mph / 2.23694, 1) if metric else s.gust_alert_mph
         frost = round((s.frost_alert_f - 32) * 5 / 9, 1) if metric else s.frost_alert_f
         offset = s.indoor_offset_c if metric else round(s.indoor_offset_c * 9 / 5, 1)
-        pico_ota = pico_ota_view(st.get("pico_ota"))
         return render_template("display.html", s=s, errors=set(form_errors), now_level=level,
                                gust=f"{gust:g}", frost=f"{frost:g}", indoor_offset=f"{offset:g}",
                                levels=display_settings.LEVEL_NAMES,
@@ -282,8 +315,6 @@ def create_app(cfg: WebConfig | None = None, testing: bool = False) -> Flask:
                                conn_overridden=bool(cstore and cstore.overridden()),
                                conn_errors=set(conn_errors), results=results, query=query,
                                dtype=os.environ.get("DISPLAY_TYPE", "rainbowhat"),
-                               pico_ota=pico_ota,
-                               pending_pico_upload=session.get("pico_ota_pending_upload"),
                                lookup_error=lookup_error), status
 
     @app.get("/display")
@@ -371,7 +402,7 @@ def create_app(cfg: WebConfig | None = None, testing: bool = False) -> Flask:
             abort(404)
         check_csrf()
         from .. import lite_setup
-        back = pico_back()
+        back = url_for("pico_page")
         try:
             setup = lite_setup.build(request.host)
         except lite_setup.LiteSetupError as e:
@@ -407,7 +438,7 @@ def create_app(cfg: WebConfig | None = None, testing: bool = False) -> Flask:
         else:
             log.info("Pico settings staged by %s: %s", session["user"], ", ".join(sorted(settings)))
             flash("Saved. The Pico picks these up at its next reading (on USB power or 20 % battery).", "ok")
-        return redirect(pico_back().split("#")[0] + "#pico-settings")
+        return redirect(url_for("pico_page") + "#pico-settings")
 
     @app.post("/display/pico-ota/local")
     @login_required
@@ -683,58 +714,84 @@ def create_app(cfg: WebConfig | None = None, testing: bool = False) -> Flask:
                                config_errors=up.get("config_errors", {}),
                                metrics_on=bool(metrics_token), ranges=list(db.RANGES))
 
+    @app.get("/settings")
+    @login_required
+    def settings():
+        return redirect(url_for(SETTINGS_TABS[0][0]))
+
     @app.get("/account")
     @login_required
     def account():
-        latest = update_check.get("latest")
-        return render_template("account.html", user=session["user"], installed=__version__,
-                               latest=latest, checked=update_check.get("checked"),
-                               newer=bool(latest and updater.offers(latest["version"])),
-                               upd=updater.status(), upd_log=updater.log_tail(),
-                               upd_pending=updater.pending(), upd_busy=updater.busy(),
-                               # No Display page on this station: the Pico setup card is here.
-                               pico_setup_on_account=lite_station and dstore is None,
-                               pico_ota=pico_ota_view() if lite_station and dstore is None else None,
-                               pending_pico_upload=session.get("pico_ota_pending_upload"))
+        return render_template("account.html", user=session["user"])
 
-    # ---- software updates from GitHub (installed by weather-update.service) -----
-    updater = updates.Updater(cfg.state_dir)
-    update_check: dict = {}   # last "Check for updates" result (one worker, so in memory)
+    @app.get("/settings/pico")
+    @login_required
+    def pico_page():
+        if not lite_station:
+            abort(404)
+        return render_template("pico.html", pico_ota=pico_ota_view())
 
-    @app.post("/account/updates/check")
+    # ---- updates: this Pi's software (installed by weather-update.service) and the Pico's firmware
+    def updates_view() -> dict:
+        only = cfg.display_mode == "only"
+        return {"installed": __version__, "latest": checker.latest, "checked": checker.checked,
+                "auto_check": checker.auto, "newer": update_available(), "upd": updater.status(),
+                "upd_log": updater.log_tail(), "upd_pending": updater.pending(), "upd_busy": updater.busy(),
+                "only": only, "pico": lite_station or only,
+                "pico_ota": pico_ota_view(display_status().get("pico_ota") if only else None)}
+
+    @app.get("/settings/updates")
+    @login_required
+    def updates_page():
+        return render_template("updates.html", pending_pico_upload=session.get("pico_ota_pending_upload"),
+                               **updates_view())
+
+    @app.get("/settings/updates/status/<part>")
+    @login_required
+    def updates_status(part):
+        if part not in ("software", "pico"):
+            abort(404)
+        return render_template(f"_update_{part}.html", **updates_view())
+
+    @app.get("/settings/updates/log")
+    @login_required
+    def updates_log():
+        return Response(updater.full_log(), mimetype="text/plain",
+                        headers={"Content-Disposition": 'attachment; filename="weather-update-log.txt"'})
+
+    @app.post("/settings/updates/check")
     @login_required
     def updates_check():
         check_csrf()
         try:
-            latest = updates.latest_release()
+            latest = checker.check()
         except OSError as e:
             flash(f"Couldn't check for updates: {e}.", "error")
-            return redirect(url_for("account") + "#updates")
-        update_check.update(latest=latest, checked=int(time.time()))
+            return redirect(url_for("updates_page"))
         if updater.offers(latest["version"]):
             flash(f"Version {latest['version']} is available.", "ok")
         else:
             flash(f"You're up to date ({__version__} is the latest release).", "ok")
-        return redirect(url_for("account") + "#updates")
+        return redirect(url_for("updates_page"))
 
-    @app.post("/account/updates/install")
+    @app.post("/settings/updates/install")
     @login_required
     def updates_install():
         check_csrf()
         version = request.form.get("version", "")
-        latest = update_check.get("latest")
+        latest = checker.latest
         # Only the release just checked (and shown) can be installed.
         if not latest or version != latest["version"]:
             flash("Check for updates first.", "error")
-            return redirect(url_for("account") + "#updates")
+            return redirect(url_for("updates_page"))
         try:
             updater.request(version)
         except ValueError as e:
             flash(f"Can't start the update: {e}.", "error")
-            return redirect(url_for("account") + "#updates")
+            return redirect(url_for("updates_page"))
         log.info("update to %s requested from the web page", version)
-        flash(f"Updating to {version}. The page restarts during the update; reload it in a few minutes.", "ok")
-        return redirect(url_for("account") + "#updates")
+        flash(f"Updating to {version}. The progress and the result show below.", "ok")
+        return redirect(url_for("updates_page"))
 
     @app.post("/account/password")
     @login_required

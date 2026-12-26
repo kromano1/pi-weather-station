@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}Updates · {{ station_name }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <h1>Updates</h1>
+  <p class="muted">The software on this Pi{% if pico %}, and the firmware on the outdoor Pico{% endif %}. Nothing is installed until you press the button.</p>
+</div>
+
+<section class="card" id="software">
+  <h2>{{ icon('download') }} This Pi's software</h2>
+  <div class="live" data-url="{{ url_for('updates_status', part='software') }}">{% include "_update_software.html" %}</div>
+  {% if not upd_busy %}
+    {% if newer %}
+    <p>Version <strong>{{ latest.version }}</strong> is available. <a href="{{ latest.url }}" target="_blank" rel="noopener noreferrer">Release page</a></p>
+    {% if latest.notes %}<details><summary>What's new</summary><pre class="update-log">{{ latest.notes }}</pre></details>{% endif %}
+    <form method="post" action="{{ url_for('updates_install') }}" class="settings-extra">
+      <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+      <input type="hidden" name="version" value="{{ latest.version }}">
+      <button type="submit">{{ icon('download') }}<span>Install {{ latest.version }}</span></button>
+    </form>
+    <p class="muted">Downloads the release from GitHub, checks its SHA-256 checksum, then upgrades: settings, passwords, certificates and data are kept. A few minutes, or 10 to 30 on a Pi Zero.</p>
+    {% endif %}
+    <form method="post" action="{{ url_for('updates_check') }}" class="settings-extra">
+      <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+      <button type="submit" class="ghost">{{ icon('globe') }}<span>Check for updates</span></button>
+    </form>
+  {% endif %}
+  <p class="muted">Last checked: {{ checked|ago }}{% if auto_check %}; checked once a day by itself{% endif %}. Or on the Pi: <code>sudo weatherctl update</code></p>
+</section>
+
+{% if pico %}
+{% include "_pico_confirm.html" %}
+<section class="card" id="pico-firmware">
+  <h2>{{ icon('chip') }} Pico firmware</h2>
+  <div class="live" data-url="{{ url_for('updates_status', part='pico') }}">{% include "_update_pico.html" %}</div>
+  {% if not only %}
+  <form method="post" action="{{ url_for('display_pico_ota_local') }}" class="settings-extra">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+    <button type="submit" {% if not (pico_ota and pico_ota.station_version) %}disabled{% endif %}>{{ icon('download') }}<span>Send {{ pico_ota.station_version if pico_ota and pico_ota.station_version else 'the station\'s firmware' }} to the Pico</span></button>
+  </form>
+  {% endif %}
+  <form method="post" action="{{ url_for('display_pico_ota_upload') }}" enctype="multipart/form-data" class="settings-extra">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+    <label class="field">{{ 'Upload a firmware ZIP to the station' if only else 'Or upload a firmware ZIP' }} (<code>lite-firmware-….zip</code> from a release)
+      <input type="file" name="firmware" accept=".zip,application/zip" required>
+    </label>
+    <button type="submit" class="ghost">Upload and stage</button>
+  </form>
+  <p class="muted">The Pico looks for new firmware when it sends a reading, on USB power or with its battery at 20 % or more, and only installs newer versions. If the new firmware doesn't work, it goes back to the old one by itself.{% if only %} The station does this part, so the station connection must be working.{% endif %}
+  Pico firmware without <code>ota.py</code> needs one update over USB first.</p>
+</section>
+{% endif %}
+{% endblock %}
+{% block scripts %}
+<script src="{{ url_for('static', filename='updates.js') }}"></script>
+{% endblock %}

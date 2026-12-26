@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **One Settings item in the menu**, on stations and display Pis, with labelled tabs for everything that was spread over the menu: Display, Customize, Pico, Exports, Updates and Account. Old bookmarks still work.
+- **Updates have their own tab**, with the result (successful, failed, or installed with a problem) and the full log, live while it runs, even while the web page restarts. An update now counts as successful only after checking that the services stay running.
+- **The Pico's updates have a result and a log too**: staged, checked in, each file sent, and whether the Pico is running the new version or went back to the old one. It also says when a version won't be installed because the Pico only takes newer ones.
+- The web page looks for a new version on GitHub once a day and marks Settings with a dot. Nothing is installed without your click. `UPDATE_CHECK=0` in `weather.conf` turns the check off.
+
 ## 2.0.14
 
 - **Quiet hours can be set to the minute**, such as 22:30 to 7:15, in the installer and on the Display page. Times already set as a whole hour stay as they are.

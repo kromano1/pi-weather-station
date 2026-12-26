@@ -35,6 +35,7 @@ The station is meant for a home or lab network. The design assumes:
 
 ## Known limitations
 
+- The web page asks GitHub once a day whether there's a newer release (`UPDATE_CHECK=0` in `weather.conf` turns that off). It sends nothing about the station, and installs nothing by itself.
 - No HSTS header: with a private CA, HSTS can lock you out if the certificate changes. Add it at a reverse proxy if you use a public certificate.
 - The login lockout is per process and resets when the web service restarts. Behind a reverse proxy, every client appears as the proxy's address, so one person's failed logins lock everyone out. Rate-limit at the proxy instead.
 - The local CA's private key stays on the Pi (root-only) so certificates can be renewed (a weekly timer does it before they run out). Delete `/etc/weather/tls/ca.key` if you would rather manage certificates yourself.

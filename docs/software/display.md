@@ -73,7 +73,7 @@ Brightness has five levels: off, lowest, low, medium and high. The LEDs have 32 
 
 ![Display settings page](../images/display-settings.png)
 
-The Pi with the screen has a **Display** page: on its own web address for a display-only Pi Zero (`https://<pi>.local`, its own login), or as an extra tab on the dashboard for a Lite station that runs on the same Pi. Changes apply within a few seconds.
+The Pi with the screen has a **Display** tab under **Settings**: on its own web address for a display-only Pi Zero (`https://<pi>.local`, its own login), or as an extra tab on the dashboard for a Lite station that runs on the same Pi. Changes apply within a few seconds.
 
 - **Brightness:** daytime and dimmed levels. Dimming lowers the characters as well as the LEDs.
 - **Night schedule:** starts from the quiet hours you set in the installer; set them to the minute here. Once you save this page, its times are the ones used. During quiet hours the display turns off (or dims, or stays on), and it dims for an hour before (0 to skip). Quiet hours also silence the buzzer except for Extreme NWS warnings.
@@ -126,7 +126,7 @@ A Lite station with the display on the same Pi doesn't have this section: its di
 
 ## Uploading Pico firmware from a display-only Pi
 
-On the display-only Pi's **Display** page, upload the official `lite-firmware-<version>.zip`. The page waits for the Lite station to validate and stage it; the Pico downloads the update at its next eligible check-in (USB-powered or battery at 20 % or more). If an uploaded ZIP contains `config.py`, the page asks for explicit confirmation before staging it. Without confirmation, the Pico's existing settings are unchanged. Older Pico firmware without `ota.py` needs a one-time USB update first.
+On the display-only Pi's **Settings → Updates** tab, upload the official `lite-firmware-<version>.zip`. The page waits for the Lite station to validate and stage it; the Pico downloads the update at its next eligible check-in (USB-powered or battery at 20 % or more). If an uploaded ZIP contains `config.py`, the page asks for explicit confirmation before staging it. Without confirmation, the Pico's existing settings are unchanged. Older Pico firmware without `ota.py` needs a one-time USB update first.
 
 The Lite station must be running the firmware-upload update so its MQTT broker has the limited upload and confirmation permissions. Upgrade that station with the matching release (`sudo ./install.sh --upgrade`), then confirm the Display page's **Status** says it is connected before uploading. If the connection is unavailable, the page reports that rather than claiming the ZIP was staged.
 

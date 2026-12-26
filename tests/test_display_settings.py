@@ -199,8 +199,8 @@ def test_display_only_pi_has_just_the_settings_page(tmp_path):
         assert c.get(path).status_code == 404
     page = c.get("/display").get_data(as_text=True)
     assert "Customize" not in page and "Night schedule" in page
-    assert "Upload and stage" in page
-    assert "Stage station firmware" not in page
+    page = c.get("/settings/updates").get_data(as_text=True)
+    assert "Upload and stage" in page and "to the Pico</span>" not in page
     (tmp_path / "display_status.json").write_text(json.dumps({
         "ts": 1,
         "pico_ota": {
@@ -211,9 +211,9 @@ def test_display_only_pi_has_just_the_settings_page(tmp_path):
             "update_pending": True,
         },
     }), encoding="utf-8")
-    page = c.get("/display").get_data(as_text=True)
-    assert "Installed version:" in page and "Staged firmware:" in page
-    assert "Update waiting for the Pico's next check-in" in page
+    page = c.get("/settings/updates").get_data(as_text=True)
+    assert "<dd>1.0.0</dd>" in page and "Firmware 2.0.0 is waiting for the Pico." in page
+    assert "Pico firmware" not in c.get("/display").get_data(as_text=True)      # moved, not repeated
 
 
 def test_display_only_pi_uploads_bundle_to_station_and_requires_login_csrf(tmp_path, monkeypatch):
@@ -254,7 +254,7 @@ def test_uploading_config_py_requires_confirmation_before_remote_staging(tmp_pat
 
     c = display_app(tmp_path, "only")
     login(c)
-    page = c.get("/display").get_data(as_text=True)
+    page = c.get("/settings/updates").get_data(as_text=True)
     staged = []
     monkeypatch.setattr(
         pico_ota,
@@ -273,7 +273,7 @@ def test_uploading_config_py_requires_confirmation_before_remote_staging(tmp_pat
         "firmware": (io.BytesIO(data.getvalue()), "lite-firmware.zip"),
     })
     assert response.status_code == 302 and staged == []
-    page = c.get("/display").get_data(as_text=True)
+    page = c.get("/settings/updates").get_data(as_text=True)
     assert "Confirm config.py replacement" in page
     assert "Nothing has been staged yet." in page
     with c.session_transaction() as session:
@@ -283,7 +283,7 @@ def test_uploading_config_py_requires_confirmation_before_remote_staging(tmp_pat
     })
     assert response.status_code == 302
     assert staged == [(data.getvalue(), True)]
-    page = c.get("/display").get_data(as_text=True)
+    page = c.get("/settings/updates").get_data(as_text=True)
     assert "Firmware 2.0.0 staged, including config.py" in page
     assert "Confirm config.py replacement" not in page
 
@@ -292,7 +292,7 @@ def test_uploading_config_py_requires_confirmation_before_remote_staging(tmp_pat
         "firmware": (io.BytesIO(data.getvalue()), "lite-firmware.zip"),
     })
     assert response.status_code == 302 and len(staged) == 1
-    page = c.get("/display").get_data(as_text=True)
+    page = c.get("/settings/updates").get_data(as_text=True)
     with c.session_transaction() as session:
         token = session["pico_ota_pending_upload"]
     response = c.post("/display/pico-ota/confirm", data={
@@ -316,14 +316,14 @@ def test_lite_display_can_stage_station_firmware(tmp_path, monkeypatch):
 
     c = display_app(tmp_path, "local")
     login(c)
-    page = c.get("/display").get_data(as_text=True)
+    page = c.get("/settings/updates").get_data(as_text=True)
     assert "Pico firmware" in page and "Not reported yet" in page
     response = c.post("/display/pico-ota/local",
                       data={"csrf": csrf_from(page)})
     assert response.status_code == 302
-    page = c.get("/display").get_data(as_text=True)
+    page = c.get("/settings/updates").get_data(as_text=True)
     assert "Firmware 1.3.0 staged" in page
-    assert "update is staged" in page
+    assert "is waiting for the Pico" in page and "is staged on the station" in page
 
 
 def test_lite_display_upload_requires_login_csrf_and_valid_firmware_zip(tmp_path, monkeypatch):

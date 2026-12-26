@@ -1,6 +1,8 @@
 """Stage Lite-node firmware and serve it to the Pico on its next check-in."""
 from __future__ import annotations
 
+import fcntl
+import functools
 import hashlib
 import http.server
 import json
@@ -167,12 +169,151 @@ def _save(path: Path, data: bytes) -> None:
     os.replace(tmp, path)
 
 
+def _numbers(version) -> tuple[int, ...] | None:
+    parts = str(version or "").split(".")
+    return tuple(map(int, parts)) if len(parts) == 3 and all(p.isascii() and p.isdigit() for p in parts) else None
+
+
+def pico_takes(staged: str, installed: str | None) -> bool:
+    """Whether the Pico installs this version: only a newer one (its own rule, see
+    is_newer in firmware/pico/ota.py)."""
+    a, b = _numbers(staged), _numbers(installed)
+    return staged != installed if a is None or b is None else a > b
+
+
+class PicoUpdateLog:
+    """What happened to the last staged firmware, for the Updates page: a result and a
+    log. Written by the web page (staging) and the publisher (the Pico's downloads and
+    reports), so each change is made under a file lock.
+
+    States: waiting (staged, not fetched yet), downloading, done (the Pico reported the
+    new version), failed (it went back to the old one), refused (not newer than what it has)."""
+    STATES = ("waiting", "downloading", "done", "failed", "refused")
+    LINES = 60
+
+    def __init__(self, root: Path):
+        self.path = Path(root) / "update.json"
+        self.lock = Path(root) / "update.lock"
+
+    def read(self) -> dict | None:
+        try:
+            return clean_update(json.loads(self.path.read_text(encoding="utf-8")))
+        except (OSError, ValueError):
+            return None
+
+    def _change(method):
+        """The method gets the record as its first argument; it's saved if that changed it.
+        A log that can't be written never gets in the way of the update itself."""
+        @functools.wraps(method)
+        def locked(self, *args):
+            try:
+                with open(self.lock, "w") as f:
+                    fcntl.flock(f, fcntl.LOCK_EX)
+                    rec = self.read() or {}
+                    before = json.dumps(rec)
+                    method(self, rec, *args)
+                    if json.dumps(rec) != before:
+                        rec["log"] = rec["log"][-self.LINES:]
+                        _save(self.path, json.dumps(rec).encode())
+            except FileNotFoundError:
+                pass          # nothing was ever staged here
+            except OSError as e:
+                log.warning("couldn't write the Pico update log: %s", e)
+        return locked
+
+    @staticmethod
+    def _add(rec: dict, text: str, state: str | None = None) -> None:
+        now = int(time.time())
+        rec["log"].append([now, text])
+        if state:
+            rec.update(state=state, time=now)
+
+    @_change
+    def staged(self, rec: dict, version: str, installed: str | None, with_config: bool = False) -> None:
+        rec.clear()
+        rec.update(version=version, previous=installed, files=[], log=[])
+        self._add(rec, f"Firmware {version} is staged on the station{' (with config.py)' if with_config else ''}. "
+                  + (f"The Pico has {installed}." if installed else "The Pico hasn't reported its version yet."),
+                  "waiting")
+        if installed and not pico_takes(version, installed):
+            self._refused(rec, installed)
+
+    def _refused(self, rec: dict, installed: str) -> None:
+        self._add(rec, f"The Pico has {installed} and only installs newer versions, so it won't take {rec['version']}.",
+                  "refused")
+
+    @_change
+    def checked(self, rec: dict) -> None:
+        """The Pico asked which version is staged (it does so at every check: logged once)."""
+        if rec.get("state") == "waiting" and not rec.get("asked"):
+            rec["asked"] = True
+            self._add(rec, "The Pico checked in and was offered this version.")
+
+    @_change
+    def sent(self, rec: dict, name: str, wanted: set[str]) -> None:
+        if rec.get("state") not in ("waiting", "downloading") or name in rec["files"]:
+            return
+        if rec["state"] == "waiting":
+            self._add(rec, "The Pico started downloading.", "downloading")
+        rec["files"].append(name)
+        self._add(rec, f"Sent {name}")
+        if wanted - set(OPTIONAL_FILES) <= set(rec["files"]):      # boot.py: only a Pico without one
+            if not rec.get("complete"):
+                self._add(rec, "All files sent. The Pico checks them, then restarts on the new firmware.")
+            rec["complete"] = True
+
+    @_change
+    def reported(self, rec: dict, installed: str, rolled_back: str | None) -> None:
+        """A message from the Pico, which always says which version it's running."""
+        if not rec:
+            return
+        version, state = rec["version"], rec["state"]
+        if installed == version:
+            if state != "done":
+                self._add(rec, f"The Pico restarted and is running {version}: the update worked." if rec["files"]
+                          else f"The Pico is running {version}.", "done")
+        elif rolled_back == version:
+            if state != "failed":
+                self._add(rec, f"FAILED: {version} didn't work on the Pico, so it went back to {installed} by "
+                               "itself. It won't try this version again.", "failed")
+        elif state == "downloading":
+            self._add(rec, f"The Pico reported in, still on {installed}: the download didn't finish or didn't "
+                           "pass its check. It tries again at its next check-in.", "waiting")
+            rec.update(files=[], asked=False)
+            rec.pop("complete", None)
+        elif state == "waiting" and not pico_takes(version, installed):
+            self._refused(rec, installed)
+
+
+def clean_update(raw) -> dict | None:
+    """A PicoUpdateLog record with every field checked (a display Pi gets it over MQTT)."""
+    if (not isinstance(raw, dict) or raw.get("state") not in PicoUpdateLog.STATES
+            or not _VERSION_RE.fullmatch(str(raw.get("version") or ""))):
+        return None
+
+    def when(v):
+        return v if isinstance(v, int) and not isinstance(v, bool) and 0 <= v < 2 ** 40 else 0
+    lines = raw.get("log") if isinstance(raw.get("log"), list) else []
+    previous = raw.get("previous")
+    out = {"state": raw["state"], "version": raw["version"], "time": when(raw.get("time")),
+           "previous": previous if isinstance(previous, str) and _VERSION_RE.fullmatch(previous) else None,
+           "files": [n for n in (raw.get("files") if isinstance(raw.get("files"), list) else [])
+                     if n in FILES + OPTIONAL_FILES + (CONFIG_FILE,)],
+           "log": [[when(x[0]), "".join(c for c in x[1] if c.isprintable())[:300]] for x in lines[-PicoUpdateLog.LINES:]
+                   if isinstance(x, list) and len(x) == 2 and isinstance(x[1], str)]}
+    for flag in ("asked", "complete"):
+        if raw.get(flag) is True:
+            out[flag] = True
+    return out
+
+
 class PicoOTAStore:
     def __init__(self, firmware_dir: Path, state_dir: Path):
         self.firmware_dir = Path(firmware_dir)
         self.root = Path(state_dir) / "pico-ota"
         self.bundles = self.root / "bundles"
         self.bundles.mkdir(parents=True, exist_ok=True)
+        self.updates = PicoUpdateLog(self.root)
 
     def bundled_version(self) -> str | None:
         path = self.firmware_dir.parent.parent / "VERSION"
@@ -281,6 +422,7 @@ class PicoOTAStore:
             manifest["overwrite_config"] = True
         _save(bundle_dir / "manifest.json", json.dumps(manifest).encode())
         _save(self.root / "active.json", json.dumps({"bundle": bundle_id}).encode())
+        self.updates.staged(version, self._device().get("version"), CONFIG_FILE in files)
         return version
 
     # ---- settings for the Pico (fetched at its update check, applied to config.py) ----
@@ -313,14 +455,16 @@ class PicoOTAStore:
             return None
         return (bundle[0] / name).read_bytes()
 
-    def status(self) -> dict:
-        device_path = self.root.parent / "pico-status.json"
+    def _device(self) -> dict:
+        """What the Pico last reported (see record_device_version)."""
         try:
-            device = json.loads(device_path.read_text(encoding="utf-8"))
-            if not isinstance(device, dict):
-                device = {}
+            device = json.loads((self.root.parent / "pico-status.json").read_text(encoding="utf-8"))
         except (OSError, ValueError):
-            device = {}
+            return {}
+        return device if isinstance(device, dict) else {}
+
+    def status(self) -> dict:
+        device = self._device()
         try:
             bundle = self._active_bundle()
         except PicoOTAError as e:   # damaged (a power cut while saving): as if nothing is staged
@@ -338,6 +482,7 @@ class PicoOTAStore:
             "station_version": self.bundled_version(),
             "staged_version": staged_version,
             "update_pending": bool(staged_version and staged_version != device.get("version")),
+            "update": self.updates.read(),
         }
 
     def _active_bundle(self) -> tuple[Path, dict] | None:
@@ -428,6 +573,7 @@ def record_device_version(state_dir: Path, payload: bytes) -> str | None:
     tmp = path.with_suffix(".json.new")
     tmp.write_text(json.dumps(record), encoding="utf-8")
     os.replace(tmp, path)
+    PicoUpdateLog(Path(state_dir) / "pico-ota").reported(version, record.get("rolled_back"))
     return version
 
 
@@ -448,6 +594,7 @@ def sanitize_status(payload: bytes) -> dict | None:
                            and not isinstance(last_seen, bool) and last_seen >= 0 else None)
     status["update_pending"] = message.get("update_pending") is True
     status["rssi"] = _rssi(message.get("rssi"))
+    status["update"] = clean_update(message.get("update"))
     return status
 
 
@@ -467,6 +614,7 @@ def make_handler(store: PicoOTAStore):
                     self._respond(404, b"")
                 else:
                     self._respond(200, json.dumps(manifest).encode(), "application/json")
+                    store.updates.checked()
                 return
             if path == _BASE_PATH + "/settings.json":
                 settings = store.settings()
@@ -478,7 +626,12 @@ def make_handler(store: PicoOTAStore):
             prefix = _BASE_PATH + "/"
             name = path[len(prefix):] if path.startswith(prefix) else ""
             data = store.read_file(name)
-            self._respond(200, data) if data is not None else self._respond(404, b"")
+            if data is None:
+                self._respond(404, b"")
+                return
+            wanted = set((store.manifest() or {"files": {}})["files"])
+            self._respond(200, data)
+            store.updates.sent(name, wanted)
 
         def _respond(self, code: int, body: bytes, content_type: str = "application/octet-stream"):
             self.send_response(code)

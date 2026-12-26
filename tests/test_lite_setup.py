@@ -82,7 +82,7 @@ def lite_station(tmp_path, tls, monkeypatch):
 
 def test_display_page_downloads_the_setup_file(lite_station, monkeypatch):
     monkeypatch.setattr(lite_setup, "primary_ip", lambda: "10.1.50.20")   # reached as "localhost"
-    page = lite_station.get("/display").get_data(as_text=True)
+    page = lite_station.get("/settings/pico").get_data(as_text=True)
     assert "Download pico-setup.json" in page
     assert lite_station.post("/display/pico-setup", data={"csrf": "wrong"}).status_code == 400
     r = lite_station.post("/display/pico-setup", data={"csrf": csrf_from(page)})
@@ -160,7 +160,7 @@ def test_setup_file_keeps_the_pico_login_when_it_has_no_web_password(webui, tls)
     assert 'WEB_PASSWORD = "my-own-login"' in Path("config.py").read_text()   # its own login: left alone
 
 
-def test_full_station_with_a_lite_node_offers_the_setup_file_on_account(tmp_path, tls, monkeypatch):
+def test_full_station_with_a_lite_node_offers_the_setup_file(tmp_path, tls, monkeypatch):
     """No Display page on a full station whose sensors are a Lite node: the card is on Account."""
     for k, v in LITE.items():
         monkeypatch.setenv(k, v)
@@ -177,7 +177,7 @@ def test_full_station_with_a_lite_node_offers_the_setup_file_on_account(tmp_path
     c = https_client(create_app(cfg, testing=True))
     token = csrf_from(c.get("/login").get_data(as_text=True))
     c.post("/login", data={"csrf": token, "username": "admin", "password": PASSWORD})
-    page = c.get("/account").get_data(as_text=True)
+    page = c.get("/settings/pico").get_data(as_text=True)
     assert "Download pico-setup.json" in page
     r = c.post("/display/pico-setup", data={"csrf": csrf_from(page)})
     assert r.status_code == 200 and json.loads(r.get_data(as_text=True))["MQTT_HOST"] == "10.1.50.5"
@@ -187,7 +187,7 @@ def test_no_setup_file_without_a_lite_node(client):
     from conftest import login
     login(client)
     page = client.get("/account").get_data(as_text=True)
-    assert "pico-setup" not in page
+    assert "pico-setup" not in page and client.get("/settings/pico").status_code == 404
     assert client.post("/display/pico-setup", data={"csrf": csrf_from(page)}).status_code == 404
 
 

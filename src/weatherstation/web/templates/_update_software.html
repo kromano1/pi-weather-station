@@ -1,0 +1,25 @@
+{# Result and log of the last software update; refreshed by updates.js. #}
+{% from "_icons.html" import icon %}
+<div data-busy="{{ '1' if upd_busy else '0' }}">
+<dl class="kv">
+  <div><dt>Installed</dt><dd>{{ installed }}</dd></div>
+  {% if latest %}<div><dt>Latest release</dt><dd>{{ latest.version }}{% if not newer %} <span class="chip good">Up to date</span>{% endif %}</dd></div>{% endif %}
+</dl>
+{% if upd_pending %}
+<p class="result busy" role="status">{{ icon('clock') }}<span>Update requested; starting in a moment.</span></p>
+{% elif upd and upd.state == 'running' %}
+<p class="result busy" role="status">{{ icon('clock') }}<span><strong>Updating to {{ upd.version }}.</strong> {{ upd.message }} This page keeps itself up to date, also while the web page restarts.</span></p>
+{% elif upd and upd.state == 'failed' %}
+<p class="result bad" role="status">{{ icon('x') }}<span><strong>The update{% if upd.version %} to {{ upd.version }}{% endif %} failed{% if upd.time %} ({{ upd.time|ago }}){% endif %}.</strong> {{ upd.message }}</span></p>
+{% elif upd and upd.state == 'problem' %}
+<p class="result warn" role="status">{{ icon('alert') }}<span><strong>Updated to {{ upd.version }}, with a problem{% if upd.time %} ({{ upd.time|ago }}){% endif %}.</strong> {{ upd.message }}</span></p>
+{% elif upd and upd.state == 'done' %}
+<p class="result good" role="status">{{ icon('check') }}<span><strong>The update to {{ upd.version }} was successful</strong>{% if upd.time %} ({{ upd.time|ago }}){% endif %}.</span></p>
+{% elif upd and upd.state == 'current' %}
+<p class="result" role="status">{{ icon('check') }}<span>{{ upd.message }}</span></p>
+{% endif %}
+{% if upd_log %}
+<h3 class="log-head">Update log <a href="{{ url_for('updates_log') }}" download>Download the full log</a></h3>
+<pre class="update-log" tabindex="0">{{ upd_log }}</pre>
+{% endif %}
+</div>

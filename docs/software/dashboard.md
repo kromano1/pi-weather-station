@@ -12,7 +12,11 @@ Open `https://<station>.local` and sign in (add `:8443`, or your own port, if th
 
 ## Customize
 
-The **Customize** page changes the dashboard for every device. Colour, theme and background choices preview live before you save.
+**Settings** in the menu holds everything else, in tabs: Display (with an indoor display), Customize, Pico (Lite), Exports, Updates and Account.
+
+![Updates tab](../images/updates.png)
+
+The **Customize** tab changes the dashboard for every device. Colour, theme and background choices preview live before you save.
 
 - **Appearance:** title, light/dark/automatic theme, 8 accent colours, background (sky that changes with the time of day, gradient, or plain), comfortable or compact spacing.
 - **Units and time:** °F/mph or °C/m/s, pressure in hPa, inHg or mmHg, 12- or 24-hour clock.

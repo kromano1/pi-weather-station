@@ -7,6 +7,7 @@ import sys
 import types
 from pathlib import Path
 from types import SimpleNamespace
+import time
 import urllib.error
 import urllib.request
 import zipfile
@@ -157,6 +158,7 @@ def test_sanitize_pico_status_accepts_only_expected_value_shapes():
         "last_seen": 1234,
         "update_pending": True,
         "rssi": -61,
+        "update": None,
     }
     assert sanitize_status(b'{"rssi": 5}')["rssi"] is None and sanitize_status(b'{"rssi": true}')["rssi"] is None
     assert sanitize_status(b"not-json") is None
@@ -256,3 +258,103 @@ def test_upload_to_station_reports_station_rejection(monkeypatch):
                         "weather/outdoor")
     with pytest.raises(PicoOTAError, match="Not a Lite station"):
         pico_ota.upload_to_station(config, b"firmware zip")
+
+
+# ---- the update log on the Updates page --------------------------------------------------------
+def report(tmp_path, version, **kw):
+    record_device_version(tmp_path, json.dumps({"firmware_version": version, **kw}).encode())
+
+
+def lines(store):
+    return [text for _t, text in store.status()["update"]["log"]]
+
+
+@pytest.fixture
+def served(tmp_path):
+    """A store with 1.3.0 staged for a Pico on 1.2.0, and a way to download as the Pico does."""
+    store = PicoOTAStore(tmp_path / "missing", tmp_path)
+    report(tmp_path, "1.2.0")
+    store.stage_upload(firmware_zip())
+    server = start_server(store, host="127.0.0.1", port=0)
+
+    def get(*names):
+        for name in names:
+            with urllib.request.urlopen("http://127.0.0.1:%d/pico-ota/%s" % (server.server_address[1], name)) as r:
+                r.read()
+        for _ in range(100):           # the log is written just after the reply is sent
+            u = store.status()["update"]
+            if u["state"] not in ("waiting", "downloading") or set(names) - {"manifest.json"} <= set(u["files"]):
+                break
+            time.sleep(0.02)
+        time.sleep(0.05)
+    yield store, get
+    server.shutdown()
+    server.server_close()
+
+
+def test_a_pico_update_is_logged_from_staging_to_success(served, tmp_path):
+    store, get = served
+    assert store.status()["update"]["state"] == "waiting" and "The Pico has 1.2.0." in lines(store)[0]
+    report(tmp_path, "1.2.0")                   # its next reading: sent before it checks
+    get("manifest.json", "manifest.json")
+    assert store.status()["update"]["state"] == "waiting" and len(lines(store)) == 2
+    get(*FILES)
+    u = store.status()["update"]
+    assert u["state"] == "downloading" and "All files sent" in lines(store)[-1]
+    report(tmp_path, "1.3.0")
+    u = store.status()["update"]
+    assert u["state"] == "done" and u["previous"] == "1.2.0" and "the update worked" in lines(store)[-1]
+    n = len(lines(store))
+    report(tmp_path, "1.3.0")
+    get("manifest.json")
+    assert len(lines(store)) == n               # nothing more to say
+
+
+def test_a_pico_that_goes_back_is_a_failed_update(served, tmp_path):
+    store, get = served
+    get("manifest.json", *FILES)
+    report(tmp_path, "1.2.0", rolled_back="1.3.0")
+    assert store.status()["update"]["state"] == "failed" and lines(store)[-1].startswith("FAILED: 1.3.0")
+    get("manifest.json")
+    report(tmp_path, "1.2.0", rolled_back="1.3.0")
+    assert sum("FAILED" in x for x in lines(store)) == 1
+
+
+def test_a_broken_download_is_tried_again(served, tmp_path):
+    store, get = served
+    get("manifest.json", "main.py", "ota.py")
+    report(tmp_path, "1.2.0")
+    assert store.status()["update"]["state"] == "waiting" and "still on 1.2.0" in lines(store)[-1]
+    get("manifest.json", *FILES)
+    report(tmp_path, "1.3.0")
+    assert store.status()["update"]["state"] == "done"
+
+
+def test_firmware_the_pico_will_not_take_is_said_at_once(tmp_path):
+    store = PicoOTAStore(tmp_path / "missing", tmp_path)
+    report(tmp_path, "1.10.0")
+    store.stage_upload(firmware_zip())          # 1.3.0
+    assert store.status()["update"]["state"] == "refused" and "only installs newer versions" in lines(store)[-1]
+
+
+def test_the_log_stays_out_of_the_way(tmp_path):
+    report(tmp_path, "1.0.0")                   # no pico-ota folder yet: nothing to log, no error
+    store = PicoOTAStore(tmp_path / "missing", tmp_path)
+    store.updates.path.write_text("{half a fi")
+    report(tmp_path, "1.0.0")
+    assert store.status()["update"] is None
+    for _i in range(200):
+        store.updates.staged("1.3.0", None)
+        for _ in range(3):
+            store.updates.sent("main.py", set(FILES))
+    assert len(lines(store)) <= store.updates.LINES
+
+
+def test_a_display_pi_gets_only_a_clean_log():
+    ok = {"state": "done", "version": "1.3.0", "time": 5, "previous": None, "files": ["main.py", "x"],
+          "log": [[1, "a\x1b[31m" + "b" * 900], [True, "c"], ["x"], "y", [2, 3]], "evil": 1}
+    u = sanitize_status(json.dumps({"update": ok}).encode())["update"]
+    assert u["files"] == ["main.py"] and len(u["log"]) == 2 and len(u["log"][0][1]) == 300
+    assert "\x1b" not in u["log"][0][1] and u["log"][1] == [0, "c"] and "evil" not in u
+    for bad in ({**ok, "state": "<b>"}, {**ok, "version": "a b"}, [], "x", None):
+        assert sanitize_status(json.dumps({"update": bad}).encode())["update"] is None

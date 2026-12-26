@@ -4,7 +4,7 @@
     python tools/screen_previews.py          # or: CHROME=/usr/bin/google-chrome python ...
 
 Writes docs/images/screens/{inky-what,waveshare-213,oled,lcd,kiosk}.png (what each screen shows,
-drawn by the same code the display uses) and docs/images/display-settings.png (the
+drawn by the same code the display uses) and docs/images/display-settings.png and updates.png (the
 settings page of a display-only Pi). A fictional town; nothing from a real station.
 The DejaVu fonts (fonts-dejavu-core) make the e-paper/OLED/LCD pictures match a Pi.
 """
@@ -22,6 +22,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 OUT = ROOT / "docs" / "images"
 SCREENS = OUT / "screens"
+VERSION = (ROOT / "VERSION").read_text().strip()
 USER, PASSWORD = "admin", "correct horse battery"
 import datetime as _dt
 AFTERNOON = _dt.datetime.now().replace(hour=14, minute=29, second=0, microsecond=0)
@@ -115,6 +116,28 @@ def main() -> None:
               "backup": {"provider": "Open-Meteo", "place": "Anytown, CT", "updated": None, "error": ""},
               "backup_active": False}
     status["station"]["last_message"] = int(time.time()) - 40
+    now = int(time.time())
+    status["pico_ota"] = {
+        "installed_version": VERSION, "station_version": VERSION, "staged_version": VERSION, "last_seen": now - 40,
+        "update_pending": False, "rssi": -58, "update": {
+            "state": "done", "version": VERSION, "previous": "2.0.12", "time": now - 340, "files": [], "log": [
+                [now - 1300, f"Firmware {VERSION} is staged on the station. The Pico has 2.0.12."],
+                [now - 700, "The Pico checked in and was offered this version."],
+                [now - 700, "The Pico started downloading."],
+                *[[now - 698 + 3 * i, f"Sent {n}"] for i, n in enumerate(("main.py", "webui.py", "ota.py", "bme688.py",
+                                                                           "bme280.py", "mqtt_lite.py"))],
+                [now - 683, "All files sent. The Pico checks them, then restarts on the new firmware."],
+                [now - 340, f"The Pico restarted and is running {VERSION}: the update worked."]]}}
+    updates = tmp / "updates"
+    updates.mkdir()
+    os.environ["UPDATE_STATUS_DIR"] = str(updates)
+    (updates / "status.json").write_text(json.dumps({"state": "done", "version": VERSION, "time": now - 2000,
+                                                     "message": f"Updated to {VERSION}."}))
+    (updates / "update.log").write_text("".join(
+        time.strftime("%Y-%m-%d %H:%M:%S ", time.localtime(now - 2000 - back)) + text + "\n" for back, text in (
+            (700, f"Updating 2.0.12 -> {VERSION}"), (690, "Checksum OK. Running install.sh --upgrade"),
+            (20, "weather-display: active"), (20, "weather-web: active"), (0, f"SUCCESS: updated to {VERSION}."))))
+    (state / "update-check.json").write_text(json.dumps({"version": VERSION, "notes": "", "checked": now - 7200}))
     (state / "display_status.json").write_text(json.dumps(status))
     os.environ["DISPLAY_TYPE"] = "rainbowhat"
     os.environ.setdefault("MQTT_HOST", "")
@@ -142,6 +165,9 @@ def main() -> None:
         pg.evaluate("document.querySelectorAll('.savebar').forEach(e => { e.style.position = 'static'; })")
         pg.wait_for_timeout(800)
         pg.screenshot(path=str(OUT / "display-settings.png"), full_page=True)
+        pg.goto("https://127.0.0.1:8771/settings/updates")
+        pg.wait_for_timeout(800)
+        pg.screenshot(path=str(OUT / "updates.png"), full_page=True)
         b.close()
     shutil.rmtree(tmp, ignore_errors=True)
     print("wrote", ", ".join(str(f.relative_to(OUT)) for f in sorted(SCREENS.glob("*.png"))), "display-settings.png")

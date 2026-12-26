@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}Pico · {{ station_name }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <h1>Pico</h1>
+  <p class="muted">The outdoor Pico (Lite node): first set-up, and settings changed from here. Its firmware is on the <a href="{{ url_for('updates_page') }}#pico-firmware">Updates</a> tab.</p>
+</div>
+<section class="card" id="pico-setup">
+  <h2>{{ icon('download') }} Pico setup</h2>
+  <p class="muted">Sets up the Pico to send to this station, with nothing to copy by hand:</p>
+  <ol class="muted">
+    <li>Download the setup file below (it's made for this station). It holds the Pico's password: keep it private, and delete it once the Pico is set up.</li>
+    <li>Open the Pico's page (on USB power, or within 10 minutes of putting its battery in): <strong>Upload</strong>, choose <code>pico-setup.json</code>, then <strong>Restart</strong>.</li>
+  </ol>
+  <form method="post" action="{{ url_for('display_pico_setup') }}" class="settings-extra">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+    <button type="submit">{{ icon('download') }}<span>Download pico-setup.json</span></button>
+  </form>
+  <p class="muted">A new Pico first needs your Wi-Fi: join its hotspot (named after the Pico) and set it on its Settings page. Its Upload page needs firmware 2.0.4 or newer.</p>
+</section>
+
+<section class="card" id="pico-settings">
+  <h2>{{ icon('chip') }} Pico settings</h2>
+  {% set staged = pico_ota.staged_settings %}
+  {% set cur = staged.settings if staged else {} %}
+  <p class="muted">Changed here, the Pico picks these up at its next reading (with its firmware check: on USB power or 20 % battery) and restarts to use them. Leave a field blank to keep what the Pico has.
+  {% if staged %}
+    {% if pico_ota.settings_id == staged.id %}<strong>The Pico has these settings.</strong>
+    {% else %}<strong>Waiting for the Pico to pick these up.</strong>{% endif %}
+  {% endif %}</p>
+  <form method="post" action="{{ url_for('display_pico_settings') }}" class="settings-extra">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+    <div class="three">
+    {% for key, spec in pico_settings.items() %}
+      {% set kind, lo, hi, label = spec %}
+      <label class="field">{{ label }}
+      {% if kind == 'bool' %}
+        <select name="{{ key }}">
+          <option value="" {% if key not in cur %}selected{% endif %}>Leave as it is</option>
+          <option value="1" {% if cur.get(key) is sameas true %}selected{% endif %}>On</option>
+          <option value="0" {% if cur.get(key) is sameas false %}selected{% endif %}>Off</option>
+        </select>
+      {% else %}
+        <input name="{{ key }}" type="number" min="{{ lo }}" max="{{ hi }}" step="{{ 'any' if kind == 'float' else 1 }}"
+               value="{{ cur.get(key, '') }}" placeholder="Leave as it is" inputmode="decimal">
+      {% endif %}
+      </label>
+    {% endfor %}
+    </div>
+    <p class="muted">To use the Pico's own page while it's on battery, set <em>Keep the Pico's page on</em> to On for a few minutes, then back to Off: it uses more power.</p>
+    <button type="submit">Send to the Pico</button>
+  </form>
+</section>
+{% endblock %}

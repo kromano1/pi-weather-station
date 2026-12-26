@@ -694,6 +694,7 @@ write_config() {
       echo "WEB_BIND=$WEB_BIND"
       echo "WEB_PORT=$WEB_PORT"
       echo "HTTP_REDIRECT=$(old HTTP_REDIRECT 1)"
+      echo "UPDATE_CHECK=$(old UPDATE_CHECK 1)"
       echo "SESSION_HOURS=12"
       echo "LOCAL_DISPLAY=${LOCAL_DISPLAY:-0}"
     fi
@@ -703,6 +704,7 @@ write_config() {
       echo "WEB_BIND=$WEB_BIND"
       echo "WEB_PORT=$WEB_PORT"
       echo "HTTP_REDIRECT=$(old HTTP_REDIRECT 1)"
+      echo "UPDATE_CHECK=$(old UPDATE_CHECK 1)"
       echo "SESSION_HOURS=12"
     fi
     if [[ $ROLE == display || ${LOCAL_DISPLAY:-0} == 1 ]]; then
@@ -1129,8 +1131,7 @@ write_lite_node_files() {
   fi
   chown "$user" "$dir/mqtt-settings.txt" "$dir/ca.py"
   chmod 0600 "$dir/mqtt-settings.txt"
-  local page=Display; [[ ${LOCAL_DISPLAY:-0} == 1 ]] || page=Account
-  info "To set up the Pico: on the dashboard open $page -> Pico setup, download pico-setup.json,"
+  info "To set up the Pico: on the dashboard open Settings -> Pico, download pico-setup.json,"
   info "and upload it on the Pico's own page (Upload, then Restart)."
   info "(By hand instead: $dir has ca.py and mqtt-settings.txt, its config.py lines.)"
   local ip; ip=$(hostname -I 2>/dev/null | awk '{print $1}')
