@@ -177,7 +177,7 @@ def pico_core(d, power_note, box_x=560):
 def lite_battery():
     d = Fig("Lite station wiring: battery (2 × AA)",
             "Red = power · Black = ground · Blue/Yellow = I²C SDA/SCL (STEMMA QT)")
-    pico_core(d, box_x=40, power_note=("BATTERY_TYPE = \"aa2\"", "BATTERY_PIN = 29 (reads VSYS)",
+    pico_core(d, box_x=40, power_note=("BATTERY = \"aa2\"", "BATTERY_PIN = 29 (GP29 reads VSYS)",
                              "BATTERY_OFFSET = 0.25", "(the diode's drop)"))
     d.box(80, 300, 330, 220, "power", "2 × AA holder", ("lithium AA (Energizer L91)", "inside the box"))
     d.box(150, 600, 230, 120, "part", "1N5817", ("Schottky diode",))
@@ -193,21 +193,27 @@ def lite_solar():
     d = Fig("Lite station wiring: solar (Harbor Freight 57681 panel)",
             "Red = power · Black = ground · Blue/Yellow = I²C SDA/SCL (STEMMA QT) · "
             "Orange = panel")
-    pico_core(d, power_note=("BATTERY_TYPE = \"liion\"", "BATTERY_PIN = 29 (reads VSYS,",
-                           "which is the cell itself)", "Option B: BATTERY_PIN = 26"))
+    pico_core(d, power_note=("BATTERY = \"liion\"", "BATTERY_PIN = 29 (GP29 reads VSYS)",
+                           "BATTERY_OFFSET = 0.25 (the diode's drop)",
+                           "Option B: BATTERY_PIN = 26, OFFSET = 0"))
     d.region(30, 180, 500, 640, "Panel's own box (option A)")
     d.box(70, 240, 420, 120, "part", "Solar cells", ("~5–6 V in sun",))
     d.box(70, 420, 420, 120, "part", "Light's charger board", ("keeps charging the cell",))
-    d.box(70, 600, 420, 170, "power", "18650 holder", ("2000 mAh Li-ion", "tap the + and − tabs"))
+    d.box(70, 600, 260, 155, "power", "18650 holder", ("2000 mAh Li-ion", "tap the + and − tabs"))
+    d.box(370, 605, 145, 95, "part", "1N5817", ("diode",))
     ORANGE = "#e67e22"
     d.wire([(230, 360), (230, 420)], ORANGE)
     d.wire([(330, 360), (330, 420)], ORANGE)
-    d.wire([(230, 540), (230, 600)], RED)
-    d.wire([(330, 540), (330, 600)], BLACK)
-    # lamp cable from the holder tabs to the Pico
-    d.wire([(490, 650), (550, 650), (550, 380), (640, 380)], RED)
-    d.wire([(490, 710), (575, 710), (575, 440), (640, 440)], BLACK)
-    d.text(280, 795, "lamp cable: + to VSYS, − to GND", 14, "#333333", ha="center")
+    d.wire([(150, 540), (150, 600)], RED)
+    d.wire([(250, 540), (250, 600)], BLACK)
+    # lamp cable from the holder tabs to the Pico, + through the diode (without it,
+    # USB power on VSYS would charge the cell with no 4.2 V cut-off)
+    d.wire([(330, 650), (370, 650)], RED)
+    d.wire([(515, 650), (550, 650), (550, 380), (640, 380)], RED)
+    d.wire([(330, 727), (575, 727), (575, 440), (640, 440)], BLACK)
+    d.text(280, 776, "diode: stripe towards the Pico", 13, "#7a4f05", ha="center")
+    d.text(280, 1040, "No diode? Unplug the cell before USB", 14, RED, bold=True, ha="center")
+    d.text(280, 801, "lamp cable: + to VSYS, − to GND", 14, "#333333", ha="center")
     d.box(1460, 650, 480, 190, "note", "Option B: bq25185 charger",
           ("panel → charger IN, cell → BAT", "charger OUT → VSYS / GND",
            "cell + →100k→ GP26 →100k→ AGND"))

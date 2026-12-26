@@ -197,7 +197,9 @@ def test_updates_need_20_percent_for_either_battery(monkeypatch):
     machine.PWRON_RESET, machine.DEEPSLEEP_RESET = 1, 4
     monkeypatch.setitem(sys.modules, "machine", machine)
     monkeypatch.setitem(sys.modules, "network", types.ModuleType("network"))
-    for battery, volts, ok in [("aa2", 3.0, True), ("aa2", 2.4, False), ("liion", 3.7, True), ("liion", 3.5, False)]:
+    for battery, volts, ok in [("aa2", 3.0, True), ("aa2", 2.4, False), ("liion", 3.7, True), ("liion", 3.5, False),
+                               ("alk2", 2.8, True), ("alk2", 2.3, False), ("alk3", 4.2, True), ("alk3", 3.4, False),
+                               ("nimh3", 3.8, True), ("nimh3", 3.4, False), ("lifepo4", 3.3, True), ("lifepo4", 3.0, False)]:
         config = types.ModuleType("config")
         config.MQTT_HOST, config.BATTERY = "station", battery
         monkeypatch.setitem(sys.modules, "config", config)
@@ -205,6 +207,32 @@ def test_updates_need_20_percent_for_either_battery(monkeypatch):
         main = importlib.import_module("main")
         assert main.battery_ok_for_updates(volts) is ok, (battery, volts)
         assert main.battery_ok_for_updates(None) is False
+
+
+@pytest.mark.parametrize("battery, low, resume, cutoff", [
+    ("liion", 3.30, 3.50, 3.00), ("lifepo4", 3.05, 3.20, 2.80), ("nimh3", 3.45, 3.75, 3.00),
+    ("aa2", None, None, None), ("alk2", None, None, None), ("alk3", None, None, None)])
+def test_every_battery_choice_has_a_curve_and_the_right_levels(monkeypatch, battery, low, resume, cutoff):
+    monkeypatch.syspath_prepend(str(FIRMWARE))
+    machine = types.ModuleType("machine")
+    machine.Pin = machine.ADC = object
+    machine.reset_cause = lambda: 1
+    machine.PWRON_RESET, machine.DEEPSLEEP_RESET = 1, 4
+    config = types.ModuleType("config")
+    config.MQTT_HOST, config.BATTERY = "station", battery
+    for name, mod in (("machine", machine), ("network", types.ModuleType("network")), ("config", config)):
+        monkeypatch.setitem(sys.modules, name, mod)
+    for name in ("main", "webui"):
+        monkeypatch.delitem(sys.modules, name, raising=False)
+    main = importlib.import_module("main")
+    webui = importlib.import_module("webui")
+    assert {c[0] for c in webui.CHOICES["BATTERY"]} == set(main.CURVES)   # none without a percentage
+    curve = main.CURVES[battery]
+    assert list(curve) == sorted(curve) and curve[0][1] == 0 and curve[-1][1] == 100
+    assert curve[-1][0] < 5.5   # VSYS limit
+    assert (main.LOW_BATTERY_V, main.CUTOFF_V) == (low, cutoff)
+    if low:
+        assert main.RESUME_BATTERY_V == resume and cutoff < low < resume
 
 
 # ---- web page ------------------------------------------------------------------------------------

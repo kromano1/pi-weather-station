@@ -37,15 +37,17 @@ def cfg(name, default):
 
 INTERVAL = min(3600, max(60, int(cfg("INTERVAL", 300))))   # deep sleep tops out at ~71 min
 
-_LOW_DEFAULTS = {"liion": (3.30, 3.50), "aa2": (None, None)}
+# Rechargeable cells are damaged by running flat, so they have low-battery levels.
+# Disposable AAs aren't: they run until they're empty.
+_LOW_DEFAULTS = {"liion": (3.30, 3.50), "lifepo4": (3.05, 3.20), "nimh3": (3.45, 3.75)}
 _low_def = _LOW_DEFAULTS.get(cfg("BATTERY", "liion"), (None, None))
 LOW_BATTERY_V = cfg("LOW_BATTERY_V", _low_def[0])
 RESUME_BATTERY_V = cfg("RESUME_BATTERY_V", _low_def[1] if _low_def[1] else (LOW_BATTERY_V or 0) + 0.2)
 LOW_BATTERY_SLEEP = min(3600, max(INTERVAL, int(cfg("LOW_BATTERY_SLEEP", 3600))))
-# Below CUTOFF_V everything stops (no sensor, Wi-Fi or page) to keep a Li-ion cell
+# Below CUTOFF_V everything stops (no sensor, Wi-Fi or page) to keep a rechargeable cell
 # from being run flat: the node only wakes to check the voltage. It resumes at
-# RESUME_BATTERY_V. Two AAs can't be damaged that way, so they have no cutoff.
-_CUTOFF_DEFAULTS = {"liion": 3.00}
+# RESUME_BATTERY_V. Disposable AAs can't be damaged that way, so they have no cutoff.
+_CUTOFF_DEFAULTS = {"liion": 3.00, "lifepo4": 2.80, "nimh3": 3.00}
 CUTOFF_V = cfg("CUTOFF_V", _CUTOFF_DEFAULTS.get(cfg("BATTERY", "liion")))
 CUTOFF_SLEEP = 3600   # deep sleep on the Pico tops out at about 71 minutes
 DEBUG = cfg("DEBUG", False)
@@ -111,9 +113,14 @@ def battery_volts():
         return None
 
 
+# Approximate resting voltages. Every type must stay under VSYS's 5.5 V limit when fresh.
 CURVES = {
     "liion": ((3.30, 0), (3.50, 8), (3.65, 20), (3.75, 40), (3.85, 60), (3.95, 75), (4.10, 95), (4.20, 100)),
     "aa2": ((2.10, 0), (2.50, 5), (2.80, 20), (2.95, 45), (3.05, 70), (3.20, 90), (3.40, 100)),
+    "alk2": ((2.00, 0), (2.30, 10), (2.50, 30), (2.60, 50), (2.80, 75), (3.00, 92), (3.15, 100)),
+    "alk3": ((3.00, 0), (3.45, 10), (3.75, 30), (3.90, 50), (4.20, 75), (4.50, 92), (4.72, 100)),
+    "nimh3": ((3.00, 0), (3.45, 10), (3.60, 25), (3.75, 55), (3.90, 85), (4.05, 100)),
+    "lifepo4": ((2.80, 0), (3.00, 8), (3.15, 15), (3.20, 25), (3.25, 40), (3.28, 60), (3.31, 80), (3.34, 95), (3.40, 100)),
 }
 
 
@@ -411,7 +418,7 @@ def firmware_version():
 
 
 def battery_ok_for_updates(v):
-    """Enough charge to download an update: 20 % for either battery type (two lithium
+    """Enough charge to download an update: 20 % for any battery type (two lithium
     AAs never reach the 3.6 V a single Li-ion cell does)."""
     if v is None:
         return False

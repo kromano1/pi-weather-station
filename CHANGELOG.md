@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **More battery types on the Pico:** 2 or 3 alkaline AAs, 3 NiMH AAs and a LiFePO4 cell, as well as Li-ion and 2 lithium AAs. The rechargeable ones have their own low-battery and cutoff levels.
+- Lite wiring diagrams: the setting is `BATTERY`, not `BATTERY_TYPE`, and solar option A now shows the 1N5817 diode. The guide explains pin 39 (where to solder) and GP29 (the setting).
+
 ## 2.0.10
 
 - **Li-ion cell protection:** below 3.30 V the Pico now still *sends* one reading an hour (it only logged them, so the dashboard went blank), and below 3.00 V (`CUTOFF_V`) it stops everything, with no readings, Wi-Fi or page, until the cell is back to 3.50 V. The three levels can be set from the station's Pico settings. AA batteries have no cutoff.

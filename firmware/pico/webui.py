@@ -71,13 +71,13 @@ SECTIONS = (
         ("TEMP_OFFSET", "float", "Temperature offset (°C)", 0.0, "Added to every reading"),
     )),
     ("Battery", (
-        ("BATTERY", "choice", "Battery", "liion", ""),
+        ("BATTERY", "choice", "Battery", "liion", "Two sets in parallel, a diode each: pick the single set. Never over 5.5 V"),
         ("BATTERY_PIN", "choice", "Battery pin", 29, ""),
         ("BATTERY_DIVIDER", "float", "Divider ratio", 2.0, "Pins 26-28 only: (top + bottom) / bottom"),
         ("BATTERY_OFFSET", "float", "Voltage offset (V)", 0.0, "To match a multimeter"),
         ("LOW_BATTERY_V", "auto", "Low-battery mode below (V)", None, "Blank: the default for the battery; off: never"),
         ("RESUME_BATTERY_V", "auto", "Back to normal at (V)", None, "Blank: the default"),
-        ("CUTOFF_V", "auto", "Stop everything below (V)", None, "Protects the cell: no readings or Wi-Fi until it's back to normal. Blank: 3.00 for Li-ion, off for AA"),
+        ("CUTOFF_V", "auto", "Stop everything below (V)", None, "Protects the cell: no readings or Wi-Fi until it's back to normal. Blank: 3.00 for Li-ion and NiMH, 2.80 for LiFePO4, off for disposable AA"),
         ("LOW_BATTERY_SLEEP", "int", "Seconds between readings in low-battery mode", 3600, ""),
     )),
     ("Updates & Access", (
@@ -93,7 +93,9 @@ SECTIONS = (
 
 CHOICES = {
     "SENSOR_ADDRESS": ((None, "Find it (0x77, then 0x76)"), (0x77, "0x77"), (0x76, "0x76")),
-    "BATTERY": (("liion", "Li-ion cell (solar build)"), ("aa2", "2 x lithium AA")),
+    "BATTERY": (("liion", "Li-ion / LiPo cell, 3.7 V (solar build)"), ("lifepo4", "LiFePO4 cell, 3.2 V"),
+                ("aa2", "2 x lithium AA"), ("alk2", "2 x alkaline AA"), ("alk3", "3 x alkaline AA"),
+                ("nimh3", "3 x rechargeable NiMH AA")),
     "BATTERY_PIN": ((29, "29: VSYS (AA build, solar option A)"), (26, "26: own divider (solar option B)"),
                     (27, "27: own divider"), (28, "28: own divider")),
 }

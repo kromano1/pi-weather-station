@@ -91,6 +91,8 @@ These are estimates. Your Wi-Fi signal and interval change them, so watch the ba
 
 ![Lite wiring: solar](../images/wiring-lite-solar.png)
 
+**Pin numbers.** "Pin 39" is the physical pin on the edge of the board: that's where you solder. "GP29" (`BATTERY_PIN = 29` in the settings) is the chip's own number for an input. GP29 is already connected to VSYS (pin 39) inside the Pico to measure the battery, so no wire goes to it: solder the battery to pin 39 and leave the setting at 29. Physical pin 29 is a different pin (GP22).
+
 **Sensor (both versions).** The BME688 sits in the shield. Its cable drops through the hole in the lite-base, through the open pod, and into the box through a cable gland.
 
 | BME688 (STEMMA QT wire) | Pico 2 W pin |
@@ -120,7 +122,20 @@ Readings a chip doesn't make are simply blank on the dashboard and display (and 
 
 Without the diode, **take the batteries out before plugging in USB**: the USB supply would otherwise push current into the non-rechargeable cells. With the diode, set `BATTERY_OFFSET = 0.25` in config.py to make up for its voltage drop.
 
-**Solar version.** There are two ways to wire it. The first keeps the light's own charger board and needs no extra parts; the second replaces it with the bq25185.
+<a id="other-batteries"></a>**Other batteries.** Wire them the same way, through the diode, and pick the type on the Pico's page (or `BATTERY` in config.py). The battery percentage is approximate for all of them.
+
+| Battery | `BATTERY` | Notes |
+|---|---|---|
+| 2 × lithium AA | `"aa2"` | Best for cold weather |
+| 2 × alkaline AA | `"alk2"` | Fades early in the cold; can leak, so take them out when flat |
+| 3 × alkaline AA | `"alk3"` | More margin than two |
+| 3 × NiMH AA (rechargeable) | `"nimh3"` | Charge them in a NiMH charger, not in the station. One reading an hour below 3.45 V, stops below 3.00 V |
+| Li-ion / LiPo cell, 3.7 V | `"liion"` | The solar build |
+| LiFePO4 cell, 3.2 V | `"lifepo4"` | Needs a LiFePO4 charger: **not** the light's board or a bq25185 set for Li-ion. One reading an hour below 3.05 V, stops below 2.80 V |
+
+> **Never put more than 5.5 V on VSYS.** Don't use 4 AAs in series, or 3 *lithium* AAs (about 5.4 V fresh, too close to the limit). For longer life, wire two identical sets in parallel, each through its own 1N5817, and pick the type of one set. Never connect a solar panel to AAs: it needs a rechargeable cell and the right charger.
+
+**Solar version.** There are two ways to wire it. The first keeps the light's own charger board and needs only a diode; the second replaces it with the bq25185.
 
 **Solar, option A: keep the light's charger (simplest).** The light's board already charges the 18650 from the panel. What it can't do is power the Pico: its output only switches on at dusk, for the lamp. So leave the board charging the cell, and take the Pico's power straight from the battery holder instead.
 
@@ -210,7 +225,7 @@ Keep the Pi Zero somewhere with good Wi-Fi. The Pico has to reach it, and you'll
 1. Hold **BOOTSEL**, plug the Pico 2 W into USB and copy the **MicroPython** firmware for the Pico 2 W (`RPI_PICO2_W`, version 1.24 or newer) from [micropython.org](https://micropython.org/download/RPI_PICO2_W/) onto the drive that appears.
 2. Get the firmware: `lite-firmware.zip` from the [Releases page](https://github.com/kromano1/pi-weather-station/releases/latest), or the [firmware/pico](../../firmware/pico) folder. Copy `config_example.py` to `config.py` and fill in only:
    - your Wi-Fi network and password: 2.4 GHz only (`WIFI_COUNTRY` is `"US"`; change it outside the US)
-   - `BATTERY = "aa2"` for two AAs, or `"liion"` for solar
+   - `BATTERY = "aa2"` for two lithium AAs, or `"liion"` for solar ([other batteries](#other-batteries))
 3. Copy the firmware files, `version.txt` and `config.py` onto the Pico, with Thonny or mpremote:
    ```bash
    cd lite-firmware-2.0.10          # or firmware/pico in the repo
