@@ -153,7 +153,7 @@ def pico_core(d, power_note, box_x=560):
     d.region(box_x, 180, 1380 - box_x, 900, "IP65 junction box (about 100 × 68 × 50 mm)")
     d.box(640, 250, 420, 760, "board", "Pico 2 W", ("MicroPython", "deep-sleeps on battery"))
     left = {"VSYS · 39": 380, "GND · 38": 440}
-    right = {"3V3 OUT · 36": 380, "GND · 38": 440, "GP4 (SDA) · 6": 500, "GP5 (SCL) · 7": 560}
+    right = {"GP6 (power) · 9": 380, "GND · 38": 440, "GP4 (SDA) · 6": 500, "GP5 (SCL) · 7": 560}
     for l, y in left.items():
         d.pin(640, y, l, "l")
     for l, y in right.items():

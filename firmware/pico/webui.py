@@ -69,9 +69,9 @@ SECTIONS = (
         ("SENSOR_ADDRESS", "choice", "Sensor address", None, ""),
         ("GAS", "bool", "Read the gas sensor (BME688 / BME680)", True, ""),
         ("TEMP_OFFSET", "float", "Temperature offset (°C)", 0.0, "Added to every reading"),
-        ("SENSOR_POWER_PIN", "choice", "Sensor power", None,
-         "Switched: the sensor's VIN (red) wire goes to that pin, and the sensor, its power LED "
-         "included, is off between readings. Move the wire first"),
+        ("SENSOR_POWER_PIN", "choice", "Sensor power", 6,
+         "Where the sensor's VIN (red) wire goes. On a GP pin the sensor, its power LED included, "
+         "is off between readings; wired to 3V3 OUT it stays on"),
     )),
     ("Battery", (
         ("BATTERY", "choice", "Battery", "liion", ""),
@@ -96,9 +96,9 @@ SECTIONS = (
 
 CHOICES = {
     "SENSOR_ADDRESS": ((None, "Find it (0x77, then 0x76)"), (0x77, "0x77"), (0x76, "0x76")),
-    "SENSOR_POWER_PIN": ((None, "Always on: VIN to 3V3 OUT (pin 36)"), (6, "Switched: VIN to GP6 (pin 9)"),
+    "SENSOR_POWER_PIN": ((6, "Switched: VIN to GP6 (pin 9)"),     # first: also what an old None means
                          (7, "Switched: VIN to GP7 (pin 10)"), (8, "Switched: VIN to GP8 (pin 11)"),
-                         (9, "Switched: VIN to GP9 (pin 12)")),
+                         (9, "Switched: VIN to GP9 (pin 12)"), (0, "Always on: VIN to 3V3 OUT (pin 36)")),
     "BATTERY": (("liion", "Li-ion cell (solar build)"), ("aa2", "2 x lithium AA"),
                 ("alk3", "3 x alkaline AA (or 6 in two packs)"), ("alk2", "2 x alkaline AA (not below freezing)"),
                 ("nimh3", "3 x NiMH AA (or 6 in two packs)"), ("lifepo4", "LiFePO4 cell, 3.2 V (needs its own charger)")),

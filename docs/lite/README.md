@@ -100,7 +100,7 @@ These are estimates. Your Wi-Fi signal and interval change them, so watch the ba
 | 3 × NiMH AA (2000 mAh), every 5 min | about 4–5 weeks a charge |
 | Solar + 2000 mAh 18650 | indefinitely with a sunny spot; the full cell alone lasts about a month of total darkness |
 
-Most sensor breakouts have a green power LED that stays lit through every sleep, and it can use more than the sleeping Pico. To stop it, power the sensor from a pin ([switched sensor power](#switched-power)), or cut the LED jumper on the back of the board if it has one (labelled LED).
+These assume the sensor is powered from GP6, as in the wiring below, so that it and its green power LED are off while the Pico sleeps. Wired to 3V3 OUT instead, the LED stays lit through every sleep and can use more than the sleeping Pico.
 
 ## 2. Wiring
 
@@ -116,17 +116,16 @@ Most sensor breakouts have a green power LED that stays lit through every sleep,
 
 | BME688 (STEMMA QT wire) | Pico 2 W pin |
 |---|---|
-| VIN (red) | 3V3 OUT, pin 36 |
+| VIN (red) | GP6, pin 9 ([switched power](#switched-power)) |
 | GND (black) | GND, pin 38 |
 | SDA (blue) | GP4, pin 6 |
 | SCL (yellow) | GP5, pin 7 |
 
-<a id="switched-power"></a>**Switched sensor power (optional, saves battery).** Wired as above, the sensor board is always on: its green power LED and its regulator run through every sleep. To power it only while the Pico takes a reading:
+<a id="switched-power"></a>**Switched sensor power.** GP6 powers the sensor only while the Pico takes a reading: on for a fraction of a second each wake, then off again, its green power LED and regulator included. Temperature, humidity and pressure read the same as with constant power; the BME688's gas reading may be a little noisier, because the sensor doesn't stay warm between readings.
 
-1. Move the red VIN wire from 3V3 OUT (pin 36) to **GP6, pin 9** (GP7, GP8 or GP9 work too).
-2. On the Pico's page, under **Readings**, set **Sensor power** to the pin you used, or set `SENSOR_POWER_PIN = 6` in `config.py`, and save.
-
-The Pico then switches the sensor on for a fraction of a second each wake, takes the reading, and switches it off again, LED included, before it sleeps. Temperature, humidity and pressure read the same; the BME688's gas reading may be a little noisier, because the sensor no longer stays warm between readings. Move the wire first: with the setting on and VIN still on 3V3 the sensor stays on, which is harmless, but with VIN on the pin and the setting off, the Pico finds no sensor (the dashboard then says the node is running but its sensor isn't answering). This needs Pico firmware 2.0.11 or later.
+- **There's nothing to set** with VIN on GP6. For GP7, GP8 or GP9 instead, pick the pin under **Readings → Sensor power** on the Pico's page (`SENSOR_POWER_PIN` in `config.py`).
+- **Built before firmware 2.0.16, with VIN on 3V3 OUT (pin 36)?** It keeps working, with the LED always on. To save the battery, update the Pico to 2.0.16 or later first, then unplug USB and the battery and move the red wire to GP6. Nothing needs changing on its settings page.
+- **To keep the sensor always on,** wire VIN to 3V3 OUT and set **Sensor power** to *Always on*.
 
 <a id="other-sensors"></a>**Other sensors.** The node also works with a **BME680**, **BME280** or **BMP280** breakout, wired the same way (any board with a STEMMA QT / Qwiic socket takes the same cable; on others use the VIN/3V3, GND, SDA and SCL pins). It finds the sensor at 0x77 or 0x76 and works out which chip it is, so there's nothing to set. What you get:
 

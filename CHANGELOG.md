@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Lite Pico: **switched sensor power is now the default**, so the sensor's green power LED no longer drains the battery between readings. New builds wire the sensor's VIN to GP6 (pin 9), with nothing to set. An existing Pico with VIN on 3V3 OUT keeps working as before after the update; move that one wire to GP6 to save the battery. Settings saved with the old default count as GP6 too; "Always on" is still there to choose.
+
 ## 2.0.15
 
 - **One Settings item in the menu**, on stations and display Pis, with labelled tabs for everything that was spread over the menu: Display, Customize, Pico, Exports, Updates and Account. Old bookmarks still work.

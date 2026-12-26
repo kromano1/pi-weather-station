@@ -592,8 +592,36 @@ def test_sensor_power_goes_off_even_when_the_reading_fails(fw, monkeypatch):
     assert fw.pin_calls[-1] == (6, 1, 0)
 
 
-@pytest.mark.parametrize("pin", [None, 4, 22, 29, "6"])
-def test_sensor_stays_on_3v3_unless_a_spare_pin_is_set(fw, monkeypatch, pin):
+@pytest.mark.parametrize("setting", ["unset", None, 6])
+def test_sensor_power_is_switched_on_gp6_by_default(fw, monkeypatch, setting):
+    """None is what earlier versions saved as the default, so it can't mean "off": the
+    owner would move the wire and the sensor would never get power."""
+    config = sys.modules["config"]
+    if setting == "unset":
+        monkeypatch.delattr(config, "SENSOR_POWER_PIN", raising=False)
+    else:
+        config.SENSOR_POWER_PIN = setting
+    monkeypatch.setattr(fw.main.time, "sleep_ms", lambda ms: None)
+    monkeypatch.setattr(fw.main, "_read_sensor", lambda: {"temp_c": 1.0})
+    fw.real_read_sensor()
+    assert [c for c in fw.pin_calls if c[1] == 1] == [(6, 1, 1), (6, 1, 0)]      # on, then off
+
+
+def test_the_page_and_example_agree_on_the_default(fw):
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("real_webui", FIRMWARE / "webui.py")
+    webui = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(webui)
+    default = next(f[3] for f in webui.fields() if f[0] == "SENSOR_POWER_PIN")
+    choices = [v for v, _ in webui.CHOICES["SENSOR_POWER_PIN"]]
+    example = {}
+    exec((FIRMWARE / "config_example.py").read_text(), example)
+    assert default == choices[0] == example["SENSOR_POWER_PIN"] == fw.main.SENSOR_POWER_PINS[0] == 6
+    assert choices == [*fw.main.SENSOR_POWER_PINS, 0]
+
+
+@pytest.mark.parametrize("pin", [0, 4, 22, 29, "6"])
+def test_sensor_stays_always_on_when_asked_or_mistyped(fw, monkeypatch, pin):
     sys.modules["config"].SENSOR_POWER_PIN = pin
     monkeypatch.setattr(fw.main, "_read_sensor", lambda: {"temp_c": 1.0})
     fw.real_read_sensor()

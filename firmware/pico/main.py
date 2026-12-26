@@ -172,10 +172,14 @@ SENSOR_POWER_PINS = (6, 7, 8, 9)   # spare pins that can power the sensor board
 
 def sensor_power_pin():
     """The GPIO powering the sensor board (its VIN wired there instead of to 3V3 OUT),
-    or None when it's always on. Only the spare pins are accepted, so a typo can't
-    drive the I2C, battery or maintenance pins."""
+    or None when it's always on. GP6 unless set otherwise: a board still wired to 3V3 OUT
+    works too, it just stays on. None is what 2.0.11 to 2.0.15 saved as the default, so
+    it means GP6 as well; 0 is "always on". Only the spare pins are accepted, so a typo
+    can't drive the I2C, battery or maintenance pins."""
     pin = cfg("SENSOR_POWER_PIN", None)
     if pin is None:
+        return SENSOR_POWER_PINS[0]
+    if pin == 0:
         return None
     if pin not in SENSOR_POWER_PINS:
         log("SENSOR_POWER_PIN %r ignored: use one of" % (pin,), SENSOR_POWER_PINS)
