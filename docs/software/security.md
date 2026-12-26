@@ -4,7 +4,7 @@
 
 Designed for a home or lab network. Details are in [SECURITY.md](../../SECURITY.md). In summary:
 
-- **HTTPS only** (TLS 1.2+), with a private CA or your own certificate. The key is root-only and passed to the service through systemd credentials.
+- **HTTPS only** (TLS 1.2+); port 80 does nothing but send browsers on to the HTTPS page. It uses a private CA or your own certificate. The key is root-only and passed to the service through systemd credentials.
 - **Login required** for every page and API call. Passwords are hashed with scrypt; failed logins lock an address out for 15 minutes after 5 attempts.
 - **Sessions:** `__Host-` cookie with `Secure`, `HttpOnly` and `SameSite=Strict`, 12-hour expiry, new session at login, and all sessions are signed out when the password changes.
 - **CSRF tokens** on every form; strict **Content-Security-Policy** (no inline scripts, no third-party resources; Chart.js is bundled).

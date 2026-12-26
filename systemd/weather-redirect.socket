@@ -1,0 +1,9 @@
+[Unit]
+Description=Weather station: port 80, for browsers that are given http://
+
+[Socket]
+# IPv4, like the HTTPS page.
+ListenStream=0.0.0.0:80
+
+[Install]
+WantedBy=sockets.target

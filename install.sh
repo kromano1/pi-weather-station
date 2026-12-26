@@ -297,6 +297,13 @@ web_url() {
   if [[ $WEB_PORT == 443 ]]; then printf 'https://%s' "$1"; else printf 'https://%s:%s' "$1" "$WEB_PORT"; fi
 }
 
+# Whether http:// (port 80) should lead to the HTTPS page: yes, unless HTTP_REDIRECT=0 is in
+# weather.conf, the page is for this Pi only (a reverse proxy in front has port 80 itself),
+# or HTTPS is on port 80.
+redirect_wanted() {
+  [[ $(old HTTP_REDIRECT 1) != 0 && ${WEB_BIND:-0.0.0.0} != 127.0.0.1 && ${WEB_PORT:-443} != 80 ]]
+}
+
 # The HTTPS web page: the dashboard on a station, the settings page on a display Pi.
 ask_web() {
   local title=$1 what=$2
@@ -686,6 +693,7 @@ write_config() {
       echo "STATE_DIR=$STATE_DIR"
       echo "WEB_BIND=$WEB_BIND"
       echo "WEB_PORT=$WEB_PORT"
+      echo "HTTP_REDIRECT=$(old HTTP_REDIRECT 1)"
       echo "SESSION_HOURS=12"
       echo "LOCAL_DISPLAY=${LOCAL_DISPLAY:-0}"
     fi
@@ -694,6 +702,7 @@ write_config() {
       echo "STATE_DIR=$STATE_DIR"
       echo "WEB_BIND=$WEB_BIND"
       echo "WEB_PORT=$WEB_PORT"
+      echo "HTTP_REDIRECT=$(old HTTP_REDIRECT 1)"
       echo "SESSION_HOURS=12"
     fi
     if [[ $ROLE == display || ${LOCAL_DISPLAY:-0} == 1 ]]; then
@@ -907,6 +916,41 @@ open_pico_ota_port() {
   done < <(ufw status 2>/dev/null | awk '$1 == "8883/tcp" && $2 == "ALLOW" {print $3}' | sort -u)
 }
 
+# http:// to https://. systemd holds port 80 and starts the small redirect program when
+# a browser connects. Another program may have port 80 already: leave it alone.
+setup_redirect() {
+  local by
+  systemctl disable --now weather-redirect.socket >/dev/null 2>&1 || true
+  systemctl stop weather-redirect.service >/dev/null 2>&1 || true   # it may have the old port
+  install -m 0644 "$SRC_DIR/systemd/weather-redirect.socket" "$SRC_DIR/systemd/weather-redirect.service" \
+    /etc/systemd/system/
+  systemctl daemon-reload
+  redirect_wanted || return 0
+  # Ask for the state: "enable --now" can report success when the port was taken.
+  systemctl enable --now weather-redirect.socket >/dev/null 2>&1 || true
+  if systemctl is-active --quiet weather-redirect.socket; then
+    info "http:// addresses (port 80) lead to the HTTPS page"
+  else
+    systemctl disable weather-redirect.socket >/dev/null 2>&1 || true
+    systemctl reset-failed weather-redirect.socket >/dev/null 2>&1 || true
+    by=$(ss -H -ltnp 'sport = :80' 2>/dev/null | grep -o '"[^"]*"' | head -n1 | tr -d '"' || true)
+    warn "Port 80 is used by ${by:-another program}, so http:// won't lead to the page. Use $(web_url "$(hostname -s).local")"
+  fi
+}
+
+# With the firewall on, let the networks that may reach the HTTPS page reach port 80 too.
+# Only while the redirect has that port, so no other program's page is opened up.
+open_redirect_port() {
+  command -v ufw >/dev/null 2>&1 || return 0
+  [[ $(ufw status 2>/dev/null) == "Status: active"* ]] || return 0
+  systemctl is-active --quiet weather-redirect.socket || return 0
+  local src
+  while read -r src; do
+    ufw allow from "$src" to any port 80 proto tcp >/dev/null && info "Firewall: http redirect (port 80) allowed from $src"
+  done < <(ufw status 2>/dev/null | awk -v p="$WEB_PORT/tcp" \
+    '$1 == p && $2 == "ALLOW" {print ($3 == "Anywhere" ? "any" : $3)}' | sort -u)
+}
+
 setup_cooling() {
   [[ ${COOLING:-n} == y ]] || return 0
   local cfg=/boot/firmware/config.txt
@@ -1016,7 +1060,7 @@ install_units() {
   # The web service may not bind privileged ports. A port below 1024 (e.g. 443) gets
   # just that one capability, through a drop-in; any other port removes it again.
   local dropin=/etc/systemd/system/weather-web.service.d/low-port.conf
-  if (( 10#${WEB_PORT:-8443} < 1024 )); then
+  if (( 10#$WEB_PORT < 1024 )); then
     info "Port $WEB_PORT is below 1024: letting weather-web bind it (CAP_NET_BIND_SERVICE only)"
     install -d -m 0755 "$(dirname "$dropin")"
     printf '[Service]\nAmbientCapabilities=CAP_NET_BIND_SERVICE\nCapabilityBoundingSet=CAP_NET_BIND_SERVICE\n' > "$dropin"
@@ -1048,6 +1092,7 @@ install_units() {
     systemctl restart "$u"
     info "$u: $(systemctl is-active "$u" 2>/dev/null || true)"
   done
+  setup_redirect
   if [[ " ${units[*]} " == *" weather-web "* ]]; then
     sleep 5
     if ! systemctl is-active --quiet weather-web; then
@@ -1151,7 +1196,8 @@ upgrade() {
   LOCAL_DISPLAY=$(old LOCAL_DISPLAY 0)
   MQTT_MODE=$(old MQTT_MODE)
   SENSOR_SOURCE=$(old SENSOR_SOURCE local)
-  WEB_PORT=$(old WEB_PORT 8443)
+  WEB_PORT=$(old WEB_PORT 8443)       # an existing install keeps its port
+  WEB_BIND=$(old WEB_BIND 0.0.0.0)
   DISPLAY_TYPE=$(old DISPLAY_TYPE rainbowhat)
   KIOSK_USER=$(old KIOSK_USER "${SUDO_USER:-pi}")
   local from
@@ -1178,6 +1224,7 @@ upgrade() {
     systemctl restart mosquitto && info "Broker permissions updated (indoor readings)"
   fi
   open_pico_ota_port
+  open_redirect_port
   setup_kiosk
   install_done
   local mins=$(( (SECONDS - INSTALL_START + 30) / 60 ))
@@ -1265,6 +1312,7 @@ main() {
   write_config
   set_web_password
   install_units
+  open_redirect_port
   setup_kiosk
   install_done
   summary

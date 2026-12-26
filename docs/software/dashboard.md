@@ -2,7 +2,7 @@
 
 <sub>[Docs](../README.md) › Software › Dashboard</sub>
 
-Open `https://<station>.local` and sign in (add `:8443`, or your own port, if the station was set up with one).
+Open `https://<station>.local` and sign in (add `:8443`, or your own port, if the station was set up with one). Plain `http://<station>.local` works too: it leads to the `https://` page, whatever its port.
 
 ![Dashboard](../images/dashboard.png)
 

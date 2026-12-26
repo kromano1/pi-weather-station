@@ -168,6 +168,8 @@ sudo weatherctl uninstall         Remove (add --purge to delete data and setting
 
 Settings live in `/etc/weather/weather.conf`; change them with `weatherctl reconfigure`.
 
+Port 80 (`http://`) only leads browsers to the HTTPS page. If another program already uses port 80, the installer says so and leaves it alone. To turn the redirect off, add `HTTP_REDIRECT=0` to `/etc/weather/weather.conf` and run `sudo weatherctl reconfigure`.
+
 ## Troubleshooting
 
 **Wi-Fi power saving.** On a Pi with Wi-Fi the installer turns power saving off (`/etc/NetworkManager/conf.d/weather-wifi-powersave-off.conf`), because with it on a Pi Zero can vanish from the network for minutes at a time. To do it by hand on an older install:
@@ -184,7 +186,7 @@ iw wlan0 get power_save      # Power save: off
 |---|---|
 | `ssh: Could not resolve hostname` | Use the Pi's IP address from your router |
 | The checksum doesn't say OK | Download the file again; don't run a file that fails the check |
-| Dashboard won't load | `sudo weatherctl status` on the station; the dashboard is `https://`, not `http://`. Stations set up before 2.0.13 usually use port 8443: add `:8443` to the address, or change the port with `sudo weatherctl reconfigure` |
+| Dashboard won't load | `sudo weatherctl status` on the station; the dashboard is `https://` (an `http://` address leads there by itself). Stations set up before 2.0.13 usually use port 8443: add `:8443` to the address, or change the port with `sudo weatherctl reconfigure` |
 | No readings on the dashboard | `sudo weatherctl logs publisher`; check the sensor wiring (`i2cdetect -y 1` should show 0x77 and 0x48) |
 | Display shows nothing | On the Pi Zero, `sudo weatherctl logs display`: usually the broker address, password or CA file |
 | A Pi Zero drops off the network (no ping or SSH) but is still running | Wi-Fi power saving. The installer turns it off; on a Pi installed before that, run `iw wlan0 get power_save` and see the note below |

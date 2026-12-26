@@ -16,7 +16,7 @@ The station is meant for a home or lab network. The design assumes:
 
 | Area | Measure |
 |---|---|
-| Transport | HTTPS only, TLS 1.2+; MQTT TLS on 8883; plain MQTT bound to 127.0.0.1 only |
+| Transport | HTTPS only, TLS 1.2+; port 80 only answers with a redirect to HTTPS, from a separate program with its own throwaway user, no network of its own and no access to readings or settings; MQTT TLS on 8883; plain MQTT bound to 127.0.0.1 only |
 | Certificates | Local EC P-256 CA (10 years) and server certificate (825 days, renewed automatically in its last 60 days, or with `weatherctl renew-cert`); private keys mode 0600, root-owned |
 | Authentication | Single admin account; scrypt hashes (Werkzeug); constant-time comparisons; no username enumeration via timing |
 | Brute force | 5 failures per address in 15 minutes trigger a 15-minute lockout |

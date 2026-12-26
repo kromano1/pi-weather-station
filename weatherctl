@@ -64,6 +64,11 @@ else:
     print("No readings stored yet.")
 PY
   fi
+  if systemctl is-active --quiet weather-redirect.socket; then
+    echo "http:// (port 80): leads to the HTTPS page"
+  else
+    echo "http:// (port 80): not redirected"
+  fi
   if [[ -f $TLS_DIR/server.crt ]]; then
     printf 'Certificate expires: '; openssl x509 -in "$TLS_DIR/server.crt" -noout -enddate | cut -d= -f2
   fi
@@ -90,6 +95,7 @@ cmd_restart() {
   local -a list
   read -r -a list <<< "$(units)"
   systemctl restart "${list[@]}"
+  systemctl stop weather-redirect.service 2>/dev/null || true   # starts again, with the current port, on the next visit
   echo "Restarted: ${list[*]}"
 }
 
@@ -185,7 +191,8 @@ cmd_uninstall() {
   read -r -p "Remove Pi Weather Station$([[ $purge == y ]] && echo ', including all data and settings')? [y/N]: " ans
   [[ ${ans,,} == y ]] || { echo "Cancelled."; exit 0; }
   for u in weather-publisher weather-lite weather-web weather-uploader weather-forecast weather-display weather-nas-export.timer \
-           weather-nas-export weather-update.path weather-update weather-cert.timer weather-cert mnt-weathernas.automount mnt-weathernas.mount; do
+           weather-nas-export weather-update.path weather-update weather-cert.timer weather-cert \
+           weather-redirect.socket weather-redirect mnt-weathernas.automount mnt-weathernas.mount; do
     systemctl disable --now "$u" 2>/dev/null || true
     if [[ $u == *.* ]]; then rm -f "/etc/systemd/system/$u"; else rm -f "/etc/systemd/system/$u.service"; fi
   done

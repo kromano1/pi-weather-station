@@ -1,0 +1,39 @@
+[Unit]
+Description=Weather station: send http:// visitors to the HTTPS page
+Requires=weather-redirect.socket
+After=weather-redirect.socket
+
+[Service]
+# Started by weather-redirect.socket when a browser connects; stops when it's quiet.
+Type=simple
+EnvironmentFile=/etc/weather/weather.conf
+ExecStart=/opt/weather/venv/bin/weather-redirect
+# A user of its own that exists only while it runs: no access to readings or settings.
+DynamicUser=yes
+MemoryMax=64M
+TasksMax=32
+
+# Hardening. It's handed the open port, so it can't open connections of its own.
+PrivateNetwork=yes
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+CapabilityBoundingSet=
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged
+RestrictAddressFamilies=AF_UNIX AF_INET

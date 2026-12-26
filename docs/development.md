@@ -14,6 +14,7 @@ ADS1115 ┴─> weather-publisher (every 60 s) ──┤
 |---|---|---|
 | `weather-publisher` | Station | Samples wind every second; every interval stores average/gust and BME688 readings, publishes JSON |
 | `weather-web` | Station, display | Dashboard and JSON API (`/api/latest`, `/api/history?range=24h`, `/api/export.csv`); on a display-only Pi, just the Display settings page |
+| `weather-redirect.socket` | Station, display | Holds port 80 and starts `weather-redirect` when a browser uses an `http://` address: it answers with a redirect to the HTTPS page and stops after 5 quiet minutes |
 | `weather-display` | Display | Subscribes to the topic and drives the screen: the Rainbow HAT (`display.py`), or e-paper, OLED or LCD (`panels.py`); for a touchscreen/HDMI it only feeds the `/kiosk` page. Writes `/run/weather-display/display_status.json` (in memory) for the settings page and kiosk |
 | `weather-uploader` | Station | Sends readings to the enabled weather networks and home-lab tools |
 | `weather-forecast` | Station | Fetches the NWS forecast and alerts every few minutes (when turned on) |
