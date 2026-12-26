@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 2.0.13
+
 - **The web page's default port is now 443** for new installs, so its address needs no port number (`https://weather.local`). Existing installs keep the port they have; change it with `sudo weatherctl reconfigure`.
 - **`http://` addresses now lead to the HTTPS page**, on stations and display Pis, so typing just `weather.local` works. Upgrades turn it on too, and allow port 80 from the same networks if the ufw firewall is on. Another program that already uses port 80 is left alone. To turn it off, put `HTTP_REDIRECT=0` in `/etc/weather/weather.conf` and run `sudo weatherctl reconfigure`.
 - Indoor display: the temperature correction has no limit any more; it stopped at ±27 °F (±15 °C).
