@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 2.0.15
+
 - **One Settings item in the menu**, on stations and display Pis, with labelled tabs for everything that was spread over the menu: Display, Customize, Pico, Exports, Updates and Account. Old bookmarks still work.
 - **Updates have their own tab**, with the result (successful, failed, or installed with a problem) and the full log, live while it runs, even while the web page restarts. An update now counts as successful only after checking that the services stay running.
 - **The Pico's updates have a result and a log too**: staged, checked in, each file sent, and whether the Pico is running the new version or went back to the old one. It also says when a version won't be installed because the Pico only takes newer ones.

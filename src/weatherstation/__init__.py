@@ -1,3 +1,3 @@
 """Raspberry Pi weather station."""
 
-__version__ = "2.0.14"
+__version__ = "2.0.15"
