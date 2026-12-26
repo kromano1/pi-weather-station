@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Lite Pico: **Keep Web UI on while battery-powered** (and DEBUG) did nothing at the default 10 minutes, because its timeout ran alongside the 10 minutes the page is always up after a start. The timeout is now added to them.
+- Lite Pico: **big battery saving.** Every wake from deep sleep counted as a fresh start, so Wi-Fi and the page came on for another 10 minutes each time. MicroPython on the Pico can't report a deep-sleep wake, so the node now marks it itself. If your battery life was far below the estimates, this was why.
+- Lite Pico: time on USB no longer uses up the battery timers, so the page no longer goes down shortly after USB is unplugged.
+
 ## 2.0.12
 
 - Lite Pico: cheaper AA options. New battery types **3 × alkaline** (`alk3`, also 6 in two packs), **3 × NiMH** (`nimh3`, with a 3.0 V cutoff so the cells aren't run flat) and **2 × alkaline** (`alk2`, for places that stay above freezing), each with its own battery percentage and low-battery levels. Choose it under **Battery** on the Pico's page. The station's Pico settings accept low-battery voltages from 1.5 V. The Lite guide lists the options, shows how to wire six AAs as two packs, and warns against the 4-, 6- and 8-cell holders (6–12 V; VSYS takes 5.5 V at most).

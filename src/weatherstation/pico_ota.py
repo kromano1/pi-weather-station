@@ -363,7 +363,7 @@ SETTINGS = {
     "LOW_BATTERY_SLEEP": ("int", 60, 3600, "Seconds between readings in low-battery mode"),
     "BATTERY_OFFSET": ("float", -1, 1, "Battery voltage offset (V)"),
     "WEBUI_ALWAYS_ON": ("bool", None, None, "Keep the Pico's page on while on battery"),
-    "WEBUI_TIMEOUT_MINUTES": ("int", 0, 1440, "…for this many minutes after it restarts (0 = unlimited)"),
+    "WEBUI_TIMEOUT_MINUTES": ("int", 0, 1440, "…for this many minutes, after the usual 10 when it starts (0 = unlimited)"),
     "DEBUG": ("bool", None, None, "Stay awake on battery (DEBUG)"),
     "DEBUG_TIMEOUT_MINUTES": ("int", 0, 1440, "Stay-awake timeout (minutes)"),
 }
