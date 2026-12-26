@@ -61,6 +61,7 @@ WEBUI_TIMEOUT_MINUTES = max(0, int(cfg("WEBUI_TIMEOUT_MINUTES", 10)))
 ON_USB = False                      # set each wake by run_once()
 
 BOOT_MS = ticks_ms()
+AWAKE_MS = BOOT_MS                  # when the battery awake timers started: boot, or USB unplugged
 LOGS = []
 STATUS = {
     "sensor": None,
@@ -264,22 +265,37 @@ def save_state(state):
         log("state not saved:", e)
 
 
-_reset_cause = getattr(machine, "reset_cause", None)
-_deepsleep_reset = getattr(machine, "DEEPSLEEP_RESET", None)
-_sleep_boot = _reset_cause is not None and _deepsleep_reset is not None and _reset_cause() == _deepsleep_reset
-_boot_state = load_state() if _sleep_boot else {}
+def woke_from_sleep():
+    """MicroPython on the Pico has no DEEPSLEEP_RESET: waking looks the same as any
+    software restart (WDT_RESET). So save_battery_elapsed() leaves an "asleep" mark just
+    before sleeping, used once here. Reconnecting the battery is a power-on: a fresh start."""
+    state = load_state()
+    if not state.pop("asleep", False):
+        return {}
+    save_state(state)
+    return state if machine.reset_cause() != machine.PWRON_RESET else {}
+
+
+_boot_state = woke_from_sleep()
 ELAPSED_BASE_MS = int(_boot_state.get("battery_elapsed_ms", 0))
 if _boot_state.get("webui_startup_done"):
     ELAPSED_BASE_MS = max(ELAPSED_BASE_MS, WEBUI_STARTUP_MS)
 
 
 def battery_elapsed_ms():
-    return ELAPSED_BASE_MS + ticks_diff(ticks_ms(), BOOT_MS)
+    return ELAPSED_BASE_MS + ticks_diff(ticks_ms(), AWAKE_MS)
+
+
+def restart_awake_timers():
+    """Time on USB doesn't count: after unplugging, the battery timers run in full."""
+    global AWAKE_MS, ELAPSED_BASE_MS
+    AWAKE_MS, ELAPSED_BASE_MS = ticks_ms(), 0
 
 
 def save_battery_elapsed(wait_ms):
     state = load_state()
     state["battery_elapsed_ms"] = battery_elapsed_ms() + wait_ms
+    state["asleep"] = True
     state.pop("webui_startup_done", None)
     save_state(state)
 
@@ -301,8 +317,14 @@ def startup_window_active():
     return battery_elapsed_ms() < WEBUI_STARTUP_MS
 
 
+def awake_timeout_ms(timeout_minutes):
+    """The timeouts start when the start-up window ends. Counted from boot, the default
+    10 minutes would be the start-up window itself and the option would do nothing."""
+    return WEBUI_STARTUP_MS + timeout_minutes * 60 * 1000
+
+
 def timed_awake_active(enabled, timeout_minutes):
-    return enabled and (timeout_minutes == 0 or battery_elapsed_ms() < timeout_minutes * 60 * 1000)
+    return enabled and (timeout_minutes == 0 or battery_elapsed_ms() < awake_timeout_ms(timeout_minutes))
 
 
 def webui_awake():
@@ -326,7 +348,7 @@ def awake_remaining_ms():
                                      (WEBUI_ALWAYS_ON, WEBUI_TIMEOUT_MINUTES)):
         if enabled and timeout_minutes == 0:
             return None
-        timeout_ms = timeout_minutes * 60 * 1000
+        timeout_ms = awake_timeout_ms(timeout_minutes)
         if enabled and elapsed < timeout_ms:
             remaining.append(timeout_ms - elapsed)
     return max(remaining) if remaining else 0
@@ -682,7 +704,10 @@ def run_once():
     # The battery first: below the cutoff nothing else runs.
     global ON_USB
     v = None if (ON_USB and cfg("BATTERY_PIN", 29) == 29) else battery_volts()
+    was_on_usb = ON_USB
     ON_USB = usb_powered()
+    if ON_USB or was_on_usb:
+        restart_awake_timers()
     if ON_USB and cfg("BATTERY_PIN", 29) == 29:
         v = None
 

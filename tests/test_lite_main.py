@@ -48,7 +48,7 @@ def fw(monkeypatch, tmp_path):
     machine = types.ModuleType("machine")
     machine.Pin, machine.ADC, machine.deepsleep = Pin, ADC, deepsleep
     machine.reset = lambda: None
-    machine.PWRON_RESET, machine.DEEPSLEEP_RESET = 1, 4
+    machine.PWRON_RESET, machine.WDT_RESET = 1, 3   # all the Pico has: no DEEPSLEEP_RESET
     machine.reset_cause = lambda: hw.reset_cause
     config = types.ModuleType("config")
     config.MQTT_HOST = "station"
@@ -70,7 +70,11 @@ def fw(monkeypatch, tmp_path):
     monkeypatch.setattr(main, "send", lambda batch, rssi: sent.append(batch) or len(batch))
     monkeypatch.setattr(main, "ticks_ms", lambda: hw.now_ms)
     monkeypatch.setattr(main, "ticks_add", lambda a, b: a + b, raising=False)
-    main.BOOT_MS = 0
+    main.BOOT_MS = main.AWAKE_MS = 0
+
+    def no_lookup(*args, **kwargs):   # there's no "station": fail at once, not after a DNS timeout
+        raise OSError("no such host")
+    monkeypatch.setattr("socket.getaddrinfo", no_lookup)
     webui = types.ModuleType("webui")
 
     class Server:
@@ -184,7 +188,7 @@ def test_usb_keeps_webui_available_after_battery_timeouts(fw, monkeypatch):
     assert deadlines == [fw.now_ms + fw.main.INTERVAL * 1000]
 
 
-@pytest.mark.parametrize("mode, boot_age", [("startup", 450000), ("webui", 700000), ("debug", 700000)])
+@pytest.mark.parametrize("mode, boot_age", [("startup", 450000), ("webui", 1300000), ("debug", 1300000)])
 def test_awake_modes_are_available_until_their_deadline(fw, monkeypatch, mode, boot_age):
     fw.now_ms = boot_age
     if mode == "webui":
@@ -215,12 +219,12 @@ def test_awake_modes_are_available_until_their_deadline(fw, monkeypatch, mode, b
     if mode == "startup":
         assert calls[1][1] == fw.main.WEBUI_STARTUP_MS
     else:
-        assert calls[1][1] == 15 * 60 * 1000
+        assert calls[1][1] == fw.main.WEBUI_STARTUP_MS + 15 * 60 * 1000
 
 
 @pytest.mark.parametrize("mode", ["webui", "debug"])
 def test_battery_awake_modes_time_out(fw, mode):
-    fw.now_ms = 15 * 60 * 1000
+    fw.now_ms = fw.main.WEBUI_STARTUP_MS + 15 * 60 * 1000
     if mode == "webui":
         fw.main.WEBUI_ALWAYS_ON = True
         fw.main.WEBUI_TIMEOUT_MINUTES = 15
@@ -235,15 +239,59 @@ def test_battery_awake_modes_time_out(fw, mode):
     assert fw.main.load_state()["battery_elapsed_ms"] >= 15 * 60 * 1000
 
 
+@pytest.mark.parametrize("option", ["WEBUI_ALWAYS_ON", "DEBUG"])
+def test_staying_awake_adds_time_at_the_default_timeout(fw, option):
+    fw.now_ms = fw.main.WEBUI_STARTUP_MS + 60 * 1000   # 11 minutes after boot
+    assert not fw.main.webui_awake()
+    setattr(fw.main, option, True)
+    assert fw.main.webui_awake()
+    assert fw.main.awake_remaining_ms() == 9 * 60 * 1000
+
+
+def test_time_on_usb_does_not_use_up_the_battery_timers(fw):
+    fw.vbus, fw.now_ms = 1, 60 * 60 * 1000
+    fw.main.run_once()
+    fw.vbus, fw.now_ms = 0, fw.now_ms + 5 * 60 * 1000   # unplugged, noticed at the next reading
+    fw.main.run_once()
+    assert not fw.main.ON_USB and fw.main.webui_awake()
+    assert fw.main.awake_remaining_ms() == fw.main.WEBUI_STARTUP_MS
+    fw.now_ms += 5 * 60 * 1000                          # later readings don't restart them
+    fw.main.run_once()
+    assert fw.main.awake_remaining_ms() == 5 * 60 * 1000
+    fw.now_ms += 5 * 60 * 1000
+    fw.main.run_once()
+    assert not fw.main.webui_awake()
+
+
 def test_startup_and_awake_timeouts_persist_after_deep_sleep(fw):
     fw.now_ms = fw.main.WEBUI_STARTUP_MS
     fw.main.save_battery_elapsed(300000)
-    fw.reset_cause = 4
+    fw.reset_cause = 3
 
     importlib.reload(fw.main)
 
     assert fw.main.ELAPSED_BASE_MS == fw.main.WEBUI_STARTUP_MS + 300000
     assert not fw.main.startup_window_active()
+
+
+def test_waking_from_sleep_does_not_reopen_the_page(fw):
+    fw.now_ms = fw.main.WEBUI_STARTUP_MS
+    with pytest.raises(Slept):
+        fw.main.main()
+    assert fw.deepsleep is not None
+    fw.reset_cause = 3
+    importlib.reload(fw.main)
+    assert not fw.main.webui_awake()
+    # The mark is used once: a restart from the page or an update is a fresh start.
+    importlib.reload(fw.main)
+    assert fw.main.ELAPSED_BASE_MS == 0 and fw.main.webui_awake()
+
+
+def test_reconnecting_the_battery_during_sleep_is_a_fresh_start(fw):
+    fw.main.save_battery_elapsed(900000)
+    fw.reset_cause = 1
+    importlib.reload(fw.main)
+    assert fw.main.ELAPSED_BASE_MS == 0 and fw.main.webui_awake()
 
 
 def fresh_main(fw, monkeypatch, wlan_status):
