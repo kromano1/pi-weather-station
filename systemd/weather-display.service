@@ -9,6 +9,8 @@ User=weather
 Group=weather
 SupplementaryGroups=i2c gpio spi
 EnvironmentFile=/etc/weather/weather.conf
+# The installer's location (weatherctl forecast), when the display is on the station itself
+EnvironmentFile=-/etc/weather/exports.conf
 LoadCredential=mqtt_password:/etc/weather/mqtt_password
 ExecStart=/opt/weather/venv/bin/weather-display
 Restart=on-failure

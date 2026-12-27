@@ -12,7 +12,13 @@ Open `https://<station>.local` and sign in (add `:8443`, or your own port, if th
 
 ## Customize
 
-**Settings** in the menu holds everything else, in tabs: Display (with an indoor display), Customize, Pico (Lite), Exports, Updates and Account.
+**Settings** in the menu holds everything else, in tabs: Display (with an indoor display), Customize, Pico (Lite), Exports, Location, Updates and Account.
+
+<a id="location"></a>**Location** is where the station is: look up your town and press **Use this**, or type the coordinates. The NWS forecast and warnings and the indoor display's backup weather all use it. It comes before any coordinates entered in the installer or with `weatherctl forecast`, and the forecast card shows the name you picked.
+
+A station and its display Pis share the location over their MQTT connection, so you can set it on any of them; the latest change wins. If you use your own MQTT broker, allow both logins to read and write `<topic>/location`.
+
+![Location tab](../images/location.png)
 
 ![Updates tab](../images/updates.png)
 

@@ -1,6 +1,7 @@
 """weather-forecast: National Weather Service forecast and alerts (US only, free, no key).
 
-Every few minutes it fetches, for the station's latitude/longitude:
+Every few minutes it fetches, for the station's location (Settings > Location on the web page, or else
+STATION_LAT / STATION_LON from 'weatherctl forecast'):
   /points/{lat},{lon}           -> the forecast URLs for that grid cell (cached a day)
   .../forecast                  -> 7-day forecast, day and night periods
   .../forecast/hourly           -> hourly temperature and chance of precipitation
@@ -25,6 +26,7 @@ from pathlib import Path
 from .. import __version__
 from ..auth import _write_private
 from ..forecast import alert_id
+from ..location import LocationStore
 from .common import env, http_fetch
 
 log = logging.getLogger("weather-forecast")
@@ -190,42 +192,58 @@ class Nws:
         return parse_alerts(self.get(f"{API}/alerts/active?point={self.lat:.4f},{self.lon:.4f}"))
 
 
+def choose(store: LocationStore):
+    """(Nws, place) to use, or (None, why not). FORECAST_NWS: 1 on, 0 off; never set up,
+    it's on once a location is set on the web page."""
+    loc, switch = store.load(), env("FORECAST_NWS", "")
+    if switch != "1" and (switch == "0" or not store.saved().known):
+        return None, "NWS forecast is off; turn it on with 'sudo weatherctl forecast'"
+    if not loc.known:
+        return None, "no location yet: set it on the web page, under Settings > Location"
+    return Nws(loc.lat, loc.lon, env("NWS_CONTACT")), loc.short
+
+
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     state_dir = Path(env("STATE_DIR", "/var/lib/weather"))
     out_path = state_dir / "forecast.json"
+    store = LocationStore(state_dir)
 
     stop = {"now": False}
     signal.signal(signal.SIGTERM, lambda *_: stop.update(now=True))
     signal.signal(signal.SIGINT, lambda *_: stop.update(now=True))
+    while not stop["now"]:
+        store.saved()                  # settle a location saved by an earlier version first
+        version = store.version()
 
-    def idle(reason: str) -> None:
-        log.info("%s", reason)
-        _write_private(out_path, json.dumps({"enabled": False, "note": reason}).encode())
-        while not stop["now"]:
-            time.sleep(5)
+        def moved(version=version) -> bool:
+            return stop["now"] or store.version() != version
+        nws, note = choose(store)
+        if nws is None:
+            log.info("%s", note)
+            _write_private(out_path, json.dumps({"enabled": False, "note": note}).encode())
+        else:
+            follow(nws, note, out_path, moved)
+        while not moved():             # off, or nothing for this place: wait for a new location
+            time.sleep(2)
+    log.info("stopped")
 
-    if env("FORECAST_NWS", "0") != "1":
-        idle("NWS forecast is off; turn it on with 'sudo weatherctl forecast'")
-        return
-    try:
-        nws = Nws(float(env("STATION_LAT")), float(env("STATION_LON")), env("NWS_CONTACT"))
-    except ValueError:
-        idle("STATION_LAT/STATION_LON missing or invalid; set them with 'sudo weatherctl forecast'")
-        return
 
-    data = {"enabled": True, "updated": None, "location": "", "periods": [], "hourly": [],
+def follow(nws: Nws, place: str, out_path: Path, moved) -> None:
+    """Keep forecast.json current for one place, until moved() (or the NWS doesn't cover it)."""
+    data = {"enabled": True, "updated": None, "location": place, "periods": [], "hourly": [],
             "alerts": [], "alerts_updated": None, "error": None}
     last = {k: 0.0 for k in EVERY}
     failures = 0
     log.info("NWS forecast for %.4f, %.4f", nws.lat, nws.lon)
-    while not stop["now"]:
+    _write_private(out_path, json.dumps(data).encode())     # not the last place's forecast
+    while not moved():
         now = time.time()
         try:
             if not nws.urls or now - last["points"] >= EVERY["points"]:
                 nws.resolve()
                 last["points"] = now
-                data["location"] = nws.location
+                data["location"] = place or nws.location
             if now - last["forecast"] >= EVERY["forecast"]:
                 data["periods"] = nws.forecast()
                 data["hourly"] = nws.hourly()
@@ -243,18 +261,13 @@ def main() -> None:
             failures += 1
             data["error"] = str(e)[:200]
             log.warning("NWS: %s", e)
-            if "covers the US only" in str(e):
-                _write_private(out_path, json.dumps(data).encode())
-                idle("stopping: location is outside NWS coverage")
-                return
         _write_private(out_path, json.dumps(data, separators=(",", ":")).encode())
+        if data["error"] and "covers the US only" in data["error"]:
+            return
         # Retry sooner after an error, backing off up to 30 minutes.
-        wait = 60 if failures == 0 else min(60 * 2 ** failures, 1800)
-        for _ in range(wait):
-            if stop["now"]:
-                break
+        until = time.monotonic() + (60 if failures == 0 else min(60 * 2 ** failures, 1800))
+        while time.monotonic() < until and not moved():
             time.sleep(1)
-    log.info("stopped")
 
 
 if __name__ == "__main__":

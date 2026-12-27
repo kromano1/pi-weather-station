@@ -44,7 +44,7 @@ Where things live:
 
 ## Forecast (National Weather Service)
 
-`sudo weatherctl forecast` (or the first item in the exports menu) asks for the station's latitude, longitude and an optional contact email, which the NWS asks apps to include in their User-Agent. The `weather-forecast` service then refreshes the forecast every 30 minutes and alerts every 5 minutes, and saves them to `/var/lib/weather/forecast.json`. Coverage is the US only; elsewhere it stops with a message and the barometer forecast carries on.
+`sudo weatherctl forecast` (or the first item in the exports menu) asks for the station's latitude, longitude and an optional contact email, which the NWS asks apps to include in their User-Agent. A [location set on the web page](dashboard.md#location) is used instead of the one entered here. The `weather-forecast` service then refreshes the forecast every 30 minutes and alerts every 5 minutes, and saves them to `/var/lib/weather/forecast.json`. Coverage is the US only; elsewhere it stops with a message and the barometer forecast carries on.
 
 ## NAS (NFS or SMB)
 

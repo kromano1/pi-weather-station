@@ -132,7 +132,7 @@ cfg_wu() {
   local en; ask_yn en "Send readings to Weather Underground?" "$(yn WU_ENABLED)"
   [[ $en == y ]] || { disable WU_ENABLED; return; }
   info "Register the station at wunderground.com (My Devices > Add New Device > Other)."
-  ask "X[WU_STATION_ID]" "Station ID (e.g. KMAWAKEF12)" "$(x WU_STATION_ID)" "$RE_ID"
+  ask "X[WU_STATION_ID]" "Station ID (e.g. KILSPRIN12)" "$(x WU_STATION_ID)" "$RE_ID"
   ask_key WU_KEY "station key"
   ask_interval WU_INTERVAL 60 30
   X[WU_ENABLED]=1
@@ -299,14 +299,23 @@ cfg_webhook() {
 # ---------------------------------------------------------------------------
 # Forecast (National Weather Service)
 # ---------------------------------------------------------------------------
+# Whether a location was set on the web page: it comes before the one asked for here.
+web_location() {
+  grep -Eq '"lat": -?[0-9]' "${WEATHER_STATE:-/var/lib/weather}/location.json" 2>/dev/null
+}
+
 cfg_forecast() {
   local en
   info "The NWS forecast and alerts are free and need no account, but cover the US only."
   ask_yn en "Show the National Weather Service forecast and warnings?" "$([[ -n ${X[FORECAST_NWS]-} ]] && yn FORECAST_NWS || echo y)"
   [[ $en == y ]] || { disable FORECAST_NWS; return; }
-  info "Find your coordinates by right-clicking your house in Google Maps (first number is latitude)."
-  ask "X[STATION_LAT]" "Latitude (e.g. 39.7392)" "$(x STATION_LAT "$(x CWOP_LAT)")" "$RE_NUM"
-  ask "X[STATION_LON]" "Longitude, west is negative (e.g. -104.9903)" "$(x STATION_LON "$(x CWOP_LON)")" "$RE_NUM"
+  if web_location; then
+    info "The location set on the web page is used: change it there, under Settings > Location."
+  else
+    info "Find your coordinates by right-clicking your house in Google Maps (first number is latitude)."
+    ask "X[STATION_LAT]" "Latitude (e.g. 39.7392)" "$(x STATION_LAT "$(x CWOP_LAT)")" "$RE_NUM"
+    ask "X[STATION_LON]" "Longitude, west is negative (e.g. -104.9903)" "$(x STATION_LON "$(x CWOP_LON)")" "$RE_NUM"
+  fi
   info "The NWS asks apps to include a contact (an email address) in case of problems."
   ask "X[NWS_CONTACT]" "Contact email (optional, Enter to skip)" "$(x NWS_CONTACT)" '^([A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,100})?$'
   X[FORECAST_NWS]=1
@@ -433,6 +442,7 @@ apply_all() {
   [[ -s $METRICS_TOKEN ]] || new_metrics_token
   systemctl enable weather-uploader weather-forecast >/dev/null 2>&1 || true
   systemctl restart weather-uploader weather-forecast weather-web
+  systemctl try-restart weather-display 2>/dev/null || true   # its backup weather uses the location
   systemctl restart weather-publisher  # picks up Home Assistant discovery changes
   info "Done. Check progress with: sudo weatherctl exports status"
 }

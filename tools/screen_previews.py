@@ -4,7 +4,7 @@
     python tools/screen_previews.py          # or: CHROME=/usr/bin/google-chrome python ...
 
 Writes docs/images/screens/{inky-what,waveshare-213,oled,lcd,kiosk}.png (what each screen shows,
-drawn by the same code the display uses) and docs/images/display-settings.png and updates.png (the
+drawn by the same code the display uses) and docs/images/display-settings.png, location.png and updates.png (the
 settings page of a display-only Pi). A fictional town; nothing from a real station.
 The DejaVu fonts (fonts-dejavu-core) make the e-paper/OLED/LCD pictures match a Pi.
 """
@@ -33,7 +33,7 @@ FORECAST = {"next12": {"pop": 70, "type": "snow"}, "alerts": []}
 
 def frame(**kw):
     from weatherstation.display_settings import DisplaySettings
-    f = {"settings": DisplaySettings(place="Anytown, CT"), "level": "normal", "idx": 3, "fahrenheit": True,
+    f = {"settings": DisplaySettings(place="Springfield, Illinois, US"), "level": "normal", "idx": 3, "fahrenheit": True,
          "pinned": False, "reading": dict(READING), "forecast": FORECAST, "stale": False, "source": "station",
          "first": False, "not_usual": False, "updated": AFTERNOON.timestamp(), "warning": None}
     f.update(kw)
@@ -107,13 +107,13 @@ def main() -> None:
                    check=True, capture_output=True)
     state = tmp / "state"
     state.mkdir()
-    _, errors = SettingsStore(state).save({"fallback": "open-meteo", "latitude": "41.3",
-                                           "longitude": "-72.1", "place": "Anytown, CT"})
+    _, errors = SettingsStore(state).save({"fallback": "open-meteo", "latitude": "39.7817",
+                                           "longitude": "-89.6501", "place": "Springfield, Illinois, US"})
     assert not errors, errors
     status = {"ts": time.time() + 3600, "source": "station", "display_type": "rainbowhat", "screen_error": "",
               "view": panels.view(frame()),
               "station": {"connected": True, "host": "weather-station.local", "error": ""},
-              "backup": {"provider": "Open-Meteo", "place": "Anytown, CT", "updated": None, "error": ""},
+              "backup": {"provider": "Open-Meteo", "place": "Springfield, Illinois, US", "updated": None, "error": ""},
               "backup_active": False}
     status["station"]["last_message"] = int(time.time()) - 40
     now = int(time.time())
@@ -165,6 +165,9 @@ def main() -> None:
         pg.evaluate("document.querySelectorAll('.savebar').forEach(e => { e.style.position = 'static'; })")
         pg.wait_for_timeout(800)
         pg.screenshot(path=str(OUT / "display-settings.png"), full_page=True)
+        pg.goto("https://127.0.0.1:8771/settings/location")
+        pg.wait_for_timeout(800)
+        pg.screenshot(path=str(OUT / "location.png"), full_page=True)
         pg.goto("https://127.0.0.1:8771/settings/updates")
         pg.wait_for_timeout(800)
         pg.screenshot(path=str(OUT / "updates.png"), full_page=True)

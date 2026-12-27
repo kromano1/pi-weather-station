@@ -18,6 +18,7 @@ from pathlib import Path
 
 from . import db, forecast, indoor, sdnotify, vane
 from .config import ConfigError, StationConfig
+from .location import LocationStore, LocationSync
 from .sensors import Sensors, cpu_temp_c, sea_level_hpa, throttled_flags, volts_to_ms
 
 log = logging.getLogger("weather-publisher")
@@ -203,6 +204,7 @@ def main() -> None:
         pico_status_topic = f"{cfg.mqtt.topic}/pico-ota/status"
         client.will_set(status_topic, "offline", qos=1, retain=True)
         discovery = discovery_messages_for(cfg)
+        sync = LocationSync(LocationStore(state_dir), cfg.mqtt.topic)
 
         def publish_pico_status(c):
             if source == "lite":
@@ -218,6 +220,7 @@ def main() -> None:
                 c.subscribe(pico_upload_prefix + "+", qos=1)
                 c.subscribe(pico_config_upload_prefix + "+", qos=1)
                 log.info("waiting for Lite node readings on %s", lite_topic)
+            sync.on_connect(c)
             c.subscribe(indoor_topic, qos=1)       # the indoor display's BMP280, if it sends
             c.publish(status_topic, "online", qos=1, retain=True)
             publish_pico_status(c)
@@ -253,6 +256,8 @@ def main() -> None:
                                      error="The station is already processing a firmware upload.")
             elif msg.topic == indoor_topic and not msg.retain:   # a retained one may be old
                 inside.receive(bytes(msg.payload))
+            elif msg.topic == sync.topic:
+                sync.on_message(bytes(msg.payload))
 
         def publish_pico_ack(c, request_id: str, ok: bool, version: str = "", error: str = ""):
             response = {"ok": ok}
@@ -270,6 +275,7 @@ def main() -> None:
         client.on_message = safe(on_message)
         client.connect_async(cfg.mqtt.host, cfg.mqtt.port, keepalive=60)
         client.loop_start()
+        sync.run(client)
     else:
         log.info("MQTT disabled; storing readings locally only")
 

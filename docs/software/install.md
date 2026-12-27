@@ -130,7 +130,7 @@ At first the browser warns that the connection isn't private. That's expected: t
 4. Import it as a trusted certificate authority. On a Mac, open it in Keychain Access and set it to Always Trust. On Windows, import it into Trusted Root Certification Authorities.
 
 Optional extras, on the station:
-- `sudo weatherctl forecast` sets your location for the National Weather Service forecast and warnings.
+- `sudo weatherctl forecast` sets your location for the National Weather Service forecast and warnings. You can also set or change it on the web page, under **Settings → Location**; that one is used first.
 - `sudo weatherctl exports` sends readings to a NAS, Weather Underground, Home Assistant and others (see [Exports](exports.md)).
 
 ## Updating

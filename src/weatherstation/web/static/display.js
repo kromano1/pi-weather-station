@@ -1,12 +1,5 @@
-// Display settings: Enter in the town box looks it up instead of saving the page.
+// Display settings.
 "use strict";
-document.addEventListener("keydown", (e) => {
-  if (e.key === "Enter" && e.target.name === "q") {
-    const btn = document.getElementById("lookup-btn");
-    if (btn) { e.preventDefault(); btn.click(); }
-  }
-});
-
 // Keep the Status card current: the display reconnects and switches sources on its own.
 (function () {
   const card = document.getElementById("status");

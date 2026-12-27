@@ -1,0 +1,77 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}Location · {{ station_name }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <h1>Location</h1>
+  <p class="muted">Where the station is. The dashboard's NWS forecast and warnings and the indoor display's backup weather all use this one location, on the station and on every display Pi connected to it.</p>
+</div>
+
+<section class="card">
+  <h2>{{ icon('globe') }} In use now</h2>
+  {% if loc.known %}
+  <p><strong>{{ loc.place or 'Coordinates' }}</strong> ({{ loc.lat }}, {{ loc.lon }})</p>
+  {% if from_web %}
+  <p class="muted">Set on the web page{% if installer.known %}, so the installer's ({{ installer.lat }}, {{ installer.lon }}) is ignored{% endif %}.</p>
+  {% else %}
+  <p class="muted">From the installer. A location set here is used instead of it.</p>
+  {% endif %}
+  {% else %}
+  <p><strong>None yet.</strong> Look up your town below.</p>
+  {% endif %}
+</section>
+
+<section class="card">
+  <h2>{{ icon('globe') }} Look up your town</h2>
+  <form method="post" action="{{ url_for('location_lookup') }}">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+    <div class="lookup">
+      <label class="field">Town or postal code
+        <input name="q" type="text" value="{{ query }}" maxlength="60" placeholder="Springfield" autocomplete="off" required>
+      </label>
+      <button type="submit" class="ghost">{{ icon('globe') }}<span>Look up</span></button>
+    </div>
+  </form>
+  {% if results is not none %}
+  {% if results %}
+  <form method="post" action="{{ url_for('location_pick') }}">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+    <ul class="results" id="results">
+      {% for r in results %}
+      <li>
+        <span>{{ r.label }} <span class="muted">({{ '%.3f'|format(r.lat) }}, {{ '%.3f'|format(r.lon) }})</span></span>
+        <button type="submit" class="ghost" name="pick" value="{{ r.lat }}|{{ r.lon }}|{{ r.label }}">{{ icon('check') }}<span>Use this</span></button>
+      </li>
+      {% endfor %}
+    </ul>
+  </form>
+  {% else %}<p class="muted" id="results">{{ lookup_error or 'No places found by that name.' }}</p>{% endif %}
+  {% endif %}
+</section>
+
+<section class="card">
+  <h2>{{ icon('sliders') }} Or enter coordinates</h2>
+  <form method="post" action="{{ url_for('location_save') }}">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+    <div class="three">
+      <label class="field{% if bad %} invalid{% endif %}">Latitude
+        <input name="lat" type="number" value="{{ form.lat }}" min="-90" max="90" step="any" placeholder="39.7817" required>
+      </label>
+      <label class="field{% if bad %} invalid{% endif %}">Longitude (west is negative)
+        <input name="lon" type="number" value="{{ form.lon }}" min="-180" max="180" step="any" placeholder="-89.6501" required>
+      </label>
+      <label class="field">Name to show (optional)
+        <input name="place" type="text" value="{{ form.place }}" maxlength="60" placeholder="Springfield, IL" autocomplete="off">
+      </label>
+    </div>
+    <button type="submit">{{ icon('check') }}<span>Save</span></button>
+  </form>
+  <p class="muted">Without a name, the forecast card shows the nearest town the NWS knows, which can be a neighboring one.</p>
+  {% if from_web and installer.known %}
+  <form method="post" action="{{ url_for('location_save') }}" class="settings-extra">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+    <button type="submit" class="ghost" name="clear" value="1">Go back to the installer's location</button>
+  </form>
+  {% endif %}
+</section>
+{% endblock %}

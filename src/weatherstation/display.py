@@ -45,6 +45,7 @@ from pathlib import Path
 from . import sdnotify
 from .config import ConfigError, DisplayConfig
 from .display_connection import ConnectionStore
+from .location import LocationStore, LocationSync
 from .vane import compass
 from .display_settings import (
     LED_LEVELS,
@@ -820,6 +821,8 @@ class Supervisor(threading.Thread):
         self.link = {"host": "", "topic": "", "connected": False, "error": "", "since": None}
         self.bk = {"provider": "", "place": "", "updated": None, "error": "", "next": 0.0, "key": None}
         self.cache: dict = {}
+        self.location = LocationStore(state_dir)
+        self.sync: LocationSync | None = None
         self.indoor_next = 0.0
         self.indoor_sent: float | None = None
         self.gen = 0          # bumped on each reconnect; callbacks from older clients are ignored
@@ -831,7 +834,19 @@ class Supervisor(threading.Thread):
             self.link.update(connected=False, error=f"the station refused the login ({reason_code})")
         else:
             self.link.update(connected=True, error="", since=time.time())
+            if self.sync is not None:
+                self.sync.on_connect(client)
         self.disp.on_connect(client, userdata, flags, reason_code, properties)
+
+    def _on_message(self, client, userdata, msg):
+        if self.sync is not None and msg.topic == self.sync.topic:
+            self.sync.on_message(bytes(msg.payload))
+        else:
+            self.disp.on_message(client, userdata, msg)
+
+    def _share_location(self):
+        if self.sync is not None and self.client is not None:
+            self.sync.tick(self.client)
 
     def _on_disconnect(self, client, userdata, flags, reason_code, properties):
         self.link["connected"] = False
@@ -858,6 +873,7 @@ class Supervisor(threading.Thread):
         self.stop_link()
         cfg = self.conn.load()
         self.disp.topic = cfg.topic
+        self.sync = LocationSync(self.location, cfg.topic)
         self.link = {"host": cfg.host, "topic": cfg.topic, "connected": False, "error": "", "since": None}
         if not cfg.enabled:
             self.link["error"] = "no station set"
@@ -876,7 +892,7 @@ class Supervisor(threading.Thread):
             client.on_connect = current(self._on_connect)
             client.on_disconnect = current(self._on_disconnect)
             client.on_connect_fail = current(self._on_connect_fail)
-            client.on_message = current(self.disp.on_message)
+            client.on_message = current(self._on_message)
             client.connect_async(cfg.host, cfg.port, keepalive=60)
             client.loop_start()
             self.client = client
@@ -967,7 +983,7 @@ class Supervisor(threading.Thread):
             now = time.time()
             # Each job on its own: an error in one must not stop the others (above
             # all the status file, which is how the settings page knows we're alive).
-            for job in (self.check_link, lambda: self.check_backup(now), lambda: self.check_indoor(now)):
+            for job in (self.check_link, self._share_location, lambda: self.check_backup(now), lambda: self.check_indoor(now)):
                 try:
                     job()
                 except Exception:

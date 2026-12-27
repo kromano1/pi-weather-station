@@ -154,10 +154,10 @@ def test_webhook_signature(monkeypatch):
 
 
 def test_target_validation(monkeypatch):
-    monkeypatch.setenv("WU_STATION_ID", "KMAWAKEF1; rm")
+    monkeypatch.setenv("WU_STATION_ID", "KILSPRIN1; rm")
     with pytest.raises(ConfigError):
         targets.WeatherUnderground({"WU_KEY": "x"})
-    monkeypatch.setenv("WU_STATION_ID", "KMAWAKEF1")
+    monkeypatch.setenv("WU_STATION_ID", "KILSPRIN1")
     with pytest.raises(ConfigError):
         targets.WeatherUnderground({})
     monkeypatch.setenv("INFLUX_URL", "ftp://x")

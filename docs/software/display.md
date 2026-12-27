@@ -107,7 +107,7 @@ If the station stops sending (it's off, out of range, or the connection is wrong
 | **Open-Meteo** (default) | Worldwide | Current temperature, humidity, sea-level pressure, wind and gusts from weather models, plus the next 12 hours' chance and type of precipitation. Free, no account. |
 | **National Weather Service** | US only | The latest observation from the nearest official station (usually an airport), the hourly forecast and active NWS warnings, which beep like the station's. |
 
-Set a location first. Type your town under **Don't know the coordinates? Look up your town**, press **Look up**, then **Use this** next to the right place, or type the latitude and longitude yourself. The backup checks for new readings every 10 minutes while it's in use, and only then; the display needs internet access for it. Choose **Off** to show `OLD` as before.
+Set a location first, on the **Location** tab: see [Location](dashboard.md#location). The backup checks for new readings every 10 minutes while it's in use, and only then; the display needs internet access for it. Choose **Off** to show `OLD` as before.
 
 **Use it first** turns this round: the display shows the online readings all the time (no SRC WEB page), and the station's only when the online source can't be reached for about 25 minutes. Then the magenta LED means you're seeing station readings. Handy while the station is being built or moved, or if you'd rather see regional readings.
 

@@ -851,6 +851,7 @@ user station
 topic write ${MQTT_TOPIC}
 topic write ${MQTT_TOPIC}/status
 topic write ${MQTT_TOPIC}/forecast
+topic readwrite ${MQTT_TOPIC}/location
 topic write homeassistant/#
 topic read ${MQTT_TOPIC}/lite
 topic read ${MQTT_TOPIC}/indoor
@@ -871,6 +872,7 @@ user display
 topic read ${MQTT_TOPIC}
 topic read ${MQTT_TOPIC}/status
 topic read ${MQTT_TOPIC}/forecast
+topic readwrite ${MQTT_TOPIC}/location
 topic write ${MQTT_TOPIC}/indoor
 topic write ${MQTT_TOPIC}/pico-ota/upload/+
 topic write ${MQTT_TOPIC}/pico-ota/upload-config/+
@@ -1222,7 +1224,7 @@ upgrade() {
   if [[ -f /etc/mosquitto/weather.acl ]]; then   # this Pi runs the broker: new topics
     MQTT_TOPIC=$(old MQTT_TOPIC weather/outdoor)
     write_acl
-    systemctl restart mosquitto && info "Broker permissions updated (indoor readings)"
+    systemctl restart mosquitto && info "Broker permissions updated"
   fi
   open_pico_ota_port
   open_redirect_port

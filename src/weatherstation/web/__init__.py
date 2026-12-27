@@ -24,7 +24,6 @@ import secrets
 import sqlite3
 import tempfile
 import time
-from dataclasses import replace
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -42,7 +41,7 @@ from flask import (
     url_for,
 )
 
-from .. import __version__, db, display_settings, fallback, forecast, ui_prefs, updates
+from .. import __version__, db, display_settings, fallback, forecast, location, ui_prefs, updates
 from ..auth import AuthStore, LoginLimiter, load_or_create_secret, validate_password
 from ..config import WebConfig, read_credential
 from ..display_connection import ConnectionStore
@@ -103,9 +102,10 @@ def create_app(cfg: WebConfig | None = None, testing: bool = False) -> Flask:
         pico_ota_store = PicoOTAStore(firmware_dir, cfg.state_dir)
     # On a display-only Pi there's no database: only these pages exist.
     DISPLAY_ONLY_PAGES = {"login", "login_post", "logout", "dashboard", "display_page", "display_save",
-                          "display_reset", "display_lookup", "display_status_part", "display_location", "display_connection",
+                          "display_reset", "display_status_part", "display_connection",
                           "display_connection_reset", "display_pico_ota_upload", "display_pico_ota_confirm",
-                          "kiosk", "kiosk_data", "account", "change_password", "settings", "updates_page",
+                          "kiosk", "kiosk_data", "account", "change_password", "settings", "location_page",
+                          "location_save", "location_lookup", "location_pick", "updates_page",
                           "updates_status", "updates_log", "updates_check", "updates_install",
                           "healthz", "static"}
     metrics_token = read_credential("metrics_token") if os.environ.get("METRICS_ENABLED") == "1" else ""
@@ -130,11 +130,12 @@ def create_app(cfg: WebConfig | None = None, testing: bool = False) -> Flask:
         if lite_station:
             SETTINGS_TABS.append(("pico_page", "Pico", "chip"))
         SETTINGS_TABS.append(("exports", "Exports", "share"))
-    SETTINGS_TABS += [("updates_page", "Updates", "download"), ("account", "Account", "user")]
+    SETTINGS_TABS += [("location_page", "Location", "globe"), ("updates_page", "Updates", "download"), ("account", "Account", "user")]
     # Pages shown again by a form that wasn't saved belong to their tab too.
     TAB_OF = {name: name for name, _label, _icon in SETTINGS_TABS}
     TAB_OF.update({name: "display_page" for name in (
-        "display_save", "display_lookup", "display_location", "display_connection")})
+        "display_save", "display_connection")})
+    TAB_OF.update({name: "location_page" for name in ("location_save", "location_lookup", "location_pick")})
 
     updater = updates.Updater(cfg.state_dir)
     checker = updates.Checker(cfg.state_dir, auto=not testing and os.environ.get("UPDATE_CHECK", "1").strip() != "0")
@@ -297,8 +298,7 @@ def create_app(cfg: WebConfig | None = None, testing: bool = False) -> Flask:
         """The Pico firmware card."""
         return url_for("updates_page") + "#pico-firmware"
 
-    def display_view(s, form_errors=(), conn_errors=(), results=None, query="", lookup_error="",
-                     status=200):
+    def display_view(s, form_errors=(), conn_errors=(), status=200):
         st = display_status()
         now = datetime.now()
         level = display_settings.scheduled_level(s, now)
@@ -313,9 +313,8 @@ def create_app(cfg: WebConfig | None = None, testing: bool = False) -> Flask:
                                only=cfg.display_mode == "only", st=st,
                                conn=cstore.settings() if cstore else {},
                                conn_overridden=bool(cstore and cstore.overridden()),
-                               conn_errors=set(conn_errors), results=results, query=query,
-                               dtype=os.environ.get("DISPLAY_TYPE", "rainbowhat"),
-                               lookup_error=lookup_error), status
+                               conn_errors=set(conn_errors),
+                               dtype=os.environ.get("DISPLAY_TYPE", "rainbowhat")), status
 
     @app.get("/display")
     @login_required
@@ -327,7 +326,7 @@ def create_app(cfg: WebConfig | None = None, testing: bool = False) -> Flask:
     SETTING_FIELDS = ("units", "brightness", "dim_brightness", "quiet_start", "quiet_end", "night_mode",
                       "dim_before", "wake_seconds", "page_seconds", "gust_alert_mph", "frost_alert_f",
                       "indoor_offset_c",
-                      "stale_minutes", "fallback", "fallback_after", "latitude", "longitude", "place")
+                      "stale_minutes", "fallback", "fallback_after")
 
     def form_changes(f) -> dict:
         """Settings from the main display form (only the fields it sent)."""
@@ -356,9 +355,6 @@ def create_app(cfg: WebConfig | None = None, testing: bool = False) -> Flask:
         return changes
 
     def save_display(changes: dict, ok_message: str):
-        if (changes.get("latitude", "x") == "") != (changes.get("longitude", "x") == ""):
-            flash("Enter both the latitude and the longitude, or neither: nothing was saved.", "error")
-            return display_view(dstore.load(), ["latitude", "longitude"], status=400)
         s, errors = dstore.save(changes)
         if errors:
             flash("Check the highlighted settings: nothing was saved.", "error")
@@ -592,39 +588,6 @@ def create_app(cfg: WebConfig | None = None, testing: bool = False) -> Flask:
             abort(404)
         return render_template("_display_status.html", s=dstore.load(), st=display_status())
 
-    @app.post("/display/lookup")
-    @login_required
-    def display_lookup():
-        if dstore is None:
-            abort(404)
-        check_csrf()
-        query = " ".join(request.form.get("q", "").split())[:60]
-        results, error = [], ""
-        try:
-            results = fallback.geocode(query)
-        except (fallback.BackupError, OSError) as e:
-            log.warning("place lookup failed: %s", e)
-            error = "The lookup service couldn't be reached. Check this Pi's internet connection, or type the coordinates."
-        # Show what was on the form (not saved yet), so nothing typed is lost.
-        clean, _ = display_settings.validate(form_changes(request.form))
-        return display_view(replace(dstore.load(), **clean), results=results, query=query,
-                            lookup_error=error)
-
-    @app.post("/display/location")
-    @login_required
-    def display_location():
-        """'Use this' on a lookup result: saves the form with that place."""
-        if dstore is None:
-            abort(404)
-        check_csrf()
-        lat, lon, place = (request.form.get("pick", "").split("|", 2) + ["", "", ""])[:3]
-        if not lat or not lon:
-            flash("That location couldn't be used.", "error")
-            return redirect(url_for("display_page"))
-        changes = form_changes(request.form)
-        changes.update(latitude=lat, longitude=lon, place=place[:60])
-        return save_display(changes, f"Saved, with the location set to {place[:60]}.")
-
     @app.post("/display/connection")
     @login_required
     def display_connection():
@@ -718,6 +681,74 @@ def create_app(cfg: WebConfig | None = None, testing: bool = False) -> Flask:
     @login_required
     def settings():
         return redirect(url_for(SETTINGS_TABS[0][0]))
+
+    # ---- location: one for the forecast and the display's backup weather, on every Pi
+    place_store = location.LocationStore(cfg.state_dir)
+
+    def location_view(form=None, results=None, query="", lookup_error="", status=200):
+        loc = place_store.load()
+        shown = {"lat": "" if loc.lat is None else loc.lat,
+                 "lon": "" if loc.lon is None else loc.lon, "place": loc.place}
+        return render_template("location.html", loc=loc, from_web=place_store.saved().known,
+                               installer=place_store.installer, form=form or shown, bad=form is not None,
+                               results=results, query=query, lookup_error=lookup_error,
+                               only=cfg.display_mode == "only", has_display=dstore is not None), status
+
+    def store_location(lat, lon, place):
+        place_store.save(lat, lon, place)
+        log.info("location changed by %s", session["user"])       # not where: logs get shared
+        flash(f"Location set{f' to {place}' if place else ''}. The forecast and the indoor display "
+              "switch to it within a minute or two.", "ok")
+        return redirect(url_for("location_page"))
+
+    @app.get("/settings/location")
+    @login_required
+    def location_page():
+        return location_view()
+
+    @app.post("/settings/location")
+    @login_required
+    def location_save():
+        check_csrf()
+        f = {k: request.form.get(k, "").strip()[:60] for k in ("lat", "lon", "place")}
+        if request.form.get("clear"):
+            place_store.save(None, None)
+            flash("The web page's location was removed. The installer's is used again, if there is one.", "ok")
+            return redirect(url_for("location_page"))
+        new = location.clean({"lat": f["lat"] or "x", "lon": f["lon"] or "x", "place": f["place"], "set": 1})
+        if new is None:
+            flash("Enter a latitude from -90 to 90 and a longitude from -180 to 180: nothing was saved.", "error")
+            return location_view(form=f, status=400)
+        now = place_store.load()
+        moved = (new.lat, new.lon) != (now.lat, now.lon)
+        # New coordinates with the old name still in the box: the name is of the old place.
+        return store_location(new.lat, new.lon, "" if moved and new.place == now.place else new.place)
+
+    @app.post("/settings/location/lookup")
+    @login_required
+    def location_lookup():
+        check_csrf()
+        query = " ".join(request.form.get("q", "").split())[:60]
+        results, error = [], ""
+        try:
+            results = fallback.geocode(query)
+        except (fallback.BackupError, OSError) as e:
+            log.warning("place lookup failed: %s", e)
+            error = ("The lookup service couldn't be reached. Check this Pi's internet connection, "
+                     "or type the coordinates.")
+        return location_view(results=results, query=query, lookup_error=error)
+
+    @app.post("/settings/location/pick")
+    @login_required
+    def location_pick():
+        """'Use this' on a lookup result."""
+        check_csrf()
+        lat, lon, place = (request.form.get("pick", "").split("|", 2) + ["", "", ""])[:3]
+        new = location.clean({"lat": lat or "x", "lon": lon or "x", "place": place, "set": 1})
+        if new is None:
+            flash("That location couldn't be used.", "error")
+            return location_view(status=400)
+        return store_location(new.lat, new.lon, new.place)
 
     @app.get("/account")
     @login_required

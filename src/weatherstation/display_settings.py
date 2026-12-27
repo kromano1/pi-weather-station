@@ -30,6 +30,7 @@ from datetime import datetime
 from pathlib import Path
 
 from .config import clock
+from .location import LocationStore
 
 log = logging.getLogger("weather-display")
 
@@ -191,9 +192,15 @@ class SettingsStore:
         self.defaults = defaults or defaults_from_env()
         self._mtime: float | None = None
         self._cached = self.defaults
+        self.location = LocationStore(state_dir)
 
     def load(self) -> DisplaySettings:
-        """Current settings; re-reads the file only when it has changed."""
+        """Current settings, with the shared location (Settings > Location)."""
+        loc = self.location.load()       # first: it takes over one saved with these settings
+        return replace(self._load(), latitude=loc.lat, longitude=loc.lon, place=loc.place)
+
+    def _load(self) -> DisplaySettings:
+        """The file; read again only when it has changed."""
         try:
             mtime = self.path.stat().st_mtime
         except FileNotFoundError:
@@ -221,12 +228,17 @@ class SettingsStore:
         clean, errors = validate(changes)
         if errors:
             return self.load(), errors
-        new = replace(self.load(), **clean)
+        now = self.load()
+        new = replace(now, **clean)
+        if (new.latitude, new.longitude, new.place) != (now.latitude, now.longitude, now.place):
+            self.location.save(new.latitude, new.longitude, new.place)
+        # Kept in one place only: a copy here could later be taken for a setting.
+        saved = {k: v for k, v in asdict(new).items() if k not in ("latitude", "longitude", "place")}
         self.path.parent.mkdir(parents=True, exist_ok=True)
         fd, tmp = tempfile.mkstemp(dir=self.path.parent, prefix=f".{FILENAME}.")
         try:
             with os.fdopen(fd, "w", encoding="utf-8") as f:
-                json.dump(asdict(new), f, indent=1)
+                json.dump(saved, f, indent=1)
             os.chmod(tmp, 0o600)
             os.replace(tmp, self.path)
         except BaseException:

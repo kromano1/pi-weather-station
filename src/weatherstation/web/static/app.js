@@ -677,7 +677,7 @@
       }
       setChip("f-source", nws.enabled ? (nws.error ? "NWS unavailable" : "NWS loading…") : "Barometer only", nws.error ? "warn" : "");
       if (periods && !nws.enabled) {
-        periods.appendChild(el("p", "muted small", "For the National Weather Service forecast and warnings, run 'sudo weatherctl forecast' on the station."));
+        periods.appendChild(el("p", "muted small", "For the National Weather Service forecast and warnings, set the station's location under Settings > Location."));
       } else if (periods && nws.error) {
         periods.appendChild(el("p", "muted small", nws.error));
       }

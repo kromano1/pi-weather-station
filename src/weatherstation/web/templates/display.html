@@ -97,33 +97,7 @@
     <div class="three">
       {{ number('fallback_after', s.fallback_after, 'Otherwise, use it after (minutes without station data)', 1, 1440) }}
     </div>
-    <div class="three">
-      <label class="field{% if 'latitude' in errors %} invalid{% endif %}">Latitude
-        <input name="latitude" type="number" value="{{ s.latitude if s.latitude is not none else '' }}" min="-90" max="90" step="any" inputmode="decimal" placeholder="39.7817">
-      </label>
-      <label class="field{% if 'longitude' in errors %} invalid{% endif %}">Longitude
-        <input name="longitude" type="number" value="{{ s.longitude if s.longitude is not none else '' }}" min="-180" max="180" step="any" inputmode="decimal" placeholder="-89.6501">
-      </label>
-      {{ text('place', s.place, 'Location name (for this page)', errors, 'Springfield, IL') }}
-    </div>
-    <div class="lookup">
-      <label class="field">Don't know the coordinates? Look up your town
-        <input name="q" type="text" value="{{ query }}" maxlength="60" placeholder="Springfield" autocomplete="off">
-      </label>
-      <button type="submit" class="ghost" id="lookup-btn" formaction="{{ url_for('display_lookup') }}" formnovalidate>{{ icon('globe') }}<span>Look up</span></button>
-    </div>
-    {% if results is not none %}
-      {% if results %}
-      <ul class="results" id="results">
-        {% for r in results %}
-        <li>
-          <span>{{ r.label }} <span class="muted">({{ '%.3f'|format(r.lat) }}, {{ '%.3f'|format(r.lon) }})</span></span>
-          <button type="submit" class="ghost" name="pick" value="{{ r.lat }}|{{ r.lon }}|{{ r.label }}" formaction="{{ url_for('display_location') }}" formnovalidate>{{ icon('check') }}<span>Use this</span></button>
-        </li>
-        {% endfor %}
-      </ul>
-      {% else %}<p class="muted" id="results">{{ lookup_error or 'No places found by that name.' }}</p>{% endif %}
-    {% endif %}
+    <p>{% if s.latitude is none %}<strong>No location set yet.</strong> The backup needs one.{% else %}Location: <strong>{{ s.place or '%.4f, %.4f'|format(s.latitude, s.longitude) }}</strong>.{% endif %} <a href="{{ url_for('location_page') }}">{{ 'Set it' if s.latitude is none else 'Change it' }}</a> (shared with the forecast)</p>
     <p class="muted">Open-Meteo is weather-model data; the NWS uses the nearest official station (usually an airport) and adds its warnings.</p>
   </section>
 

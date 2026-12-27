@@ -275,48 +275,18 @@ def token(c):
     return csrf_from(c.get("/display").get_data(as_text=True))
 
 
-def test_page_saves_readings_backup_source_and_location(tmp_path):
+def test_page_saves_readings_and_backup_source(tmp_path):
     c = page_app(tmp_path)
     page = c.get("/display").get_data(as_text=True)
     assert "Backup weather source" in page and "Station connection" in page and "Display program not running" in page
     r = c.post("/display", data={"csrf": token(c), "pages_shown": "1", "pages": ["temp", "precip"],
-                                 "fallback": "nws", "fallback_after": "20", "stale_minutes": "8",
-                                 "latitude": "39.7817", "longitude": "-89.6501", "place": "Springfield, IL"})
+                                 "fallback": "nws", "fallback_after": "20", "stale_minutes": "8"})
     assert r.status_code == 302
     s = SettingsStore(tmp_path).load()
     assert (s.pages, s.fallback, s.fallback_after, s.stale_minutes) == (("temp", "precip"), "nws", 20, 8)
-    assert (s.latitude, s.longitude, s.place) == (39.7817, -89.6501, "Springfield, IL")
-    # Half a location, or no readings at all, is refused.
-    assert c.post("/display", data={"csrf": token(c), "latitude": "42", "longitude": ""}).status_code == 400
+    assert 'href="/settings/location"' in page and "No location set yet" in page
     assert c.post("/display", data={"csrf": token(c), "pages_shown": "1"}).status_code == 400
     assert SettingsStore(tmp_path).load().pages == ("temp", "precip")
-
-
-def test_place_lookup_and_choosing_a_result(tmp_path, monkeypatch):
-    c = page_app(tmp_path, "local")
-    monkeypatch.setattr(fallback, "geocode", lambda q: [{"label": "Springfield, Illinois, US",
-                                                         "lat": 39.7817, "lon": -89.6501, "country": "US"}])
-    page = c.post("/display/lookup", data={"csrf": token(c), "q": "Springfield"}).get_data(as_text=True)
-    assert "Springfield, Illinois, US" in page and "Use this" in page
-    r = c.post("/display/location", data={"csrf": token(c), "brightness": "4",
-                                          "pick": "39.7817|-89.6501|Springfield, Illinois, US"})
-    s = SettingsStore(tmp_path).load()
-    assert r.status_code == 302 and (s.latitude, s.place) == (39.7817, "Springfield, Illinois, US")
-    assert s.brightness == 4                     # the rest of the form is saved with it
-    assert c.post("/display/location", data={"csrf": token(c), "pick": "999|0|x"}).status_code == 400
-    assert SettingsStore(tmp_path).load().latitude == 39.7817
-    # Looking up shows what was typed on the form, even though it isn't saved yet.
-    page = c.post("/display/lookup", data={"csrf": token(c), "q": "Springfield", "pages_shown": "1",
-                                           "pages": ["temp"], "fallback": "nws"}).get_data(as_text=True)
-    assert 'value="temp" checked' in page and 'value="humidity" checked' not in page
-    assert 'name="fallback" value="nws" checked' in page
-
-    def offline(q):
-        raise OSError("no route")
-
-    monkeypatch.setattr(fallback, "geocode", offline)
-    page = c.post("/display/lookup", data={"csrf": token(c), "q": "Springfield"}).get_data(as_text=True)
-    assert "couldn&#39;t be reached" in page or "couldn't be reached" in page
 
 
 def test_status_part_refreshes_on_its_own(tmp_path):
