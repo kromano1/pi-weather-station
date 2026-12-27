@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 2.0.17
+
 - **One location for everything, set on the web page:** the new **Settings → Location** tab, on stations and display Pis, looks up your town and is used by the dashboard's NWS forecast and warnings and by the indoor display's backup weather. Before, the Display page only set the display's, and the forecast kept using the coordinates from the installer. The web page's location now comes before the installer's.
 - Changing the location on one Pi changes it on the others: the station and its display Pis share it over MQTT, and the latest change wins. One you had set on the Display page is taken over and shared. Update both the station and the display Pis for this.
 - The forecast card shows the name you picked, instead of the nearest town the NWS knows, and switches within a minute or two, without a restart.
